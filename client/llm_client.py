@@ -46,7 +46,7 @@ class LLMClient:
 
         text = None
         if message.content:
-             text = 
+             text = s
              
          
          

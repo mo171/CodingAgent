@@ -9,7 +9,8 @@ async def main():
             'content': "whats up"
         }
     ]
-    await client.chat_completion(messages, False)
+    async for event in  client.chat_completion(messages, False):
+        print(event)
     print("done")
 
 asyncio.run(main())

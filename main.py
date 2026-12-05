@@ -25,10 +25,14 @@ class CLI:
          if not self.agent:
              return None
          
+         final_response: str | None = None
          async for event in self.agent.run(message):
               if event.type == AgentEventType.TEXT_DELTA:
                   content = event.data.get("content", "")
                   self.tui.stream_assistant_delta(content)
+              elif event.type == AgentEventType.AGENT_END:
+                  final_response = event.data.get("response")
+         return final_response
             
 @click.command()
 @click.argument("prompt", required=False)

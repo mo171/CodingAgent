@@ -23,9 +23,34 @@ class ToolResult:
     error: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
     
+    @classmethod
+    def error_result(
+        cls,
+        error: str,
+        output: str = ""
+    ):
+        return  cls(
+            success=False,
+            output=output,
+            error=error,
+        )
+        
+    @classmethod
+    def sucess_result(
+            cls,
+            output: str = "",
+            **kwargs: Any
+        ):
+            return  cls(
+                success=True,
+                output=output,
+                error=None,
+                **kwargs
+            )
+    
 
 @dataclass
-class ToolInvokation:
+class ToolInvocation:
      params: dict[str, Any]
      cwd: Path 
      
@@ -50,7 +75,7 @@ class Tool(abc.ABC):
        
        
     @abc.abstractmethod
-    async def execute(self, invocation: ToolInvokation) -> ToolResult:
+    async def execute(self, invocation: ToolInvocation) -> ToolResult:
         pass
     
     def validate_params(self, params: dict[str, Any]) -> list[str]:
@@ -79,7 +104,7 @@ class Tool(abc.ABC):
             ToolKind.MEMORY,
         }
 
-    async def get_confirmation(self, invocation: ToolInvokation) -> ToolInvokation | None:
+    async def get_confirmation(self, invocation: ToolInvocation) -> ToolInvocation | None:
         if not self.is_mutating(invocation.params):
             return None
         

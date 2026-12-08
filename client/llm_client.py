@@ -33,6 +33,7 @@ class LLMClient:
           "model": MODEL,
           "messages": messages,
           "stream": stream,
+          # "tools":
      }
      for attempt in range(self._max_retries + 1):    
          try:

@@ -21,10 +21,24 @@ class LLMClient:
          if self._client:
               await self._client.close()
               self._client = None
-
+    
+    def _build_tools(self, tools: list[dict[str, Any]]):
+         return [
+              {
+                   "type": "function",
+                   "function": {
+                        "name": tool["name"],
+                        "description": tool.get("description", ""),
+                        "parameters": tool.get("parameters", {"type": "object", "properties": {}, })
+                   }
+              }
+              for tool in tools
+         ]
+     
     async def chat_completion(
               self,
               messages: list[dict[str, Any]],
+              tools: list[dict[str, Any]] | None = None,
               stream: bool = True,
     ) -> AsyncGenerator[StreamEvent, None]:
      client = self.get_client()
@@ -35,6 +49,10 @@ class LLMClient:
           "stream": stream,
           # "tools":
      }
+     
+     if tools:
+          kwargs["tools"] = tools
+          
      for attempt in range(self._max_retries + 1):    
          try:
                

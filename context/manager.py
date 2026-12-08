@@ -22,7 +22,7 @@ class MessageItem:
 
 class ContextManager:
     def __init__(self) -> None:
-        self._system_prompt = get_system_prompt()
+        self._system_prompt = get_system_prompt(config.Config())
         self._model_name = config.MODEL
         self._messages: list[MessageItem] = []
         
@@ -38,12 +38,12 @@ class ContextManager:
 
         self._messages.append(item)
         
-    def add_assistant_message(self, content: str) -> None:
+    def add_assistant_message(self, content: str | None) -> None:
         item = MessageItem(
-            role="user",
-            content=content,
+            role="assistant",
+            content=content or "",
             token_count=count_tokens(
-                content,
+                content or "",
                 self._model_name,
             ),
         )

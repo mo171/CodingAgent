@@ -3,7 +3,7 @@ import unittest
 from types import SimpleNamespace
 
 from client.llm_client import LLMClient
-from client.response import EventType, TokenUsage
+from client.response import StreamEventType, TokenUsage
 
 
 class FakeStream:
@@ -41,7 +41,7 @@ class LLMClientTests(unittest.TestCase):
 
         events = asyncio.run(collect_events())
 
-        self.assertEqual(events[-1].type, EventType.MESSAGE_COMPLETE)
+        self.assertEqual(events[-1].type, StreamEventType.MESSAGE_COMPLETE)
         self.assertEqual(
             events[-1].usage,
             TokenUsage(prompt_tokens=5, completion_tokens=2, total_tokens=7),

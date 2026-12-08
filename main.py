@@ -36,7 +36,7 @@ class CLI:
                       assistant_streaming = True
                   self.tui.stream_assistant_delta(content)
               elif event.type == AgentEventType.AGENT_END:
-                  final_response = event.data.get("content")
+                  final_response = event.data.get("response")
                   if assistant_streaming:
                       self.tui.end_assistant()
                       assistant_streaming = False

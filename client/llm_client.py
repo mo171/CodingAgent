@@ -127,6 +127,17 @@ class LLMClient:
                          text_delta=TextDelta(delta.content)
                    )
                    
+               if delta.tool_calls:
+                    for tool_call_delta in delta.tool_calls:
+                         idx = tool_call_delta.index
+                         
+                         if idx not in tool_calls:
+                              tool_calls[idx] = {
+                                   "id": tool_call_delta.id or "",
+                                   "name": "",
+                                   "arguments": ""
+                              }
+                   
          yield StreamEvent(
                type=StreamEventType.MESSAGE_COMPLETE,
                finish_reason=finish_reason,

@@ -11,12 +11,12 @@ from rich.prompt import Prompt
 from rich.console import Group
 from rich.syntax import Syntax
 from rich.markdown import Markdown
-# from config.config import Config
-# from tools.base import ToolConfirmation
-# from utils.paths import display_path_rel_to_cwd
+from config.config import Config
+from tools.base import ToolConfirmation
+from utils.paths import display_path_rel_to_cwd
 import re
 
-# from utils.text import truncate_text
+from utils.text import truncate_text
 
 AGENT_THEME = Theme(
     {
@@ -59,29 +59,15 @@ def get_console() -> Console:
 class TUI:
     def __init__(
         self,
-        config: Any | None = None,
+        config: Config,
         console: Console | None = None,
     ) -> None:
         self.console = console or get_console()
         self._assistant_stream_open = False
         self._tool_args_by_call_id: dict[str, dict[str, Any]] = {}
         self.config = config
-        self.cwd = getattr(config, "cwd", Path.cwd()) if config else Path.cwd()
-        self.model_name = getattr(config, "model_name", "agent")
+        self.cwd = self.config.cwd
         self._max_block_tokens = 2500
-
-    def _display_path_rel_to_cwd(self, path: str, cwd: Path | str | None) -> str:
-        if not cwd:
-            return path
-        try:
-            return str(Path(path).resolve().relative_to(Path(cwd).resolve()))
-        except ValueError:
-            return path
-
-    def _truncate_text(self, text: str) -> str:
-        if len(text) <= self._max_block_tokens:
-            return text
-        return text[: self._max_block_tokens] + "\n..."
 
     def begin_assistant(self) -> None:
         self.console.print()
@@ -163,7 +149,7 @@ class TUI:
         for key in ("path", "cwd"):
             val = display_args.get(key)
             if isinstance(val, str) and self.cwd:
-                display_args[key] = self._display_path_rel_to_cwd(val, self.cwd)
+                display_args[key] = str(display_path_rel_to_cwd(val, self.cwd))
 
         panel = Panel(
             (
@@ -297,7 +283,7 @@ class TUI:
                 total_lines = metadata.get("total_lines")
                 pl = self._guess_language(primary_path)
 
-                header_parts = [self._display_path_rel_to_cwd(primary_path, self.cwd)]
+                header_parts = [display_path_rel_to_cwd(primary_path, self.cwd)]
                 header_parts.append(" • ")
 
                 if shown_start and shown_end and total_lines:
@@ -318,7 +304,11 @@ class TUI:
                     )
                 )
             else:
-                output_display = self._truncate_text(output)
+                output_display = truncate_text(
+                    output,
+                    "",
+                    self._max_block_tokens,
+                )
                 blocks.append(
                     Syntax(
                         output_display,
@@ -331,7 +321,11 @@ class TUI:
             output_line = output.strip() if output.strip() else "Completed"
             blocks.append(Text(output_line, style="muted"))
             diff_text = diff
-            diff_display = self._truncate_text(diff_text)
+            diff_display = truncate_text(
+                diff_text,
+                self.config.model_name,
+                self._max_block_tokens,
+            )
             blocks.append(
                 Syntax(
                     diff_display,
@@ -348,7 +342,11 @@ class TUI:
             if exit_code is not None:
                 blocks.append(Text(f"exit_code={exit_code}", style="muted"))
 
-            output_display = self._truncate_text(output)
+            output_display = truncate_text(
+                output,
+                self.config.model_name,
+                self._max_block_tokens,
+            )
             blocks.append(
                 Syntax(
                     output_display,
@@ -370,7 +368,11 @@ class TUI:
             if summary:
                 blocks.append(Text(" • ".join(summary), style="muted"))
 
-            output_display = self._truncate_text(output)
+            output_display = truncate_text(
+                output,
+                self.config.model_name,
+                self._max_block_tokens,
+            )
             blocks.append(
                 Syntax(
                     output_display,
@@ -391,7 +393,9 @@ class TUI:
             if summary:
                 blocks.append(Text(" • ".join(summary), style="muted"))
 
-            output_display = self._truncate_text(output)
+            output_display = truncate_text(
+                output, self.config.model_name, self._max_block_tokens
+            )
             blocks.append(
                 Syntax(
                     output_display,
@@ -405,7 +409,11 @@ class TUI:
             if isinstance(matches, int):
                 blocks.append(Text(f"{matches} matches", style="muted"))
 
-            output_display = self._truncate_text(output)
+            output_display = truncate_text(
+                output,
+                self.config.model_name,
+                self._max_block_tokens,
+            )
             blocks.append(
                 Syntax(
                     output_display,
@@ -426,7 +434,11 @@ class TUI:
             if summary:
                 blocks.append(Text(" • ".join(summary), style="muted"))
 
-            output_display = self._truncate_text(output)
+            output_display = truncate_text(
+                output,
+                self.config.model_name,
+                self._max_block_tokens,
+            )
             blocks.append(
                 Syntax(
                     output_display,
@@ -450,7 +462,11 @@ class TUI:
             if summary:
                 blocks.append(Text(" • ".join(summary), style="muted"))
 
-            output_display = self._truncate_text(output)
+            output_display = truncate_text(
+                output,
+                self.config.model_name,
+                self._max_block_tokens,
+            )
             blocks.append(
                 Syntax(
                     output_display,
@@ -460,7 +476,11 @@ class TUI:
                 )
             )
         elif name == "todos" and success:
-            output_display = self._truncate_text(output)
+            output_display = truncate_text(
+                output,
+                self.config.model_name,
+                self._max_block_tokens,
+            )
             blocks.append(
                 Syntax(
                     output_display,
@@ -483,7 +503,11 @@ class TUI:
 
             if summary:
                 blocks.append(Text(" • ".join(summary), style="muted"))
-            output_display = self._truncate_text(output)
+            output_display = truncate_text(
+                output,
+                self.config.model_name,
+                self._max_block_tokens,
+            )
             blocks.append(
                 Syntax(
                     output_display,
@@ -496,7 +520,9 @@ class TUI:
             if error and not success:
                 blocks.append(Text(error, style="error"))
 
-            output_display = self._truncate_text(output)
+            output_display = truncate_text(
+                output, self.config.model_name, self._max_block_tokens
+            )
             if output_display.strip():
                 blocks.append(
                     Syntax(
@@ -527,7 +553,7 @@ class TUI:
         self.console.print()
         self.console.print(panel)
 
-    def handle_confirmation(self, confirmation: Any) -> bool:
+    def handle_confirmation(self, confirmation: ToolConfirmation) -> bool:
         output = [
             Text(confirmation.tool_name, style="tool"),
             Text(confirmation.description, style="code"),

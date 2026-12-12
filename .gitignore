@@ -1,2 +1,31 @@
+# ── Secrets ───────────────────────────────────────────────
+# Real keys live in .env and never leave your machine.
 .env
-__pycache__
+.env.*
+!.env.example
+
+# ── Local agent config (machine-specific paths, MCP servers) ──
+.ai-agent/config.toml
+.ai-agent/data/
+
+# ── Python ────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+
+# ── OS / editor noise ─────────────────────────────────────
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Hook logs
+.ai-agent/hook.log
+*.log

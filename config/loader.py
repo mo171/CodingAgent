@@ -18,7 +18,17 @@ def get_config_dir() -> Path:
     return Path(user_config_dir("ai-agent"))
 
 
-def get_data_dir() -> Path:
+def get_data_dir(config: Config | None = None) -> Path:
+    """Where memory, sessions and checkpoints live.
+
+    Uses `data_dir` from config.toml when set (relative paths are resolved
+    against the working directory), otherwise the OS per-user data folder.
+    """
+    if config is not None and config.data_dir is not None:
+        path = config.data_dir.expanduser()
+        if not path.is_absolute():
+            path = config.cwd / path
+        return path.resolve()
     return Path(user_data_dir("ai-agent"))
 
 

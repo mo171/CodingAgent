@@ -1,0 +1,11 @@
+click
+ddgs
+fastmcp
+httpx
+openai
+platformdirs
+pydantic
+python-dotenv
+rich
+tiktoken
+tomli

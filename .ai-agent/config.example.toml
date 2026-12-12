@@ -1,0 +1,26 @@
+# Project-level config for Get It Done.
+# Copy to .ai-agent/config.toml (git-ignored) and adjust for your machine.
+# Secrets do NOT go here: keep API keys in .env.
+
+hooks_enabled = false
+approval = "on-request"
+max_turns = 100
+
+# Where memory (user_memory.json), sessions and checkpoints are saved.
+# Absolute, ~/..., or relative to the working directory. Omit to use the
+# OS default (Windows: %LOCALAPPDATA%\ai-agent\ai-agent).
+# data_dir = "~/my-agent-data"
+
+[model]
+# name = "mistralai/devstral-2512:free"   # overrides MODEL from .env
+temperature = 0
+
+[[hooks]]
+name = "log_before_tool"
+trigger = "before_tool"
+command = "python ./scripts/test_tool.py"
+
+# Example MCP server (stdio). Point it at folders on YOUR machine.
+# [mcp_servers.filesystem]
+# command = "npx"
+# args = ["-y", "@modelcontextprotocol/server-filesystem", "/path/to/your/project"]

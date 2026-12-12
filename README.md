@@ -1,0 +1,217 @@
+<div align="center">
+
+# ⚡ Get It Done
+
+### A coding agent that lives in your terminal and doesn't stop at "here's how you could do it."
+
+**You say what you want. It reads your code, makes the change, runs it, and shows you the proof.**
+
+![Python](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)
+![Async](https://img.shields.io/badge/async-first-8A2BE2)
+![LLM](https://img.shields.io/badge/LLM-any%20OpenAI--compatible%20API-10a37f)
+![MCP](https://img.shields.io/badge/MCP-supported-orange)
+![Status](https://img.shields.io/badge/status-actively%20building-brightgreen)
+
+[Quickstart](#-quickstart) · [Features](#-what-it-can-do) · [How it works](#-how-it-works) · [Configuration](#-configuration) · [Commands](#-commands)
+
+</div>
+
+---
+
+## 🎯 The objective
+
+Most AI assistants hand you a snippet and walk away. **Get It Done** closes the loop:
+
+```
+ you ──► "add input validation to the signup form and make the tests pass"
+          │
+          ├─ 🔍 reads the code it needs
+          ├─ ✏️  edits files, showing a diff for each change
+          ├─ 🖥️  runs the tests in your shell
+          ├─ 🔁 reads the failures, fixes them, runs the tests again
+          └─ ✅ stops when the job is actually done
+```
+
+It is built from scratch in async Python: no agent framework, no magic. Every piece is
+readable: the agent loop, the tool system, context compaction, the safety layer.
+
+---
+
+## ✨ What it can do
+
+| | Capability | What that means for you |
+|---|---|---|
+| 🧰 | **11 built-in tools** | Read, write and edit files, `grep`, `glob`, list directories, run shell commands, search and fetch the web, keep todos and memory |
+| 🧠 | **Any model, any provider** | Talks to any OpenAI-compatible API: OpenRouter, OpenAI, Groq, Ollama, vLLM. Change one line in `.env` to switch |
+| 🌊 | **Streaming, live tool view** | Watch the answer stream in, and see every tool call render as it happens |
+| 🗜️ | **Smart context management** | Counts tokens, prunes old tool output and compacts history automatically, so long sessions don't hit the context limit |
+| 🛡️ | **Safety first** | Approval policies, dangerous-command detection, path checks, and secrets stripped from the shell environment |
+| 🔁 | **Loop detection** | Notices when the agent repeats itself and breaks the cycle |
+| 🤖 | **Subagents** | Hands focused jobs to specialists: a *codebase investigator* and a *code reviewer* |
+| 🔌 | **MCP integration** | Plug in any Model Context Protocol server over stdio or HTTP/SSE |
+| 🪝 | **Hooks** | Run your own scripts before or after the agent, before or after each tool, or on error |
+| 💾 | **Sessions & checkpoints** | Save a conversation, resume it later, or roll back to a checkpoint |
+| 🧩 | **Custom tools** | Put a Python file in `.ai-agent/tools/` and the agent discovers it on start |
+
+---
+
+## 🚀 Quickstart
+
+```bash
+# 1. Clone
+git clone https://github.com/mo171/CodingAgent.git
+cd CodingAgent
+
+# 2. Create a virtual environment and install dependencies
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+
+# 3. Add your secrets
+cp .env.example .env               # then open .env and set API_KEY
+
+# 4. Get it done
+python main.py
+```
+
+**One-shot mode:** pass a prompt and the agent runs it once, then exits:
+
+```bash
+python main.py "find every TODO in this repo and group them by file"
+python main.py --cwd ../my-other-project "explain how auth works here"
+```
+
+---
+
+## 🧭 How it works
+
+```mermaid
+flowchart LR
+    U([You]) --> CLI[main.py<br/>Click CLI + Rich TUI]
+    CLI --> A[Agent loop]
+    A --> CM[Context manager<br/>tokens · pruning · compaction]
+    A --> LLM[LLM client<br/>streaming · retries]
+    LLM --> API[(Any OpenAI-compatible API)]
+    A --> S{Safety &<br/>approval}
+    S --> T[Tool registry]
+    T --> B[Built-in tools]
+    T --> M[MCP servers]
+    T --> SA[Subagents]
+    A -. events .-> CLI
+    A -. triggers .-> H[Hooks]
+```
+
+The agent never prints anything itself. It **yields typed events**, and the TUI decides how
+to show them. That one design choice keeps the brain and the UI fully decoupled.
+
+---
+
+## 🔧 Configuration
+
+### 1. Secrets & identity → `.env`
+
+Everything sensitive lives in environment variables. `.env` is git-ignored, and
+[`.env.example`](.env.example) is the committed template.
+
+| Variable | Required | What it does |
+|---|:---:|---|
+| `API_KEY` | ✅ | Your provider API key. Never commit it |
+| `BASE_URL` | ✅ | API endpoint, e.g. `https://openrouter.ai/api/v1` |
+| `MODEL` | | Model to use (default: `mistralai/devstral-2512:free`) |
+| `PROJECT_NAME` | | Name shown in the welcome banner (default: `Get It Done`) |
+| `PROJECT_OBJECTIVE` | | One-line mission shown under the banner title |
+| `HOOK_LOG_PATH` | | Where the example hook script logs (default: `.ai-agent/hook.log`) |
+
+Real environment variables always take precedence over `.env`.
+
+### 2. Behaviour → `config.toml`
+
+Settings are merged in this order, last wins:
+
+1. **System config:** your OS config dir, e.g. `~/.config/ai-agent/config.toml`
+2. **Project config:** `.ai-agent/config.toml` in the working directory (git-ignored,
+   start from [`config.example.toml`](.ai-agent/config.example.toml))
+3. **`AGENT.MD`** in the working directory is loaded as developer instructions
+
+```toml
+approval = "on-request"     # on-request · on-failure · auto · never · yolo
+max_turns = 100
+hooks_enabled = true
+data_dir = "~/my-agent-data" # memory, sessions, checkpoints (default: OS user data dir)
+
+[model]
+temperature = 0
+
+[[hooks]]
+name = "lint_after_edit"
+trigger = "after_tool"      # before_agent · after_agent · before_tool · after_tool · on_error
+command = "ruff check ."
+
+[mcp_servers.filesystem]
+command = "npx"
+args = ["-y", "@modelcontextprotocol/server-filesystem", "/path/to/project"]
+```
+
+---
+
+## 💻 Commands
+
+Type these in interactive mode:
+
+| Command | Does |
+|---|---|
+| `/help` | Show all commands |
+| `/model <name>` | Switch model mid-session |
+| `/approval <mode>` | Change how much the agent asks before acting |
+| `/tools` · `/mcp` | List available tools, MCP server status |
+| `/stats` | Token usage and session statistics |
+| `/save` · `/sessions` · `/resume <id>` | Persist and reload conversations |
+| `/checkpoint [name]` · `/checkpoints` · `/restore <id>` | Snapshot and roll back |
+| `/config` · `/clear` · `/exit` | Inspect config, reset history, quit |
+
+---
+
+## 🗂️ Project map
+
+```
+├── main.py              # CLI entry point and interactive loop
+├── agent/               # agent loop, events, sessions, persistence
+├── client/              # streaming LLM client + response types
+├── context/             # context manager, compaction, loop detection
+├── tools/
+│   ├── builtin/         # the 11 built-in tools
+│   ├── mcp/             # MCP client + tool adapters
+│   ├── subagents.py     # codebase investigator, code reviewer
+│   └── discovery.py     # loads custom tools from .ai-agent/tools/
+├── safety/              # approval policies + dangerous-command checks
+├── hooks/               # hook runner
+├── prompts/             # modular system prompt
+├── config/              # pydantic config models + TOML loader
+├── ui/                  # Rich terminal UI
+└── learning/            # deep-dive notes on how every part works
+```
+
+---
+
+## 🔐 Security notes
+
+- API keys come **only** from environment variables or `.env`. None are hardcoded.
+- `.env`, `.env.*` and the local `.ai-agent/config.toml` are git-ignored.
+- The shell tool strips variables matching `*KEY*`, `*TOKEN*` and `*SECRET*` before it runs a command.
+- Mutating actions ask for approval by default (`approval = "on-request"`).
+
+---
+
+## 📚 Want to understand the internals?
+
+The [`learning/`](learning/README.md) folder walks through the whole codebase: the
+architecture, a file-by-file map, the advanced Python it uses, LLM and context-engineering
+concepts, and a list of known bugs and gaps.
+
+---
+
+<div align="center">
+
+**Built from scratch, one tool call at a time.** ⭐ Star it if it helps you get things done.
+
+</div>

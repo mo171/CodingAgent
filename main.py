@@ -26,9 +26,11 @@ class CLI:
             return await self._process_message(message)
 
     async def run_interactive(self) -> str | None:
+        objective = self.config.project_objective
         self.tui.print_welcome(
-            "AI Agent",
+            self.config.project_name,
             lines=[
+                *([objective, ""] if objective else []),
                 f"model: {self.config.model_name}",
                 f"cwd: {self.config.cwd}",
                 "commands: /help /config /approval /model /exit",
@@ -184,7 +186,7 @@ class CLI:
                     f"  • {server['name']}: [{status_color}]{status}[/{status_color}] ({server['tools']} tools)"
                 )
         elif cmd_name == "/save":
-            persistence_manager = PersistenceManager()
+            persistence_manager = PersistenceManager(self.config)
             session_snapshot = SessionSnapshot(
                 session_id=self.agent.session.session_id,
                 created_at=self.agent.session.created_at,
@@ -198,7 +200,7 @@ class CLI:
                 f"[success]Session saved: {self.agent.session.session_id}[/success]"
             )
         elif cmd_name == "/sessions":
-            persistence_manager = PersistenceManager()
+            persistence_manager = PersistenceManager(self.config)
             sessions = persistence_manager.list_sessions()
             console.print("\n[bold]Saved Sessions[/bold]")
             for s in sessions:
@@ -209,7 +211,7 @@ class CLI:
             if not cmd_args:
                 console.print(f"[error]Usage: /resume <session_id> [/error]")
             else:
-                persistence_manager = PersistenceManager()
+                persistence_manager = PersistenceManager(self.config)
                 snapshot = persistence_manager.load_session(cmd_args)
                 if not snapshot:
                     console.print(f"[error]Session does not exist [/error]")
@@ -248,7 +250,7 @@ class CLI:
                         f"[success]Resumed session: {session.session_id}[/success]"
                     )
         elif cmd_name == "/checkpoint":
-            persistence_manager = PersistenceManager()
+            persistence_manager = PersistenceManager(self.config)
             session_snapshot = SessionSnapshot(
                 session_id=self.agent.session.session_id,
                 created_at=self.agent.session.created_at,
@@ -263,7 +265,7 @@ class CLI:
             if not cmd_args:
                 console.print(f"[error]Usage: /restire <checkpoint_id> [/error]")
             else:
-                persistence_manager = PersistenceManager()
+                persistence_manager = PersistenceManager(self.config)
                 snapshot = persistence_manager.load_checkpoint(cmd_args)
                 if not snapshot:
                     console.print(f"[error]Checkpoint does not exist [/error]")

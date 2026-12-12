@@ -3,11 +3,19 @@ from enum import Enum
 import os
 from pathlib import Path
 from typing import Any
+from dotenv import load_dotenv
 from pydantic import BaseModel, Field, model_validator
+
+# Load secrets and settings from .env once, on import. Real environment
+# variables always win over values in the file (override=False).
+load_dotenv(override=False)
+
+DEFAULT_PROJECT_NAME = "Get It Done"
+DEFAULT_MODEL = "mistralai/devstral-2512:free"
 
 
 class ModelConfig(BaseModel):
-    name: str = "mistralai/devstral-2512:free"
+    name: str = Field(default_factory=lambda: os.environ.get("MODEL") or DEFAULT_MODEL)
     temperature: float = Field(default=1, ge=0.0, le=2.0)
     context_window: int = 256_000
 
@@ -93,6 +101,10 @@ class Config(BaseModel):
     hooks: list[HookConfig] = Field(default_factory=list)
     approval: ApprovalPolicy = ApprovalPolicy.ON_REQUEST
     max_turns: int = 100
+    data_dir: Path | None = Field(
+        None,
+        description="Folder for memory, sessions and checkpoints. Defaults to the OS user data dir.",
+    )
     mcp_servers: dict[str, MCPServerConfig] = Field(default_factory=dict)
 
     allowed_tools: list[str] | None = Field(
@@ -112,6 +124,14 @@ class Config(BaseModel):
     @property
     def base_url(self) -> str | None:
         return os.environ.get("BASE_URL")
+
+    @property
+    def project_name(self) -> str:
+        return os.environ.get("PROJECT_NAME") or DEFAULT_PROJECT_NAME
+
+    @property
+    def project_objective(self) -> str | None:
+        return os.environ.get("PROJECT_OBJECTIVE")
 
     @property
     def model_name(self) -> str:

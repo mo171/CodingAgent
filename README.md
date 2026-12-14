@@ -2,7 +2,8 @@
 
 # ⚡ Get It Done
 
-### A coding agent that lives in your terminal and doesn't stop at "here's how you could do it."
+
+### The Main Objective of this repo is to learn how ccoding harness like codex claude code is works and is engineered by actully building it"
 
 **You say what you want. It reads your code, makes the change, runs it, and shows you the proof.**
 

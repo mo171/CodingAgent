@@ -186,6 +186,16 @@ says so.
 | **B51** | One damaged file made `/sessions` crash | It is skipped with a warning |
 | **B52** | A subagent could have more tools than its parent, and a hanging one was never stopped | Intersection of both lists, and a real time limit |
 
+### The fixes needed fixing too
+A second review compared old and new behaviour action by action. It found three things that the *fixes* had made
+worse, although every test passed:
+- Parallel tool calls from providers that leave out the index were merged into one broken call.
+- `cd src && ls` suddenly needed approval.
+- New files with Windows line endings lost them.
+
+**The lesson:** passing tests prove only what they test. After a big change, run the same actions on the old and
+the new version, and explain every difference.
+
 ## E. Small things
 
 | Bug | Where | Problem |
@@ -216,7 +226,7 @@ says so.
 | Evaluation | No way to know if a change helped | A set of tasks with automatic checks |
 | Logging | Errors inside tools are hard to see | Write each event to a JSONL file |
 | Asking before MCP tools | They run without a question | Recipe in [13](13-safety-and-approval.md) |
-| Tests on Linux and macOS | The fixes were tested on Windows only. The code for other systems was kept as it was where possible | Run `python -m unittest` there once |
+| Tests on macOS | The suite passes on Windows (Python 3.14) and Linux (3.10 and 3.13). Nobody has run it on a Mac | Run `python -m unittest` there once |
 
 ---
 

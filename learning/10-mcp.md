@@ -65,7 +65,7 @@ The last one is the **Adapter pattern**, and it is why the agent loop contains n
 2. The manager makes an `MCPClient` for each enabled server in the config ([`tools/mcp/mcp_manager.py:27-35`](../tools/mcp/mcp_manager.py#L27-L35)).
 3. All connect **at the same time**, each with its own time limit, 10 seconds by default. A failure is
    logged as a warning and recorded, not raised ([`tools/mcp/mcp_manager.py:37-45`](../tools/mcp/mcp_manager.py#L37-L45)).
-4. Each client picks its transport ([`tools/mcp/client.py:50-71`](../tools/mcp/client.py#L50-L71)), connects, and asks for the tool list.
+4. Each client picks its transport ([`tools/mcp/client.py:50-73`](../tools/mcp/client.py#L50-L73)), connects, and asks for the tool list.
 5. `register_tools` wraps every tool and adds it to the registry ([`tools/mcp/mcp_manager.py:59-76`](../tools/mcp/mcp_manager.py#L59-L76)).
 
 ### Names
@@ -124,7 +124,7 @@ Check the result with `/mcp`.
 - The reason for a failed connection was never shown.
 - `/stats` counted MCP *tools* and called them servers (B33).
 - The MCP library renamed `inputSchema` to `input_schema`. Both names now work
-  ([`tools/mcp/client.py:91`](../tools/mcp/client.py#L91)). If this had gone unnoticed, tools would one day have silently lost their
+  ([`tools/mcp/client.py:93`](../tools/mcp/client.py#L93)). If this had gone unnoticed, tools would one day have silently lost their
   parameters.
 
 ### The security view

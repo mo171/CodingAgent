@@ -49,6 +49,18 @@ class FileToolTests(AgentTestCase):
         self.assertEqual((self.cwd / "a.txt").read_bytes(), b"new\r\n")
         self.assertEqual((self.cwd / "b.txt").read_bytes(), b"new\n")
 
+    async def test_new_files_are_written_exactly_as_given(self):
+        content = "@echo off\r\necho hi\r\n"
+        await self.invoke("write_file", {"path": "a.bat", "content": content})
+        self.assertEqual((self.cwd / "a.bat").read_bytes(), content.encode())
+
+    async def test_one_odd_line_ending_does_not_change_the_others(self):
+        (self.cwd / "a.txt").write_bytes(b"a\nb\r\nc\nd\n")
+        await self.invoke(
+            "edit", {"path": "a.txt", "old_string": "a", "new_string": "A"}
+        )
+        self.assertEqual((self.cwd / "a.txt").read_bytes(), b"A\nb\nc\nd\n")
+
     async def test_files_that_cannot_be_edited_give_an_error(self):
         (self.cwd / "latin.txt").write_bytes(b"caf\xe9")
         for path in ("latin.txt", "."):

@@ -80,7 +80,7 @@ async def __aexit__(self, exc_type, exc_val, exc_tb) -> None:
 `__aexit__` runs even when the body raises. Without it, an error could leave MCP server processes
 running on your machine.
 
-[`tools/mcp/client.py:82`](../tools/mcp/client.py#L82) calls `await self._client.__aenter__()` **by hand**. This is unusual but
+[`tools/mcp/client.py:84`](../tools/mcp/client.py#L84) calls `await self._client.__aenter__()` **by hand**. This is unusual but
 deliberate: the connection must stay open between `connect()` and `disconnect()`, which are two
 separate methods, so a normal `async with` block cannot span them.
 
@@ -123,7 +123,7 @@ def temperature(self, value):
 ```
 `@x.setter` means "copy property `x`, replace its setter". Here it copied **`model_name`**, so the
 result had `model_name`'s getter, and `config.temperature` returned the model's name. One wrong word, and
-Python has no reason to complain. The fixed line is [`config/config.py:162`](../config/config.py#L162) (B14).
+Python has no reason to complain. The fixed line is [`config/config.py:163`](../config/config.py#L163) (B14).
 
 ### Operator overloading
 `TokenUsage.__add__` ([`client/response.py:37`](../client/response.py#L37)) is what makes `self.total_usage += usage` work at
@@ -151,7 +151,7 @@ Python has no reason to complain. The fixed line is [`config/config.py:162`](../
 - `@model_validator(mode="after")` ([`config/config.py:52`](../config/config.py#L52)): checks that involve several fields, such
   as "an MCP server has a command or a URL, not both".
 - `model_json_schema(...)` ([`tools/base.py:173`](../tools/base.py#L173)): writes the schema the model receives.
-- `model_dump(mode="json")` ([`config/config.py:178`](../config/config.py#L178)): turns paths and enums into plain values. The
+- `model_dump(mode="json")` ([`config/config.py:179`](../config/config.py#L179)): turns paths and enums into plain values. The
   subagent uses it to copy the config.
 
 ### `field(default_factory=dict)`

@@ -85,7 +85,7 @@ You type: *"what does config.py do?"*
 | 6 | [`agent/agent.py:47`](../agent/agent.py#L47) | Is the context over 80% full? No. |
 | 7 | [`agent/agent.py:56`](../agent/agent.py#L56) | All tool schemas are collected. |
 | 8 | [`agent/agent.py:61-64`](../agent/agent.py#L61-L64) | The messages and schemas are sent to the model. |
-| 9 | [`client/llm_client.py:177`](../client/llm_client.py#L177) | Chunks stream in. The model asks for `read_file`. |
+| 9 | [`client/llm_client.py:178`](../client/llm_client.py#L178) | Chunks stream in. The model asks for `read_file`. |
 | 10 | [`agent/agent.py:70-72`](../agent/agent.py#L70-L72) | The finished `ToolCall` is collected. |
 | 11 | [`agent/agent.py:91`](../agent/agent.py#L91) | The assistant's message, with its tool request, joins the history. |
 | 12 | [`agent/agent.py:128`](../agent/agent.py#L128) | `TOOL_CALL_START` is yielded, and the TUI draws a "running" panel. |
@@ -170,7 +170,7 @@ delays it until the first call, when every module has finished loading.
 | 10 Dec | TOML configuration |
 | 11 to 12 Dec | Loop detector and compaction |
 | 13 Dec | The full tool suite, MCP, subagents, hooks, safety, sessions and the README in one commit (`3b3ccba`) |
-| 15 Dec | A bug-fixing round: about 50 fixes and a test suite of 81 tests. The story is in [15](15-bugs-and-gaps.md) |
+| 15 Dec | A bug-fixing round: about 50 fixes and a test suite of 85 tests. The story is in [15](15-bugs-and-gaps.md) |
 
 ## Recall check
 1. Why does `Session` have `initialize()` as well as `__init__`?

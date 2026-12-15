@@ -90,7 +90,7 @@ Verified: with both set, the TOML value beat `MODEL`. If changing `.env` seems t
 TOML.
 
 ### Why secrets are properties
-`api_key` and `base_url` are `@property` methods that read the environment ([`config/config.py:134-140`](../config/config.py#L134-L140)), not
+`api_key` and `base_url` are `@property` methods that read the environment ([`config/config.py:135-141`](../config/config.py#L135-L141)), not
 fields. So `config.to_dict()` **does not contain the key**. It can be logged, or copied for a subagent,
 without leaking. This is a small, thoughtful decision. Mention it.
 

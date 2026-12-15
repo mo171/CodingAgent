@@ -30,7 +30,7 @@ COMMAND_START = r"(?:^|[;&|(`]|\bsudo\s)\s*(?:\S*/)?"
 
 DANGEROUS_PATTERNS = [
     # File system destruction
-    r"\brm\b(?=[^;&|]*\s(-[a-z]*r[a-z]*|--recursive)\b)[^;&|]*\s[\"']?([/~*]|\$HOME)",
+    r"(?<![\w-])rm\b(?=[^;&|]*\s(-[a-z]*r[a-z]*|--recursive)\b)[^;&|]*\s[\"']?([/~*]|\$HOME)",
     r"rmdir\s+[/~]",
     # Disk operations
     r"dd\s+if=",
@@ -75,9 +75,11 @@ SAFE_PATTERNS = [
     r"^(ps|top|htop|pgrep)(\s|$)",
 ]
 
-# Anything that can attach a second command or write to a file. Pipes are
-# handled separately, because every part of a pipe can be checked on its own.
-SHELL_OPERATORS = re.compile(r"[;&<>`\n\r]|\$\(")
+# These join several commands. Every one of them is checked on its own.
+COMMAND_SEPARATORS = re.compile(r"&&|\|\||[;|\n]")
+
+# Anything else that can hide a command or write to a file.
+SHELL_OPERATORS = re.compile(r"[&<>`\r]|\$\(")
 
 # Throwing output away, or merging errors into it, changes nothing.
 HARMLESS_REDIRECTS = re.compile(r"\d?>\s*(/dev/null|nul)\b|\d>&\d", re.IGNORECASE)
@@ -100,14 +102,14 @@ def is_dangerous_command(command: str) -> bool:
 def is_safe_command(command: str) -> bool:
     command = HARMLESS_REDIRECTS.sub("", command)
 
-    if SHELL_OPERATORS.search(command) or WRITE_OPTIONS.search(command):
+    parts = [part.strip() for part in COMMAND_SEPARATORS.split(command)]
+
+    if any(SHELL_OPERATORS.search(p) or WRITE_OPTIONS.search(p) for p in parts):
         return False
 
     return all(
-        any(
-            re.search(pattern, part.strip(), re.IGNORECASE) for pattern in SAFE_PATTERNS
-        )
-        for part in command.split("|")
+        any(re.search(pattern, part, re.IGNORECASE) for pattern in SAFE_PATTERNS)
+        for part in parts
     )
 
 

@@ -77,19 +77,19 @@ Two more values depend on the situation:
   ([`client/llm_client.py:158`](../client/llm_client.py#L158)).
 
 ### From chunks to events
-[`client/llm_client.py:177-249`](../client/llm_client.py#L177-L249), in order:
+[`client/llm_client.py:178-260`](../client/llm_client.py#L178-L260), in order:
 
 | Lines | Does |
 |---|---|
-| [`client/llm_client.py:178-179`](../client/llm_client.py#L178-L179) | If the chunk carries usage, record it. `_parse_usage` accepts providers that leave out the cached-token details. |
-| [`client/llm_client.py:181-182`](../client/llm_client.py#L181-L182) | Skip chunks with no `choices`. The usage chunk has none, so `choices[0]` would fail. |
-| [`client/llm_client.py:190-194`](../client/llm_client.py#L190-L194) | Text: pass on at once as `TEXT_DELTA`. |
-| [`client/llm_client.py:196-233`](../client/llm_client.py#L196-L233) | Tool fragments: collect in a dictionary keyed by `index`. |
-| [`client/llm_client.py:235-243`](../client/llm_client.py#L235-L243) | The stream is over: emit one `TOOL_CALL_COMPLETE` per collected call, with parsed arguments. |
-| [`client/llm_client.py:245-249`](../client/llm_client.py#L245-L249) | Always finish with `MESSAGE_COMPLETE`, carrying usage. |
+| [`client/llm_client.py:179-180`](../client/llm_client.py#L179-L180) | If the chunk carries usage, record it. `_parse_usage` accepts providers that leave out the cached-token details. |
+| [`client/llm_client.py:182-183`](../client/llm_client.py#L182-L183) | Skip chunks with no `choices`. The usage chunk has none, so `choices[0]` would fail. |
+| [`client/llm_client.py:191-195`](../client/llm_client.py#L191-L195) | Text: pass on at once as `TEXT_DELTA`. |
+| [`client/llm_client.py:197-244`](../client/llm_client.py#L197-L244) | Tool fragments: find the call they belong to by `index`, and add to it. |
+| [`client/llm_client.py:246-254`](../client/llm_client.py#L246-L254) | The stream is over: emit one `TOOL_CALL_COMPLETE` per collected call, with parsed arguments. |
+| [`client/llm_client.py:256-260`](../client/llm_client.py#L256-L260) | Always finish with `MESSAGE_COMPLETE`, carrying usage. |
 
 ### The best bug story in the repo
-Look at [`client/llm_client.py:207`](../client/llm_client.py#L207). The code below that comment must run for **every** fragment. Until 15 Dec 2026 it
+Look at [`client/llm_client.py:220`](../client/llm_client.py#L220). The code below that comment must run for **every** fragment. Until 15 Dec 2026 it
 was indented one level too far, inside `if idx not in tool_calls:`. So it ran only for the *first* fragment,
 and the rest were thrown away.
 
@@ -127,7 +127,7 @@ history would hold `"Hello Hello world"` (B20). The variable `started` ([`client
 passed on. If so, the client reports the error and keeps what you already saw.
 
 ### The non-streaming path
-[`client/llm_client.py:251-281`](../client/llm_client.py#L251-L281) is used by compaction only. It yields one `TOOL_CALL_COMPLETE` per tool
+[`client/llm_client.py:262-292`](../client/llm_client.py#L262-L292) is used by compaction only. It yields one `TOOL_CALL_COMPLETE` per tool
 call, and then a `MESSAGE_COMPLETE` with the text attached.
 
 ### Events produced but not used
@@ -155,7 +155,8 @@ call, and then a `MESSAGE_COMPLETE` with the text attached.
 text and shows it at the same time.
 
 **Why key tool calls by `index` and not by `id`?** Only the first fragment has the id. Parallel calls
-can also be interleaved, and `index` tells them apart.
+can also be interleaved, and `index` tells them apart. Some providers leave the index out or always send 0, so
+here a new id that comes with a name also starts a new call.
 
 **What is `finish_reason`?** Why the model stopped: `stop`, `length` (cut off), `tool_calls`, or
 `content_filter`. This repo records it but does not act on it. A good improvement is to warn on

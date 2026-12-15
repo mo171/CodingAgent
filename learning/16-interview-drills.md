@@ -11,7 +11,7 @@ Cover the answer, say yours aloud, then check. Four skills: **locate, predict, b
 | 1 | Where is the agent loop? | [`agent/agent.py:39`](../agent/agent.py#L39) |
 | 2 | Where does it decide to stop? | [`agent/agent.py:117`](../agent/agent.py#L117) |
 | 3 | Where is the HTTP request sent? | [`client/llm_client.py:171`](../client/llm_client.py#L171) |
-| 4 | Where are tool fragments collected? | [`client/llm_client.py:196`](../client/llm_client.py#L196) |
+| 4 | Where are tool fragments collected? | [`client/llm_client.py:197`](../client/llm_client.py#L197) |
 | 5 | Where is the retry delay? | [`client/llm_client.py:117`](../client/llm_client.py#L117) |
 | 6 | Where does JSON text become a dictionary? | [`client/response.py:85`](../client/response.py#L85) |
 | 7 | Where is the final message list built? | [`context/manager.py:144`](../context/manager.py#L144) |
@@ -26,7 +26,7 @@ Cover the answer, say yours aloud, then check. Four skills: **locate, predict, b
 | 16 | Where does a subagent start? | [`tools/subagents.py:96`](../tools/subagents.py#L96) |
 | 17 | Where are MCP tools renamed? | [`tools/mcp/mcp_manager.py:71`](../tools/mcp/mcp_manager.py#L71) |
 | 18 | Where is the MCP transport chosen? | [`tools/mcp/client.py:50`](../tools/mcp/client.py#L50) |
-| 19 | Where is "approved or not" decided? | [`safety/approval.py:151`](../safety/approval.py#L151) |
+| 19 | Where is "approved or not" decided? | [`safety/approval.py:153`](../safety/approval.py#L153) |
 | 20 | Where is the person asked? | [`ui/tui.py:557`](../ui/tui.py#L557) |
 | 21 | Where are secrets removed for the shell? | [`tools/builtin/shell.py:161`](../tools/builtin/shell.py#L161) |
 | 22 | Where are hooks run? | [`hooks/hook_system.py:50`](../hooks/hook_system.py#L50) |
@@ -130,14 +130,14 @@ class AgentTests(unittest.TestCase):
         self.assertEqual([m["role"] for m in requests[1]["messages"]], ["system", "user", "assistant", "tool"])
         self.assertIn("hello", requests[1]["messages"][-1]["content"])
 ```
-The repo now contains a fuller version of this idea: `tests/helpers.py` and 81 tests. Still, learn to write this
+The repo now contains a fuller version of this idea: `tests/helpers.py` and 85 tests. Still, learn to write this
 small one from memory.
 
 **Say:** *"The model is the only unpredictable part, so I replace it with a script. Then the loop is
 ordinary code that I can test."*
 
 ### Exercise 2 (10 min) · Break it, then fix it
-Indent the block at [`client/llm_client.py:207`](../client/llm_client.py#L207) one level too far, which brings back B2. Run `python -m unittest` and
+Indent the block at [`client/llm_client.py:220`](../client/llm_client.py#L220) one level too far, which brings back B2. Run `python -m unittest` and
 see which tests fail. Explain why, then undo it. Do the same with `json.dumps` in `agent/agent.py`.
 
 ### Exercise 3 (15 min) · Add a tool
@@ -175,7 +175,7 @@ and the accumulator kept only the first because of an indentation mistake. We re
 stream, then fixed it." Before you tell this story, do Exercise 2, so that you can answer every follow-up question.
 
 **How do you know it works?**
-"There are 81 tests with a scripted model, so they are fast and need no network. They were also run against the old
+"There are 85 tests with a scripted model, so they are fast and need no network. They were also run against the old
 code, where more than 50 failed, so they really detect the bugs. What is missing is an evaluation set that
 measures success rate, turns and cost with a real model."
 

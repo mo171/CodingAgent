@@ -128,8 +128,9 @@ class Config(BaseModel):
     @field_validator("cwd")
     @classmethod
     def make_cwd_absolute(cls, value: Path) -> Path:
-        # Every path check compares against this folder.
-        return value.expanduser().resolve()
+        # Links and mapped drives stay as they are: cmd.exe cannot work in the
+        # network path that resolve() would turn a mapped drive into.
+        return Path(os.path.abspath(value.expanduser()))
 
     @property
     def api_key(self) -> str | None:

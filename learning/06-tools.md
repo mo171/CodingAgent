@@ -248,7 +248,7 @@ Creating a new file does not.
 the edit fails instead of damaging the wrong line. Also note that the error messages are the best in
 the repo. Copy their style.
 **Line endings:** the file keeps the ones it had. Otherwise git would show every line as changed. The helpers are
-[`utils/paths.py:48`](../utils/paths.py#L48) and [`utils/paths.py:57`](../utils/paths.py#L57).
+[`utils/paths.py:48`](../utils/paths.py#L48) and [`utils/paths.py:59`](../utils/paths.py#L59).
 
 ### `shell` (`tools/builtin/shell.py`)
 **Params:** `command`, `timeout` (1 to 600, default 120), `cwd`.

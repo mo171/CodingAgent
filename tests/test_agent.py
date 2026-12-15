@@ -82,6 +82,34 @@ class LoopTests(AgentTestCase):
             [("one", "file a"), ("two", "file b")],
         )
 
+    async def test_parallel_calls_without_a_usable_index(self):
+        for name in ("a", "b"):
+            (self.cwd / f"{name}.txt").write_text(f"file {name}", encoding="utf-8")
+
+        for index in (None, 0):
+            with self.subTest(index=index):
+                reply = [
+                    tool_fragment('{"path":', name="read_file", id="one", index=index),
+                    tool_fragment('"a.txt"}', index=index),
+                    tool_fragment('{"path":', name="read_file", id="two", index=index),
+                    tool_fragment('"b.txt"}', index=index),
+                ]
+                _, _, messages = await self.run_agent([reply, [text("Done")]])
+                self.assertEqual(
+                    [(m["tool_call_id"], m["content"][-6:]) for m in messages[3:5]],
+                    [("one", "file a"), ("two", "file b")],
+                )
+
+    async def test_id_and_name_repeated_in_every_fragment(self):
+        (self.cwd / "a.txt").write_text("file a", encoding="utf-8")
+        reply = [
+            tool_fragment('{"path":', name="read_file", id="one"),
+            tool_fragment('"a.txt"}', name="read_file", id="one"),
+        ]
+        _, _, messages = await self.run_agent([reply, [text("Done")]])
+        self.assertIn("file a", messages[3]["content"])
+        self.assertEqual(len(messages), 5)
+
     async def test_tool_calls_are_replayed_as_json(self):
         arguments = {"path": "a.txt"}
         _, model, _ = await self.run_agent(

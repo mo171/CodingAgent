@@ -20,7 +20,7 @@ then walks your code line by line, then shows you how to change it.
 ```powershell
 .venv\Scripts\python.exe -m unittest
 ```
-The second command runs the 81 tests. Run it after every change you make while learning.
+The second command runs the 85 tests. Run it after every change you make while learning.
 
 ---
 

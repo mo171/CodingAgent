@@ -49,7 +49,7 @@ Serious products add a sandbox: a container, or operating system limits on files
 The tool does not decide, and the manager knows nothing about tools. Remember this: **the manager only
 knows what the tool tells it.**
 
-### The decision ([`safety/approval.py:151-167`](../safety/approval.py#L151-L167))
+### The decision ([`safety/approval.py:153-169`](../safety/approval.py#L153-L169))
 ```
 not mutating? ───────────────────────────────▶ approved
 has a command? ── assess it:
@@ -107,23 +107,23 @@ and not what the code seemed to say.
 **Unknown commands ran (B4).** `_assess_command_safety` correctly answered "needs confirmation". But its caller only
 returned when the answer was something *else*. The code went on, found no paths and no danger flag, and reached
 the last line: approved. *The right decision was made, then forgotten.* Now the answer is returned directly
-([`safety/approval.py:156`](../safety/approval.py#L156)).
+([`safety/approval.py:158`](../safety/approval.py#L158)).
 
 **`../` escaped (B17).** Paths were joined without cleaning, so `project/../x` still *began with* `project`, and
 the text comparison agreed. `resolve_path` now resolves after joining ([`utils/paths.py:14`](../utils/paths.py#L14)).
 
 **No person meant yes (B6).** Without a callback the answer was `True`. That covered one-shot mode, every subagent,
 and any session after `/resume`. Now the answer is no, unless you chose `auto` or `yolo`
-([`safety/approval.py:176`](../safety/approval.py#L176)). This principle is called ***fail closed***: when a safety check cannot get an
+([`safety/approval.py:178`](../safety/approval.py#L178)). This principle is called ***fail closed***: when a safety check cannot get an
 answer, the answer is no.
 
 **`/approval` did nothing (B5).** The manager had copied the mode at creation. The command changed only the
 config.
 
 **The safe list trusted beginnings (B25).** `cat a; rm -rf .` starts with `cat`, so it counted as safe. And
-`rm -fr /` was not recognised as dangerous, while `halting_problem.py` was. Now ([`safety/approval.py:100`](../safety/approval.py#L100)):
-1. Any `;`, `&`, `>`, `<`, backtick or `$(` means: not safe.
-2. A pipe is split, and **every** part must be safe.
+`rm -fr /` was not recognised as dangerous, while `halting_problem.py` was. Now ([`safety/approval.py:102`](../safety/approval.py#L102)):
+1. A chain (`&&`, `||`, `;`, `|`) is split, and **every** part must be safe. So `cd src && ls` runs.
+2. A single `&`, `>`, `<`, a backtick or `$(` means: not safe.
 3. Options that write, such as `-delete` or `--output`, mean: not safe.
 4. Dangerous names count only where a command can start.
 

@@ -16,6 +16,9 @@ class CommandTests(unittest.TestCase):
             "sed -n '10,20p' main.py",
             "ls missing 2>/dev/null",
             "pip list 2>&1 | head",
+            "cd src && ls",
+            "git status; git diff",
+            "cat a.txt || echo missing",
         ):
             self.assertTrue(is_safe_command(command), command)
 
@@ -24,6 +27,9 @@ class CommandTests(unittest.TestCase):
             "python run.py",
             "cat a; rm -rf .",
             "cat a && python b.py",
+            "ls && ",
+            "ls && cat a > b",
+            "ls || find . -delete",
             "cat a & python b.py",
             "cat a\npython b.py",
             "echo x > main.py",
@@ -67,6 +73,7 @@ class CommandTests(unittest.TestCase):
             "rm -rf ./dist",
             "git commit -m 'explain the shutdown order'",
             "grep parted notes.txt",
+            "docker run --rm -r image /bin/sh",
         ):
             self.assertFalse(is_dangerous_command(command), command)
 

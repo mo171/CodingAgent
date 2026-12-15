@@ -81,7 +81,7 @@ class ToolRegistry:
 
         if RAW_ARGUMENTS_KEY in params:
             validation_errors = [
-                f"Arguments must be a JSON object, got: {params[RAW_ARGUMENTS_KEY][:200]}"
+                f"Arguments must be a JSON object, got: {str(params[RAW_ARGUMENTS_KEY])[:200]}"
             ]
         else:
             validation_errors = tool.validate_params(params)

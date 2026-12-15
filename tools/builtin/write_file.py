@@ -95,7 +95,7 @@ class WriteFileTool(Tool):
             write_text_file(
                 path,
                 params.content,
-                newline="\n" if is_new_file else detect_newline(path),
+                newline=None if is_new_file else detect_newline(path),
             )
 
             action = "Created" if is_new_file else "Updated"

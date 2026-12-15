@@ -172,7 +172,8 @@ class LLMClient:
 
         finish_reason: str | None = None
         usage: TokenUsage | None = None
-        tool_calls: dict[int, dict[str, Any]] = {}
+        tool_calls: list[dict[str, Any]] = []
+        current_calls: dict[int | None, dict[str, Any]] = {}
 
         async for chunk in response:
             if hasattr(chunk, "usage") and chunk.usage:
@@ -196,18 +197,28 @@ class LLMClient:
             if delta.tool_calls:
                 for tool_call_delta in delta.tool_calls:
                     idx = tool_call_delta.index
+                    function = tool_call_delta.function
+                    tool_call = current_calls.get(idx)
 
-                    if idx not in tool_calls:
-                        tool_calls[idx] = {
+                    # Some providers leave out the index, or send 0 for every
+                    # call. Then a new id together with a name starts a new call.
+                    if tool_call is None or (
+                        tool_call["name"]
+                        and tool_call_delta.id
+                        and tool_call_delta.id != tool_call["id"]
+                        and function
+                        and function.name
+                    ):
+                        tool_call = {
                             "id": tool_call_delta.id or f"call_{uuid.uuid4().hex[:12]}",
                             "name": "",
                             "arguments": "",
                         }
+                        tool_calls.append(tool_call)
+                        current_calls[idx] = tool_call
 
                     # Arguments arrive in fragments spread over many chunks, so
                     # this part must run for every chunk, not only the first.
-                    tool_call = tool_calls[idx]
-                    function = tool_call_delta.function
                     if not function:
                         continue
 
@@ -232,7 +243,7 @@ class LLMClient:
                             ),
                         )
 
-        for _, tc in sorted(tool_calls.items()):
+        for tc in tool_calls:
             yield StreamEvent(
                 type=StreamEventType.TOOL_CALL_COMPLETE,
                 tool_call=ToolCall(

@@ -63,6 +63,8 @@ class MCPClient:
                 env=env,
                 cwd=str(self.config.cwd or self.cwd),
                 log_file=Path(os.devnull),
+                # Stop the server on disconnect, not at some later moment.
+                keep_alive=False,
             )
 
         if self.config.uses_sse:

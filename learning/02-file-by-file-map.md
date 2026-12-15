@@ -70,7 +70,7 @@ data; `PersistenceManager` ([`agent/persistence.py:48`](../agent/persistence.py#
 
 ## `client/`: talking to the model
 
-### `client/llm_client.py` (281 lines)
+### `client/llm_client.py` (292 lines)
 **Job:** the only file that uses the `openai` library. Course: [04](04-llm-client-and-streaming.md).
 
 | Where | Symbol | Notes |
@@ -79,7 +79,7 @@ data; `PersistenceManager` ([`agent/persistence.py:48`](../agent/persistence.py#
 | [`client/llm_client.py:57`](../client/llm_client.py#L57) | `_build_tools` | Wraps each schema as `{"type": "function", "function": …}`. |
 | [`client/llm_client.py:76`](../client/llm_client.py#L76) | `chat_completion` | Public method. Retries, and turns failures into `ERROR` events. |
 | [`client/llm_client.py:166`](../client/llm_client.py#L166) | `_stream_response` | Parses chunks and joins tool arguments that arrive in fragments. |
-| [`client/llm_client.py:251`](../client/llm_client.py#L251) | `_non_stream_response` | Used only for compaction. |
+| [`client/llm_client.py:262`](../client/llm_client.py#L262) | `_non_stream_response` | Used only for compaction. |
 
 ### `client/response.py` (97 lines)
 **Job:** the data types for model output: `TextDelta`, `TokenUsage`, `ToolCall`, `ToolCallDelta`,
@@ -206,7 +206,7 @@ and the UI parses exactly that at [`ui/tui.py:185`](../ui/tui.py#L185). Change o
 | `.ai-agent/config.example.toml` | The committed template. |
 | `.ai-agent/tools/test_tool.py` | The sample custom tool. Discovered automatically in this repo. |
 | `scripts/test_tool.py` | The sample **hook** script. Despite its name it is not a tool: it writes one log line. |
-| `tests/` | 81 tests that use a scripted model. Run `python -m unittest`. No network needed. |
+| `tests/` | 85 tests that use a scripted model. Run `python -m unittest`. No network needed. |
 | `README.md` | The public description. |
 
 ## Recall check

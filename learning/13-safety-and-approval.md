@@ -42,14 +42,14 @@ Serious products add a sandbox: a container, or operating system limits on files
 | Part | Role |
 |---|---|
 | The tool (`get_confirmation`) | **Describes** the action: which files, which command, is it dangerous |
-| [`tools/registry.py:104-129`](../tools/registry.py#L104-L129) | **Carries** that description to the manager and obeys the answer |
+| [`tools/registry.py:110-142`](../tools/registry.py#L110-L142) | **Carries** that description to the manager and obeys the answer |
 | `safety/approval.py` | **Decides**: approved, rejected, or ask |
-| [`ui/tui.py:556`](../ui/tui.py#L556) | **Asks**, with "no" as the default |
+| [`ui/tui.py:557`](../ui/tui.py#L557) | **Asks**, with "no" as the default |
 
 The tool does not decide, and the manager knows nothing about tools. Remember this: **the manager only
 knows what the tool tells it.**
 
-### The decision ([`safety/approval.py:129-150`](../safety/approval.py#L129-L150))
+### The decision ([`safety/approval.py:151-167`](../safety/approval.py#L151-L167))
 ```
 not mutating? ───────────────────────────────▶ approved
 has a command? ── assess it:
@@ -58,7 +58,7 @@ has a command? ── assess it:
       never: safe pattern → approved, else ──▶ rejected
       auto, on-failure ──────────────────────▶ approved
       safe pattern ──────────────────────────▶ approved
-      otherwise ─────────────────────────────▶ "needs confirmation" ⚠ then FALLS THROUGH
+      otherwise ─────────────────────────────▶ ask
 any path outside the folder? ────────────────▶ ask
 marked dangerous? ── yolo: approved, else ───▶ ask
 otherwise ───────────────────────────────────▶ approved
@@ -71,88 +71,74 @@ otherwise ───────────────────────�
 | `on-request` (default) | Ask about risky things | The basic rules |
 | `on-failure` | Ask only after something failed | Same as `auto` |
 | `auto` | Do not ask about commands | Commands approved unless dangerous |
-| `auto-edit` | Edit freely, ask about commands | Same as `on-request`. Its name is misspelled (B28) |
+| `auto-edit` | Edit freely, ask about commands | Same as `on-request` |
 | `never` | Never ask: refuse instead | Commands only if on the safe list |
 | `yolo` | Allow everything | Almost. The shell's own blocked list still applies, and writing outside the folder still asks. Verified |
 
 ### Two lists for commands
-`DANGEROUS_PATTERNS` and `SAFE_PATTERNS` ([`safety/approval.py:27-73`](../safety/approval.py#L27-L73)) are regular expressions. The shell
-tool has a second, separate `BLOCKED_COMMANDS` list ([`tools/builtin/shell.py:10`](../tools/builtin/shell.py#L10)), checked when it runs.
+`DANGEROUS_PATTERNS` and `SAFE_PATTERNS` ([`safety/approval.py:31-76`](../safety/approval.py#L31-L76)) are regular expressions. The shell
+tool has a second, separate `BLOCKED_COMMANDS` list ([`tools/builtin/shell.py:12`](../tools/builtin/shell.py#L12)), checked when it runs.
 Verified: even in `yolo`, `shutdown` is blocked by that one.
 
 ---
 
 ## Part 3: What really happens (measured)
 
-Default mode, `on-request`, with a person who always answers "no":
+Default mode, `on-request`. Every row is checked by `tests/test_safety.py`:
 
-| Action | Expected | Actual |
-|---|---|---|
-| Read any file, even outside the folder | runs | runs |
-| `ls` | runs | runs |
-| `python -c "…"` (unknown command) | asks | **runs without asking** |
-| `shutdown` | refused | refused |
-| New file inside the folder | runs | runs |
-| Overwrite a file | asks | asks ✅ |
-| `edit` a file inside the folder | probably asks | runs without asking |
-| Write to `C:\elsewhere\x` | asks | asks ✅ |
-| Write to `../x` | asks | **runs without asking** |
-| Overwrite in one-shot mode (`main.py "prompt"`) | refuse or ask | **runs without asking** |
-| Any MCP tool | asks | runs without asking |
-
-So the README's statement that mutating actions ask by default is **not true today**. Know this before
-someone else points it out.
-
-### Why, one by one
-
-**Unknown commands run (B4).** `_assess_command_safety` correctly answers "needs confirmation". But
-[`safety/approval.py:133-136`](../safety/approval.py#L133-L136) only returns when the answer is something *else*. The code continues, finds no
-paths and no danger flag, and reaches the last line: approved. *The right decision was made, then
-forgotten.*
-
-**`../` escapes (B17).** `resolve_path` joins without cleaning ([`utils/paths.py:9`](../utils/paths.py#L9)), so the path is still
-written as `project/../x`. `is_relative_to` compares text, sees it starts with `project`, and agrees.
-
-**No person, no question (B6).** When there is no callback, `request_confirmation` returns `True`
-([`safety/approval.py:157`](../safety/approval.py#L157)). That covers one-shot mode, every subagent, and any session after `/resume`.
-
-**`/approval` does nothing (B5).** The manager copied the mode at creation ([`safety/approval.py:99`](../safety/approval.py#L99)). The
-command changes only the config. Verified: config said `yolo`, the manager still said `on-request`.
-
-**The safe list trusts beginnings (B25).** Patterns look only at how a command starts:
-
-| Command | Considered safe? |
+| Action | Result |
 |---|---|
-| `cat a; rm -rf .` | yes |
-| `echo x > main.py` | yes |
-| `find . -delete` | yes |
+| Read any file, even outside the folder | runs |
+| `ls`, `git status`, `cat a \| grep b` | runs |
+| `python run.py`, or any unknown command | **asks** |
+| `cat a; rm -rf .` (safe start, unsafe end) | **asks** |
+| `shutdown`, `rm -rf /` | refused |
+| New file inside the folder | runs |
+| `edit` a file inside the folder | runs |
+| Overwrite a file | **asks** |
+| Write outside the folder, also through `../` | **asks** |
+| Anything that would ask, when nobody can answer (a script) | refused |
+| Any MCP or web tool | runs without asking |
 
-And the dangerous list is easy to avoid: `rm -rf /` is caught, but `rm -fr /` and `rm -r -f /` are not.
-Meanwhile `halting_problem.py` **is** flagged, because it contains "halt".
+### The five holes that were here
+This is the best material in the repo for a security question. Each was found by testing what *really* happened
+and not what the code seemed to say.
 
-**The lesson:** you cannot list every bad command. Lists of forbidden things always leak. Prefer a short list
-of allowed things, real parsing, and a sandbox.
+**Unknown commands ran (B4).** `_assess_command_safety` correctly answered "needs confirmation". But its caller only
+returned when the answer was something *else*. The code went on, found no paths and no danger flag, and reached
+the last line: approved. *The right decision was made, then forgotten.* Now the answer is returned directly
+([`safety/approval.py:156`](../safety/approval.py#L156)).
+
+**`../` escaped (B17).** Paths were joined without cleaning, so `project/../x` still *began with* `project`, and
+the text comparison agreed. `resolve_path` now resolves after joining ([`utils/paths.py:14`](../utils/paths.py#L14)).
+
+**No person meant yes (B6).** Without a callback the answer was `True`. That covered one-shot mode, every subagent,
+and any session after `/resume`. Now the answer is no, unless you chose `auto` or `yolo`
+([`safety/approval.py:176`](../safety/approval.py#L176)). This principle is called ***fail closed***: when a safety check cannot get an
+answer, the answer is no.
+
+**`/approval` did nothing (B5).** The manager had copied the mode at creation. The command changed only the
+config.
+
+**The safe list trusted beginnings (B25).** `cat a; rm -rf .` starts with `cat`, so it counted as safe. And
+`rm -fr /` was not recognised as dangerous, while `halting_problem.py` was. Now ([`safety/approval.py:100`](../safety/approval.py#L100)):
+1. Any `;`, `&`, `>`, `<`, backtick or `$(` means: not safe.
+2. A pipe is split, and **every** part must be safe.
+3. Options that write, such as `-delete` or `--output`, mean: not safe.
+4. Dangerous names count only where a command can start.
+
+**The lesson stays the same:** you cannot list every bad command. These lists reduce questions. They are not a
+wall. Only a sandbox is a wall.
 
 ---
 
-## Part 4: Fix it (all tested)
-
-| Fix | Change |
-|---|---|
-| **B4** | [`safety/approval.py:133-136`](../safety/approval.py#L133-L136): `if context.command: return self._assess_command_safety(context.command)` |
-| **B17** | [`utils/paths.py:9`](../utils/paths.py#L9): `return (Path(base).resolve() / path).resolve()` |
-| **B6**, refuse by default | [`safety/approval.py:157`](../safety/approval.py#L157): `return self.approval_policy in {ApprovalPolicy.AUTO, ApprovalPolicy.YOLO}` |
-| **B6**, resume | [`main.py:222`](../main.py#L222) and [`main.py:276`](../main.py#L276), before `initialize()`: `session.approval_manager.confirmation_callback = self.tui.handle_confirmation` |
-| **B5** | [`main.py:156`](../main.py#L156): add `self.agent.session.approval_manager.approval_policy = approval` |
-
-After these, the same table was run again: the unknown command asked, `../` asked, and one-shot mode refused
-to overwrite.
-
-**The principle behind B6 is *fail closed*:** when a safety check cannot get an answer, the answer is no.
+## Part 4: Change it yourself
 
 ### Ask before MCP and network tools (tested)
-1. [`safety/approval.py:16`](../safety/approval.py#L16): give `ApprovalContext` a field, `kind: str | None = None`.
-2. [`tools/registry.py:107`](../tools/registry.py#L107): pass `kind=tool.kind.value`.
+Today they run without a question, because asking before every web search would be tiring. If you prefer to be
+asked:
+1. `safety/approval.py`: give `ApprovalContext` a field, `kind: str | None = None`.
+2. [`tools/registry.py:120`](../tools/registry.py#L120): pass `kind=tool.kind.value`.
 3. In `check_approval`, before the `is_dangerous` check:
    ```python
    if context.kind in {"mcp", "network"} and self.approval_policy in {
@@ -165,9 +151,8 @@ to overwrite.
 
 | I want to… | Where |
 |---|---|
-| Ask before every edit | Set `is_dangerous=True` in `EditTool.get_confirmation`, [`tools/builtin/edit_file.py:82`](../tools/builtin/edit_file.py#L82) |
-| Allow a command without asking | Add a pattern to `SAFE_PATTERNS`. Anchor it at both ends |
-| Refuse commands that chain | In `is_safe_command`: return `False` if the command contains `;`, `&`, `\|`, `>`, a backtick or `$(` |
+| Ask before every edit | Set `is_dangerous=True` in `EditTool.get_confirmation`, the second `ToolConfirmation` |
+| Allow a command without asking | Add a pattern to `SAFE_PATTERNS`, and a line to `test_safe_commands` |
 | Remember "always allow this" | Keep a set of approved commands in the manager, and offer that answer in `handle_confirmation` |
 
 ---
@@ -178,8 +163,8 @@ to overwrite.
 do: few tools, a person approves risky actions, secrets out of reach, a sandbox. The prompt is only the
 first layer.
 
-**What is the biggest hole here?** Unknown shell commands run without a question. Then explain the fall
-through, and the one-line fix.
+**What is the biggest hole left here?** There is no sandbox, so a command you approve can do anything your user
+account can. And MCP tools run without a question.
 
 **Too many questions annoy people. What then?** They click yes without reading, which is worse than not
 asking. Approve safe things automatically, ask rarely and clearly, show the diff or command, and use a
@@ -193,16 +178,16 @@ provider. `read_file` has no such protection today.
 
 ## Recall check
 1. Who describes, who decides, who asks?
-2. Why do unknown commands run today?
-3. What does *fail closed* mean, and where does this repo break it?
-4. Give a dangerous command that the safe list accepts.
+2. Why did unknown commands once run without a question?
+3. What does *fail closed* mean, and where is it applied?
+4. Why is checking only the start of a command not enough?
 
 <details><summary>Answers</summary>
 
 1. The tool, the approval manager, the UI.
-2. "Needs confirmation" is not returned, and the function falls through to approved.
-3. With no answer, refuse. `request_confirmation` returns `True` when there is no callback.
-4. `cat a; rm -rf .`
+2. The right answer was worked out but not returned, so the function ran on to "approved".
+3. With no answer, refuse. `request_confirmation` does this when there is no callback.
+4. `cat a; rm -rf .` starts with a harmless word.
 </details>
 
 **Sources:** [OWASP, Excessive Agency](https://genai.owasp.org/llmrisk/llm06:2025-excessive-agency/) ·

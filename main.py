@@ -1,7 +1,10 @@
 import asyncio
 from pathlib import Path
+import signal
 import sys
+from typing import Any, Coroutine
 import click
+from rich.markup import escape
 
 from agent.agent import Agent
 from agent.events import AgentEventType
@@ -9,6 +12,7 @@ from agent.persistence import PersistenceManager, SessionSnapshot
 from agent.session import Session
 from config.config import ApprovalPolicy, Config
 from config.loader import load_config
+from tools.base import ToolConfirmation
 from ui.tui import TUI, get_console
 
 console = get_console()
@@ -19,9 +23,17 @@ class CLI:
         self.agent: Agent | None = None
         self.config = config
         self.tui = TUI(config, console)
+        self._current_task: asyncio.Task | None = None
+        self._waiting_for_approval = False
 
     async def run_single(self, message: str) -> str | None:
-        async with Agent(self.config) as agent:
+        # In a script or a pipe nobody can answer, so risky actions are refused.
+        can_ask = sys.stdin.isatty()
+
+        async with Agent(
+            self.config,
+            confirmation_callback=self._ask_for_approval if can_ask else None,
+        ) as agent:
             self.agent = agent
             return await self._process_message(message)
 
@@ -39,39 +51,115 @@ class CLI:
 
         async with Agent(
             self.config,
-            confirmation_callback=self.tui.handle_confirmation,
+            confirmation_callback=self._ask_for_approval,
         ) as agent:
             self.agent = agent
+            previous_handler = self._handle_ctrl_c()
 
-            while True:
-                try:
-                    user_input = console.input("\n[user]>[/user] ").strip()
-                    if not user_input:
-                        continue
+            try:
+                while True:
+                    try:
+                        user_input = console.input("\n[user]>[/user] ").strip()
+                        if not user_input:
+                            continue
 
-                    if user_input.startswith("/"):
-                        should_continue = await self._handle_command(user_input)
-                        if not should_continue:
-                            break
-                        continue
+                        if user_input.startswith("/"):
+                            should_continue = await self._run_interruptible(
+                                self._handle_command(user_input)
+                            )
+                            if should_continue is False:
+                                break
+                            continue
 
-                    await self._process_message(user_input)
-                except KeyboardInterrupt:
-                    console.print("\n[dim]Use /exit to quit[/dim]")
-                except EOFError:
-                    break
+                        await self._run_interruptible(self._process_message(user_input))
+                    except KeyboardInterrupt:
+                        console.print("\n[dim]Use /exit to quit[/dim]")
+                    except EOFError:
+                        break
+            finally:
+                signal.signal(signal.SIGINT, previous_handler)
 
         console.print("\n[dim]Goodbye![/dim]")
 
+    def _handle_ctrl_c(self) -> Any:
+        """Make Ctrl+C stop the current request instead of the whole program."""
+        loop = asyncio.get_running_loop()
+
+        def on_interrupt(signum: int, frame: Any) -> None:
+            task = self._current_task
+            if task and not task.done() and not self._waiting_for_approval:
+                loop.call_soon_threadsafe(task.cancel)
+            else:
+                raise KeyboardInterrupt
+
+        return signal.signal(signal.SIGINT, on_interrupt)
+
+    async def _run_interruptible(self, work: Coroutine[Any, Any, Any]) -> Any:
+        self._current_task = asyncio.create_task(work)
+        try:
+            return await self._current_task
+        except asyncio.CancelledError:
+            self.tui.end_assistant()
+            console.print("\n[warning]Interrupted[/warning]")
+            return None
+        finally:
+            self._current_task = None
+
+    def _ask_for_approval(self, confirmation: ToolConfirmation) -> bool:
+        self._waiting_for_approval = True
+        try:
+            return self.tui.handle_confirmation(confirmation)
+        except (KeyboardInterrupt, EOFError):
+            console.print("\n[warning]Not approved[/warning]")
+            return False
+        finally:
+            self._waiting_for_approval = False
+
     def _get_tool_kind(self, tool_name: str) -> str | None:
-        tool_kind = None
+        # The model can ask for a tool that does not exist.
         tool = self.agent.session.tool_registry.get(tool_name)
-        if not tool:
-            tool_kind = None
+        return tool.kind.value if tool else None
 
-        tool_kind = tool.kind.value
+    def _create_snapshot(self) -> SessionSnapshot:
+        session = self.agent.session
+        return SessionSnapshot(
+            session_id=session.session_id,
+            created_at=session.created_at,
+            updated_at=session.updated_at,
+            turn_count=session.turn_count,
+            messages=session.context_manager.get_messages(),
+            total_usage=session.context_manager.total_usage,
+        )
 
-        return tool_kind
+    async def _load_snapshot(self, snapshot: SessionSnapshot) -> Session:
+        """Replace the current conversation with a saved one."""
+        session = Session(config=self.config)
+        session.approval_manager.confirmation_callback = self._ask_for_approval
+        await session.initialize()
+        session.session_id = snapshot.session_id
+        session.created_at = snapshot.created_at
+        session.updated_at = snapshot.updated_at
+        session.turn_count = snapshot.turn_count
+
+        context_manager = session.context_manager
+        context_manager.total_usage = snapshot.total_usage
+
+        # The system message is skipped: the new session has a fresh one.
+        for msg in snapshot.messages:
+            content = msg.get("content") or ""
+            if msg["role"] == "user":
+                context_manager.add_user_message(content)
+            elif msg["role"] == "assistant":
+                context_manager.add_assistant_message(content, msg.get("tool_calls"))
+            elif msg["role"] == "tool":
+                context_manager.add_tool_result(msg.get("tool_call_id", ""), content)
+
+        previous_session = self.agent.session
+        self.agent.session = session
+        await previous_session.client.close()
+        await previous_session.mcp_manager.shutdown()
+
+        return session
 
     async def _process_message(self, message: str) -> str | None:
         if not self.agent:
@@ -94,7 +182,10 @@ class CLI:
                     assistant_streaming = False
             elif event.type == AgentEventType.AGENT_ERROR:
                 error = event.data.get("error", "Unknown error")
-                console.print(f"\n[error]Error: {error}[/error]")
+                if assistant_streaming:
+                    self.tui.end_assistant()
+                    assistant_streaming = False
+                console.print(f"\n[error]Error: {escape(str(error))}[/error]")
             elif event.type == AgentEventType.TOOL_CALL_START:
                 tool_name = event.data.get("name", "unknown")
                 tool_kind = self._get_tool_kind(tool_name)
@@ -123,19 +214,19 @@ class CLI:
         return final_response
 
     async def _handle_command(self, command: str) -> bool:
-        cmd = command.lower().strip()
-        parts = cmd.split(maxsplit=1)
-        cmd_name = parts[0]
-        cmd_args = parts[1] if len(parts) > 1 else ""
+        # Only the command itself ignores case: model names, for example, do not.
+        parts = command.strip().split(maxsplit=1)
+        cmd_name = parts[0].lower()
+        cmd_args = parts[1].strip() if len(parts) > 1 else ""
         if cmd_name == "/exit" or cmd_name == "/quit":
             return False
-        elif command == "/help":
+        elif cmd_name == "/help":
             self.tui.show_help()
-        elif command == "/clear":
+        elif cmd_name == "/clear":
             self.agent.session.context_manager.clear()
             self.agent.session.loop_detector.clear()
             console.print("[success]Conversation cleared [/success]")
-        elif command == "/config":
+        elif cmd_name == "/config":
             console.print("\n[bold]Current Configuration[/bold]")
             console.print(f"  Model: {self.config.model_name}")
             console.print(f"  Temperature: {self.config.temperature}")
@@ -152,17 +243,18 @@ class CLI:
         elif cmd_name == "/approval":
             if cmd_args:
                 try:
-                    approval = ApprovalPolicy(cmd_args)
+                    approval = ApprovalPolicy(cmd_args.lower())
                     self.config.approval = approval
+                    self.agent.session.approval_manager.approval_policy = approval
                     console.print(
-                        f"[success]Approval policy changed to: {cmd_args} [/success]"
+                        f"[success]Approval policy changed to: {approval.value} [/success]"
                     )
-                except:
+                except ValueError:
                     console.print(
-                        f"[error]Incorrect approval policy: {cmd_args} [/error]"
+                        f"[error]Incorrect approval policy: {escape(cmd_args)} [/error]"
                     )
                     console.print(
-                        f"Valid options: {', '.join(p for p in ApprovalPolicy)}"
+                        f"Valid options: {', '.join(p.value for p in ApprovalPolicy)}"
                     )
             else:
                 console.print(f"Current approval policy: {self.config.approval.value}")
@@ -186,22 +278,12 @@ class CLI:
                     f"  • {server['name']}: [{status_color}]{status}[/{status_color}] ({server['tools']} tools)"
                 )
         elif cmd_name == "/save":
-            persistence_manager = PersistenceManager(self.config)
-            session_snapshot = SessionSnapshot(
-                session_id=self.agent.session.session_id,
-                created_at=self.agent.session.created_at,
-                updated_at=self.agent.session.updated_at,
-                turn_count=self.agent.session.turn_count,
-                messages=self.agent.session.context_manager.get_messages(),
-                total_usage=self.agent.session.context_manager.total_usage,
-            )
-            persistence_manager.save_session(session_snapshot)
+            PersistenceManager(self.config).save_session(self._create_snapshot())
             console.print(
                 f"[success]Session saved: {self.agent.session.session_id}[/success]"
             )
         elif cmd_name == "/sessions":
-            persistence_manager = PersistenceManager(self.config)
-            sessions = persistence_manager.list_sessions()
+            sessions = PersistenceManager(self.config).list_sessions()
             console.print("\n[bold]Saved Sessions[/bold]")
             for s in sessions:
                 console.print(
@@ -209,102 +291,42 @@ class CLI:
                 )
         elif cmd_name == "/resume":
             if not cmd_args:
-                console.print(f"[error]Usage: /resume <session_id> [/error]")
+                console.print("[error]Usage: /resume <session_id> [/error]")
             else:
-                persistence_manager = PersistenceManager(self.config)
-                snapshot = persistence_manager.load_session(cmd_args)
+                snapshot = PersistenceManager(self.config).load_session(cmd_args)
                 if not snapshot:
-                    console.print(f"[error]Session does not exist [/error]")
+                    console.print("[error]Session does not exist [/error]")
                 else:
-                    session = Session(
-                        config=self.config,
-                    )
-                    await session.initialize()
-                    session.session_id = snapshot.session_id
-                    session.created_at = snapshot.created_at
-                    session.updated_at = snapshot.updated_at
-                    session.turn_count = snapshot.turn_count
-                    session.context_manager.total_usage = snapshot.total_usage
-
-                    for msg in snapshot.messages:
-                        if msg.get("role") == "system":
-                            continue
-                        elif msg["role"] == "user":
-                            session.context_manager.add_user_message(
-                                msg.get("content", "")
-                            )
-                        elif msg["role"] == "assistant":
-                            session.context_manager.add_assistant_message(
-                                msg.get("content", ""), msg.get("tool_calls")
-                            )
-                        elif msg["role"] == "tool":
-                            session.context_manager.add_tool_result(
-                                msg.get("tool_call_id", ""), msg.get("content", "")
-                            )
-
-                    await self.agent.session.client.close()
-                    await self.agent.session.mcp_manager.shutdown()
-
-                    self.agent.session = session
+                    session = await self._load_snapshot(snapshot)
                     console.print(
                         f"[success]Resumed session: {session.session_id}[/success]"
                     )
         elif cmd_name == "/checkpoint":
-            persistence_manager = PersistenceManager(self.config)
-            session_snapshot = SessionSnapshot(
-                session_id=self.agent.session.session_id,
-                created_at=self.agent.session.created_at,
-                updated_at=self.agent.session.updated_at,
-                turn_count=self.agent.session.turn_count,
-                messages=self.agent.session.context_manager.get_messages(),
-                total_usage=self.agent.session.context_manager.total_usage,
+            checkpoint_id = PersistenceManager(self.config).save_checkpoint(
+                self._create_snapshot(), cmd_args
             )
-            checkpoint_id = persistence_manager.save_checkpoint(session_snapshot)
             console.print(f"[success]Checkpoint created: {checkpoint_id}[/success]")
+        elif cmd_name == "/checkpoints":
+            checkpoints = PersistenceManager(self.config).list_checkpoints()
+            console.print("\n[bold]Saved Checkpoints[/bold]")
+            for c in checkpoints:
+                console.print(
+                    f"  • {c['checkpoint_id']} (turns: {c['turn_count']}, updated: {c['updated_at']})"
+                )
         elif cmd_name == "/restore":
             if not cmd_args:
-                console.print(f"[error]Usage: /restire <checkpoint_id> [/error]")
+                console.print("[error]Usage: /restore <checkpoint_id> [/error]")
             else:
-                persistence_manager = PersistenceManager(self.config)
-                snapshot = persistence_manager.load_checkpoint(cmd_args)
+                snapshot = PersistenceManager(self.config).load_checkpoint(cmd_args)
                 if not snapshot:
-                    console.print(f"[error]Checkpoint does not exist [/error]")
+                    console.print("[error]Checkpoint does not exist [/error]")
                 else:
-                    session = Session(
-                        config=self.config,
-                    )
-                    await session.initialize()
-                    session.session_id = snapshot.session_id
-                    session.created_at = snapshot.created_at
-                    session.updated_at = snapshot.updated_at
-                    session.turn_count = snapshot.turn_count
-                    session.context_manager.total_usage = snapshot.total_usage
-
-                    for msg in snapshot.messages:
-                        if msg.get("role") == "system":
-                            continue
-                        elif msg["role"] == "user":
-                            session.context_manager.add_user_message(
-                                msg.get("content", "")
-                            )
-                        elif msg["role"] == "assistant":
-                            session.context_manager.add_assistant_message(
-                                msg.get("content", ""), msg.get("tool_calls")
-                            )
-                        elif msg["role"] == "tool":
-                            session.context_manager.add_tool_result(
-                                msg.get("tool_call_id", ""), msg.get("content", "")
-                            )
-
-                    await self.agent.session.client.close()
-                    await self.agent.session.mcp_manager.shutdown()
-
-                    self.agent.session = session
+                    session = await self._load_snapshot(snapshot)
                     console.print(
-                        f"[success]Resumed session: {session.session_id}, checkpoint: {checkpoint_id}[/success]"
+                        f"[success]Resumed session: {session.session_id}, checkpoint: {escape(cmd_args)}[/success]"
                     )
         else:
-            console.print(f"[error]Unknown command: {cmd_name}[/error]")
+            console.print(f"[error]Unknown command: {escape(cmd_name)}[/error]")
 
         return True
 
@@ -321,16 +343,22 @@ def main(
     prompt: str | None,
     cwd: Path | None,
 ):
+    # A redirected output may not support every symbol: replace it, do not crash.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
+
     try:
         config = load_config(cwd=cwd)
     except Exception as e:
-        console.print(f"[error]Configuration Error: {e}[/error]")
+        console.print(f"[error]Configuration Error: {escape(str(e))}[/error]")
+        sys.exit(1)
 
     errors = config.validate()
 
     if errors:
         for error in errors:
-            console.print(f"[error]{error}[/error]")
+            console.print(f"[error]{escape(error)}[/error]")
 
         sys.exit(1)
 
@@ -345,4 +373,5 @@ def main(
         asyncio.run(cli.run_interactive())
 
 
-main()
+if __name__ == "__main__":
+    main()

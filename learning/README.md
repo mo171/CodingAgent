@@ -4,30 +4,23 @@ This folder teaches you two things at once: **how coding agents work in general*
 how this repo builds one**. Every file is a small course on its own. Each one starts with the idea,
 then walks your code line by line, then shows you how to change it.
 
-> Written against commit `9c91467` on 15 Dec 2026. Behaviour described as "measured" or "verified"
-> comes from running this code with a fake model API. Every fix and recipe was run on a copy of the
-> repo before it went into these notes. Your source code was not changed.
+> Written on 15 Dec 2026, after a bug-fixing round. Behaviour described as "measured" or "verified" comes from
+> running this code with a scripted model. Recipes marked "tested" were run on a copy of the repo.
 >
 > The first version of these notes (for the much smaller December 8 codebase) is in [v1/](v1/README.md).
 > Its line numbers no longer match the code.
 
 ---
 
-## Read this first: the app does not start in your `.venv` right now
-
-Two separate causes, both verified:
-
-1. An unrelated package named `config` (0.5.1) is installed in `.venv`. It hides your `config/` folder.
-2. `fastmcp`, `ddgs`, `platformdirs` and `tomli` from `requirements.txt` are not installed.
+## Run it
 
 ```powershell
-.venv\Scripts\python.exe -m pip uninstall -y config
+.venv\Scripts\python.exe main.py
 ```
 ```powershell
-.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe -m unittest
 ```
-
-Why a package can hide your folder is a good Python lesson: see B1 in [15-bugs-and-gaps.md](15-bugs-and-gaps.md).
+The second command runs the 81 tests. Run it after every change you make while learning.
 
 ---
 
@@ -49,7 +42,7 @@ Why a package can hide your folder is a good Python lesson: see B1 in [15-bugs-a
 | 12 | [Config](12-config.md) | Where does each setting come from, and who wins? |
 | 13 | [Safety and approval](13-safety-and-approval.md) | What may run without asking? |
 | 14 | [Orchestration](14-orchestration.md) | How does all of it work together, thread by thread? |
-| 15 | [Bugs and gaps](15-bugs-and-gaps.md) | What is broken, how do I prove it, how do I fix it? |
+| 15 | [Bugs and gaps](15-bugs-and-gaps.md) | What was broken, how was it proven, how was it fixed, what is still open? |
 | 16 | [Interview drills](16-interview-drills.md) | Can I locate, predict, build and defend it? |
 | 17 | [Revision sheet](17-revision.md) | Everything on one page the night before |
 
@@ -105,6 +98,7 @@ Learn this table by heart. It is the fastest way to look like you own the repo.
 > prints. It yields typed events and the terminal UI renders them, so the brain and the interface
 > are separate."
 
-Then be honest about its edges: *"I tested it hard and I know where it's weak. The streaming parser
-drops tool arguments that arrive in fragments, and the approval check lets unknown shell commands
-through. I can show you both fixes."* That second half is what makes the first half believable.
+Then show how you work: *"It went through a hard testing round that found about 50 bugs. The streaming parser dropped tool arguments
+that arrived in fragments, and the approval check let unknown shell commands through. Both are fixed, with tests
+that fail on the old code."* That second half is what makes the first half believable.
+And know the open limits: no sandbox, tools run one after another, no evaluation with a real model.

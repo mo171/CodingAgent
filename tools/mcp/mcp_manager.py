@@ -1,9 +1,12 @@
 import asyncio
+import logging
 from typing import Any
 from config.config import Config
 from tools.mcp.client import MCPClient, MCPServerStatus
 from tools.mcp.mcp_tool import MCPTool
 from tools.registry import ToolRegistry
+
+logger = logging.getLogger(__name__)
 
 
 class MCPManager:
@@ -36,10 +39,20 @@ class MCPManager:
                 client.connect(),
                 timeout=client.config.startup_timeout_sec,
             )
-            for name, client in self._clients.items()
+            for client in self._clients.values()
         ]
 
-        await asyncio.gather(*connection_tasks, return_exceptions=True)
+        results = await asyncio.gather(*connection_tasks, return_exceptions=True)
+
+        for client, result in zip(self._clients.values(), results):
+            if isinstance(result, BaseException):
+                client.status = MCPServerStatus.ERROR
+                reason = (
+                    f"no answer within {client.config.startup_timeout_sec:g}s"
+                    if isinstance(result, asyncio.TimeoutError)
+                    else result
+                )
+                logger.warning(f"MCP server '{client.name}' is unavailable: {reason}")
 
         self._initialized = True
 
@@ -69,6 +82,13 @@ class MCPManager:
 
         self._clients.clear()
         self._initialized = False
+
+    @property
+    def connected_count(self) -> int:
+        return sum(
+            client.status == MCPServerStatus.CONNECTED
+            for client in self._clients.values()
+        )
 
     def get_all_servers(self) -> list[dict[str, Any]]:
         servers = []

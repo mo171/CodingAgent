@@ -24,6 +24,8 @@ approve, run, hook) → results to history → repeat. No tool call means done. 
 | `web_fetch` limit | 100 KB |
 | `grep` / `glob` limits | 500 files searched / 1,000 results |
 | Loop detector | last 20 actions, 3 repeats, cycles of 2 or 3 |
+| `grep` output | 500 matches, 500 characters per line |
+| Tests | 81 |
 | Hook / MCP start time limit | 30 s / 10 s |
 | System prompt / tool schemas | about 3,100 / 1,900 tokens |
 
@@ -61,7 +63,7 @@ approve, run, hook) → results to history → repeat. No tool call means done. 
 | `Config` | `config/config.py` | model, cwd, shell_environment, hooks_enabled, hooks, approval, max_turns, data_dir, mcp_servers, allowed_tools, developer_instructions, user_instructions, debug |
 | `ModelConfig` | `config/config.py` | name, temperature, context_window |
 | `ShellEnvironmentPolicy` | `config/config.py` | ignore_default_excludes, exclude_patterns, set_vars |
-| `MCPServerConfig` | `config/config.py` | enabled, startup_timeout_sec, command, args, env, cwd, url |
+| `MCPServerConfig` | `config/config.py` | enabled, startup_timeout_sec, command, args, env, cwd, url, transport |
 | `HookConfig` | `config/config.py` | name, trigger, command, script, timeout_sec, enabled |
 | `ReadFileParams` | `tools/builtin/read_file.py` | path, offset, limit |
 | `WriteFileParams` | `tools/builtin/write_file.py` | path, content, create_directories |
@@ -89,7 +91,7 @@ approve, run, hook) → results to history → repeat. No tool call means done. 
 | `AgentEvent` | `agent/events.py` | type, data |
 | `SessionSnapshot` | `agent/persistence.py` | session_id, created_at, updated_at, turn_count, messages, total_usage |
 | `MessageItem` | `context/manager.py` | role, content, tool_call_id, tool_calls, token_count, pruned_at |
-| `ToolInvocation` | `tools/base.py` | params, cwd |
+| `ToolInvocation` | `tools/base.py` | params, cwd, confirmation_callback |
 | `ToolResult` | `tools/base.py` | success, output, error, metadata, truncated, diff, exit_code |
 | `ToolConfirmation` | `tools/base.py` | tool_name, params, description, diff, affected_paths, command, is_dangerous |
 | `FileDiff` | `tools/base.py` | path, old_content, new_content, is_new_file, is_deletion |
@@ -104,7 +106,7 @@ approve, run, hook) → results to history → repeat. No tool call means done. 
 | `StreamEventType` | text_delta, message_complete, error, tool_call_start, tool_call_delta, tool_call_complete |
 | `AgentEventType` | agent_start, agent_end, agent_error, tool_call_start, tool_call_complete, text_delta, text_complete |
 | `ToolKind` | read, write, shell, network, memory, mcp |
-| `ApprovalPolicy` | on-request, on-failure, auto, auto-edut (typo), never, yolo |
+| `ApprovalPolicy` | on-request, on-failure, auto, auto-edit, never, yolo |
 | `ApprovalDecision` | approved, rejected, needs_confirmation |
 | `HookTrigger` | before_agent, after_agent, before_tool, after_tool, on_error |
 | `MCPServerStatus` | disconnected, connecting, connected, error |
@@ -116,7 +118,7 @@ Set by `MODEL`. The built-in default is `mistralai/devstral-2512:free`. Any Open
 
 | Class | Key methods |
 |---|---|
-| `CLI` | `run_single`, `run_interactive`, `_process_message`, `_handle_command` |
+| `CLI` | `run_single`, `run_interactive`, `_process_message`, `_handle_command`, `_load_snapshot` |
 | `Agent` | `run`, `_agentic_loop` |
 | `Session` | `initialize`, `_load_memory`, `get_stats` |
 | `LLMClient` | `chat_completion`, `_stream_response`, `_non_stream_response` |
@@ -130,7 +132,7 @@ Set by `MODEL`. The built-in default is `mistralai/devstral-2512:free`. Any Open
 | `SubagentTool` | `execute` |
 | `ApprovalManager` | `check_approval`, `request_confirmation` |
 | `HookSystem` | `trigger_before_tool` and four more |
-| `PersistenceManager` | `save_session`, `load_session`, `save_checkpoint`, `load_checkpoint` |
+| `PersistenceManager` | `save_session`, `load_session`, `save_checkpoint`, `load_checkpoint`, `list_checkpoints` |
 | `TUI` | `tool_call_start`, `tool_call_complete`, `handle_confirmation` |
 
 ## 6. Sequences to recite
@@ -195,17 +197,18 @@ memory → system prompt.
 | Using a vector database? | No. A JSON file |
 | Using a framework? | No. `openai` for the API and `fastmcp` for MCP |
 | Sandboxed? | No |
-| Tested? | No test suite today |
+| Tested? | Yes, 81 tests with a scripted model. No evaluation with a real one |
 
 ## 10. Bugs worth telling
 
-1. **Fragments lost** ([`client/llm_client.py:155`](../client/llm_client.py#L155)): one wrong indent. Works on some providers only.
-2. **Approval falls through** ([`safety/approval.py:135`](../safety/approval.py#L135)): right decision, then forgotten.
-3. **Python instead of JSON** ([`agent/agent.py:88`](../agent/agent.py#L88)): `str()` where `json.dumps()` belongs.
-4. **Emoji erases memory** ([`tools/builtin/memory.py:44`](../tools/builtin/memory.py#L44)): no encoding, not atomic.
-5. **Installed package hides a folder** (`config/`): namespace packages lose.
+All fixed. The full stories are in [15](15-bugs-and-gaps.md).
+1. **Fragments lost** ([`client/llm_client.py:207`](../client/llm_client.py#L207)): one wrong indent. It worked on some providers only.
+2. **Approval fell through** ([`safety/approval.py:156`](../safety/approval.py#L156)): right decision, then forgotten.
+3. **Python instead of JSON** ([`agent/agent.py:101`](../agent/agent.py#L101)): `str()` where `json.dumps()` belongs.
+4. **Emoji erased memory** ([`tools/builtin/memory.py:56`](../tools/builtin/memory.py#L56)): no encoding, not atomic.
+5. **Installed package hid a folder** (`config/`): namespace packages lose.
 
-Each has a symptom, a cause, a proof and a short fix. That is a complete interview answer.
+Each has a symptom, a cause, a proof, a fix and a test. That is a complete interview answer.
 
 ## 11. Where do I go to…
 

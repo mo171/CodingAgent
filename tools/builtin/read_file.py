@@ -84,6 +84,12 @@ class ReadFileTool(Tool):
                     },
                 )
 
+            if params.offset > total_lines:
+                return ToolResult.error_result(
+                    f"offset {params.offset} is past the end of the file, "
+                    f"which has {total_lines} lines"
+                )
+
             start_idx = max(0, params.offset - 1)
 
             if params.limit is not None:
@@ -98,12 +104,13 @@ class ReadFileTool(Tool):
                 formatted_lines.append(f"{i:6}|{line}")
 
             output = "\n".join(formatted_lines)
-            token_count = count_tokens(output)
+            token_count = count_tokens(output, self.config.model_name)
 
             truncated = False
             if token_count > self.MAX_OUTPUT_TOKENS:
                 output = truncate_text(
                     output,
+                    self.config.model_name,
                     self.MAX_OUTPUT_TOKENS,
                     suffix=f"\n... [truncated {total_lines} total lines]",
                 )

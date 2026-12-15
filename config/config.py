@@ -2,9 +2,9 @@ from __future__ import annotations
 from enum import Enum
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from dotenv import load_dotenv
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 # Load secrets and settings from .env once, on import. Real environment
 # variables always win over values in the file (override=False).
@@ -40,6 +40,14 @@ class MCPServerConfig(BaseModel):
 
     # http/sse transport
     url: str | None = None
+    # Leave out to decide from the URL: "/sse" at the end means the older SSE.
+    transport: Literal["http", "sse"] | None = None
+
+    @property
+    def uses_sse(self) -> bool:
+        if self.transport:
+            return self.transport == "sse"
+        return (self.url or "").rstrip("/").endswith("/sse")
 
     @model_validator(mode="after")
     def validate_transport(self) -> MCPServerConfig:
@@ -63,7 +71,7 @@ class ApprovalPolicy(str, Enum):
     ON_REQUEST = "on-request"
     ON_FAILURE = "on-failure"
     AUTO = "auto"
-    AUTO_EDIT = "auto-edut"
+    AUTO_EDIT = "auto-edit"
     NEVER = "never"
     YOLO = "yolo"
 
@@ -93,7 +101,7 @@ class HookConfig(BaseModel):
 
 class Config(BaseModel):
     model: ModelConfig = Field(default_factory=ModelConfig)
-    cwd: Path = Field(default_factory=Path.cwd)
+    cwd: Path = Field(default_factory=Path.cwd, validate_default=True)
     shell_environment: ShellEnvironmentPolicy = Field(
         default_factory=ShellEnvironmentPolicy
     )
@@ -116,6 +124,12 @@ class Config(BaseModel):
     user_instructions: str | None = None
 
     debug: bool = False
+
+    @field_validator("cwd")
+    @classmethod
+    def make_cwd_absolute(cls, value: Path) -> Path:
+        # Every path check compares against this folder.
+        return value.expanduser().resolve()
 
     @property
     def api_key(self) -> str | None:
@@ -145,8 +159,8 @@ class Config(BaseModel):
     def temperature(self) -> float:
         return self.model.temperature
 
-    @model_name.setter
-    def temperature(self, value: str) -> None:
+    @temperature.setter
+    def temperature(self, value: float) -> None:
         self.model.temperature = value
 
     def validate(self) -> list[str]:

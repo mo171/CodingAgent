@@ -1,9 +1,37 @@
 import json
-import uuid
+import locale
 from config.config import Config
 from config.loader import get_data_dir
 from tools.base import Tool, ToolInvocation, ToolKind, ToolResult
 from pydantic import BaseModel, Field
+
+
+MEMORY_FILE_NAME = "user_memory.json"
+
+
+def load_user_memory(config: Config) -> dict:
+    """Read the saved memory. Also used to put it into the system prompt."""
+    data_dir = get_data_dir(config)
+    data_dir.mkdir(parents=True, exist_ok=True)
+    path = data_dir / MEMORY_FILE_NAME
+
+    if not path.exists():
+        return {"entries": {}}
+
+    raw = path.read_bytes()
+    # Older versions wrote this file in the encoding of the operating system.
+    for encoding in ("utf-8", locale.getpreferredencoding(False)):
+        try:
+            memory = json.loads(raw.decode(encoding))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            continue
+        if isinstance(memory, dict) and isinstance(memory.get("entries"), dict):
+            return memory
+
+    # Unreadable: move it aside, so that the next save cannot destroy it.
+    if raw.strip():
+        path.replace(path.with_suffix(".damaged.json"))
+    return {"entries": {}}
 
 
 class MemoryParams(BaseModel):
@@ -23,30 +51,25 @@ class MemoryTool(Tool):
     schema = MemoryParams
 
     def _load_memory(self) -> dict:
-        data_dir = get_data_dir(self.config)
-        data_dir.mkdir(parents=True, exist_ok=True)
-        path = data_dir / "user_memory.json"
-
-        if not path.exists():
-            return {"entries": {}}
-
-        try:
-            content = path.read_text(encoding="utf-8")
-            return json.loads(content)
-        except Exception:
-            return {"entries": {}}
+        return load_user_memory(self.config)
 
     def _save_memory(self, memory: dict) -> None:
         data_dir = get_data_dir(self.config)
         data_dir.mkdir(parents=True, exist_ok=True)
-        path = data_dir / "user_memory.json"
+        path = data_dir / MEMORY_FILE_NAME
 
-        path.write_text(json.dumps(memory, indent=2, ensure_ascii=False))
+        # Write to a second file and swap. If writing fails, the old one is intact.
+        temporary_path = path.with_suffix(".tmp")
+        temporary_path.write_text(
+            json.dumps(memory, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+        temporary_path.replace(path)
 
     async def execute(self, invocation: ToolInvocation) -> ToolResult:
         params = MemoryParams(**invocation.params)
+        action = params.action.lower()
 
-        if params.action.lower() == "set":
+        if action == "set":
             if not params.key or not params.value:
                 return ToolResult.error_result(
                     "`key` and `value` are required for 'set' action"
@@ -56,7 +79,7 @@ class MemoryTool(Tool):
             self._save_memory(memory)
 
             return ToolResult.success_result(f"Set memory: {params.key}")
-        elif params.action.lower() == "get":
+        elif action == "get":
             if not params.key:
                 return ToolResult.error_result("`key` required for 'get' action")
 
@@ -74,9 +97,9 @@ class MemoryTool(Tool):
                     "found": True,
                 },
             )
-        elif params.action == "delete":
+        elif action == "delete":
             if not params.key:
-                return ToolResult.error_result("`key` required for 'get' action")
+                return ToolResult.error_result("`key` required for 'delete' action")
             memory = self._load_memory()
             if params.key not in memory.get("entries", {}):
                 return ToolResult.success_result(f"Memory not found: {params.key}")
@@ -85,7 +108,7 @@ class MemoryTool(Tool):
             self._save_memory(memory)
 
             return ToolResult.success_result(f"Deleted memory: {params.key}")
-        elif params.action == "list":
+        elif action == "list":
             memory = self._load_memory()
             entries = memory.get("entries", {})
             if not entries:
@@ -105,7 +128,7 @@ class MemoryTool(Tool):
                     "found": True,
                 },
             )
-        elif params.action == "clear":
+        elif action == "clear":
             memory = self._load_memory()
             count = len(memory.get("entries", {}))
             memory["entries"] = {}

@@ -2,7 +2,6 @@ from typing import Any
 from config.config import Config
 from tools.base import Tool, ToolInvocation, ToolKind, ToolResult
 from tools.mcp.client import MCPClient, MCPToolInfo
-from utils.paths import resolve_path
 
 
 class MCPTool(Tool):
@@ -23,11 +22,16 @@ class MCPTool(Tool):
     @property
     def schema(self) -> dict[str, Any]:
         input_schema = self._tool_info.input_schema or {}
-        return {
+        schema = {
             "type": "object",
             "properties": input_schema.get("properties", {}),
             "required": input_schema.get("required", []),
         }
+        # Nested types are described here and referenced from "properties".
+        if "$defs" in input_schema:
+            schema["$defs"] = input_schema["$defs"]
+
+        return schema
 
     def is_mutating(self, params) -> bool:
         return True

@@ -1,3 +1,5 @@
+import asyncio
+
 from tools.base import Tool, ToolInvocation, ToolKind, ToolResult
 from pydantic import BaseModel, Field
 from ddgs import DDGS
@@ -23,8 +25,11 @@ class WebSearchTool(Tool):
         params = WebSearchParams(**invocation.params)
 
         try:
-            results = DDGS().text(
+            # The library is synchronous: a thread keeps the event loop free.
+            results = await asyncio.to_thread(
+                DDGS().text,
                 params.query,
+                max_results=params.max_results,
                 region="us-en",
                 safesearch="off",
                 timelimit="y",
@@ -33,6 +38,8 @@ class WebSearchTool(Tool):
             )
         except Exception as e:
             return ToolResult.error_result(f"Search failed: {e}")
+
+        results = results[: params.max_results] if results else []
 
         if not results:
             return ToolResult.success_result(

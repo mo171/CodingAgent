@@ -47,10 +47,10 @@ So: *"It's a cyclic loop over an append-only history."* Cycles need a way out, a
 
 | Reason | In this repo |
 |---|---|
-| The model is finished | No tool calls in the reply ([`agent/agent.py:104`](../agent/agent.py#L104)) |
-| Too many rounds | `max_turns`, default 100 ([`agent/agent.py:40`](../agent/agent.py#L40) and [`agent/agent.py:165`](../agent/agent.py#L165)) |
-| Going in circles | The loop detector. It **nudges** the model, it does not stop it ([`agent/agent.py:155`](../agent/agent.py#L155)) |
-| The person says stop | Ctrl+C, caught at [`main.py:59`](../main.py#L59) |
+| The model is finished | No tool calls in the reply ([`agent/agent.py:117`](../agent/agent.py#L117)) |
+| Too many rounds | `max_turns`, default 100 ([`agent/agent.py:42`](../agent/agent.py#L42) and [`agent/agent.py:178`](../agent/agent.py#L178)) |
+| Going in circles | The loop detector. It **nudges** the model, it does not stop it ([`agent/agent.py:168`](../agent/agent.py#L168)) |
+| The person says stop | Ctrl+C cancels the request: `_handle_ctrl_c` in `main.py`. At an empty prompt it only prints a hint, [`main.py:75`](../main.py#L75) |
 | Too much money or time | Not implemented for the main agent. Subagents have a time limit |
 
 ---
@@ -58,24 +58,28 @@ So: *"It's a cyclic loop over an append-only history."* Cycles need a way out, a
 ## Part 2: The `Agent` class
 
 ### Construction
-[`agent/agent.py:12-19`](../agent/agent.py#L12-L19). It takes a `Config` and a `confirmation_callback`, and builds a `Session`.
+[`agent/agent.py:13-20`](../agent/agent.py#L13-L20). It takes a `Config` and a `confirmation_callback`, and builds a `Session`.
 
 The **callback** is a key design choice. The agent needs a human's yes or no, but it must not know
-about terminals. So the CLI passes in a function ([`main.py:42`](../main.py#L42)). A web app would pass a different
+about terminals. So the CLI passes in a function ([`main.py:54`](../main.py#L54)). A web app would pass a different
 one. This is **dependency injection**.
 
 ### `run()`: the wrapper
-[`agent/agent.py:21-35`](../agent/agent.py#L21-L35): before-hook, start event, add the user message, run the loop while passing
+[`agent/agent.py:22-37`](../agent/agent.py#L22-L37): before-hook, start event, add the user message, run the loop while passing
 every event upward, after-hook, end event.
 
-It also watches the stream for `TEXT_COMPLETE` to remember the final answer ([`agent/agent.py:31`](../agent/agent.py#L31)). If
+Before adding your message, it calls `close_open_tool_calls` ([`context/manager.py:103`](../context/manager.py#L103)). If you pressed Ctrl+C
+while a tool was running, the history holds a request without an answer, which the API rejects. This adds
+the answer *"Tool call was interrupted"*, so the conversation can go on.
+
+It also watches the stream for `TEXT_COMPLETE` to remember the final answer ([`agent/agent.py:33`](../agent/agent.py#L33)). If
 the model speaks several times, the **last** text wins.
 
 ---
 
 ## Part 3: The loop, phase by phase
 
-[`agent/agent.py:37-165`](../agent/agent.py#L37-L165). One pass of the `for` is one **turn**: one model call plus the tools it asked
+[`agent/agent.py:39-178`](../agent/agent.py#L39-L178). One pass of the `for` is one **turn**: one model call plus the tools it asked
 for.
 
 ```
@@ -89,40 +93,42 @@ for.
  └────┘
 ```
 
-### A. Make room ([`agent/agent.py:45-53`](../agent/agent.py#L45-L53))
+### A. Make room ([`agent/agent.py:47-54`](../agent/agent.py#L47-L54))
 If the last reported usage passed 80% of the window, summarise first. Details in
 [07](07-context-engineering.md).
 
-### B. Think ([`agent/agent.py:55-77`](../agent/agent.py#L55-L77))
+### B. Think ([`agent/agent.py:56-89`](../agent/agent.py#L56-L89))
 Schemas are fetched **every turn**, so a tool added mid-session would be picked up. Four events matter:
 
 | Event | Action |
 |---|---|
 | `TEXT_DELTA` | add to `response_text` **and** yield to the screen |
 | `TOOL_CALL_COMPLETE` | add to `tool_calls` |
-| `ERROR` | yield an `AGENT_ERROR` |
+| `ERROR` | keep any text already shown, run `on_error` hooks, yield an `AGENT_ERROR`, and **return** |
 | `MESSAGE_COMPLETE` | keep the usage |
 
 Text and tool calls can arrive **in the same reply**: "Let me check that file" plus a `read_file`.
 
-### C. Remember what the model said ([`agent/agent.py:79-96`](../agent/agent.py#L79-L96))
+### C. Remember what the model said ([`agent/agent.py:91`](../agent/agent.py#L91))
 The assistant message is saved with its tool requests, **before** the tools run. The API insists that
 a `tool` message follows the assistant message that asked for it.
 
-**Bug:** [`agent/agent.py:88`](../agent/agent.py#L88) uses `str(tc.arguments)`. `arguments` is a dictionary by now, so this
-writes Python text, not JSON. Verified in the saved history:
+One detail matters a lot: [`agent/agent.py:101`](../agent/agent.py#L101) uses `json.dumps(tc.arguments)`. It used to be `str(...)`, which writes
+Python text and not JSON:
 ```
-{'path': 'a.txt'}      what is sent back        ✗ single quotes: not JSON
-{"path": "a.txt"}      what it should be        ✓ json.dumps(tc.arguments)
+{'path': 'a.txt'}      str()         ✗ single quotes: not JSON
+{"path": "a.txt"}      json.dumps()  ✓
 ```
-Strict providers may reject the request. Others accept it and quietly show the model malformed
-examples of its own calls (B3).
+Strict providers could reject the request. Others accepted it and quietly showed the model malformed examples
+of its own calls (B3).
 
-### D. Finished? ([`agent/agent.py:104-110`](../agent/agent.py#L104-L110))
+A completely empty reply is not stored, because the API would reject it in the next request.
+
+### D. Finished? ([`agent/agent.py:117-123`](../agent/agent.py#L117-L123))
 No tool calls: record usage, prune, `return`. **The absence of an action is the stop signal.** There is
 no "done" tool.
 
-### E. Act ([`agent/agent.py:114-147`](../agent/agent.py#L114-L147))
+### E. Act ([`agent/agent.py:127-160`](../agent/agent.py#L127-L160))
 For each call: yield start, record it for the loop detector, `invoke`, yield complete, keep the result.
 
 - Tools run **one after another**, even when independent. Measured: two 0.3 second reads took 0.6
@@ -130,17 +136,17 @@ For each call: yield start, record it for the loop detector, `invoke`, yield com
   ask for several at once, but the harness runs them in sequence. Recipe in Part 5.
 - `invoke` never raises. A failed tool gives a `ToolResult` with `success=False`.
 
-### F. Observe ([`agent/agent.py:149-153`](../agent/agent.py#L149-L153))
+### F. Observe ([`agent/agent.py:162-166`](../agent/agent.py#L162-L166))
 Results join the history as `tool` messages, each linked by its call id. The next turn's model call
 includes them. **This is the only way a tool's output reaches the model.**
 
-### G. Look after the loop ([`agent/agent.py:155-164`](../agent/agent.py#L155-L164))
+### G. Look after the loop ([`agent/agent.py:168-177`](../agent/agent.py#L168-L177))
 1. **Loop check.** If the detector complains, a *user* message is added telling the model to change
    approach.
 2. **Usage** is added to the totals.
 3. **Prune** old tool output.
 
-### After the loop ([`agent/agent.py:165`](../agent/agent.py#L165))
+### After the loop ([`agent/agent.py:178`](../agent/agent.py#L178))
 This line is reached only if `max_turns` ran out. Every normal finish used `return`.
 
 ---
@@ -161,7 +167,7 @@ The cycle check only starts once **six** actions are recorded, so A,B,A,B alone 
 Measured: with four identical calls, the warning appeared after the 3rd **and again after the 4th**,
 because the history is not cleared after warning.
 
-**Know its limits.** Text replies are recorded as well ([`agent/agent.py:99`](../agent/agent.py#L99)). If the model says
+**Know its limits.** Text replies are recorded as well ([`agent/agent.py:112`](../agent/agent.py#L112)). If the model says
 something slightly different before each identical call, the lines alternate and neither rule fires.
 And it compares text exactly, so `limit=100` then `limit=101` looks like progress.
 
@@ -208,7 +214,7 @@ approval questions cannot share one keyboard. `gather` returns results in the or
 order they finished, so ids always match.
 
 ### Show token usage after each answer (tested)
-The event already has a place for it. At [`agent/agent.py:35`](../agent/agent.py#L35):
+The event already has a place for it. At [`agent/agent.py:37`](../agent/agent.py#L37):
 ```python
 yield AgentEvent.agent_end(final_response, self.session.context_manager.total_usage)
 ```
@@ -226,19 +232,18 @@ elif event.type == AgentEventType.AGENT_END:
 | I want to… | Do this |
 |---|---|
 | Change the turn limit | `max_turns` in `config.toml` |
-| Stop on a loop instead of warning | At [`agent/agent.py:156`](../agent/agent.py#L156): yield an `agent_error` and `return` |
+| Stop on a loop instead of warning | At [`agent/agent.py:169`](../agent/agent.py#L169): yield an `agent_error` and `return` |
 | Add a spending limit | After `add_usage`, compare `total_usage.total_tokens` with a limit; yield an error and return |
-| Stop cleanly on an API failure | `return` after the `ERROR` branch (B19) |
 
 ---
 
-## Part 6: What goes wrong today
+## Part 6: Known limits
 
-| Problem | Effect |
+| Limit | Effect |
 |---|---|
-| After an API error the loop continues to phase C (B19) | An empty `{"role": "assistant"}` enters the history. Verified. Many providers reject it on your next message |
-| Unknown tool name (B8) | `invoke` handles it well, but [`main.py:72`](../main.py#L72) then crashes the program |
-| No time limit on the main loop | A slow tool or model can hang the session |
+| No overall time limit on the main loop | A slow tool or model can keep you waiting. Ctrl+C works |
+| Tools run one after another | Slower than necessary. Recipe in Part 5 |
+| No spending limit | `max_turns` is the only brake |
 
 ## Part 7: Interview questions
 
@@ -246,13 +251,13 @@ elif event.type == AgentEventType.AGENT_END:
 actions is the signal.
 
 **What if the model asks for a tool that does not exist?** The registry returns an error result naming
-it, and the model can recover. Today the UI layer crashes before that, and I can show the one-line fix.
+it, and the model can recover. The UI shows a neutral panel, because an unknown tool has no kind.
 
 **Why save the assistant message before running tools?** The API needs the order: request, then result.
 
 **Why are results stored after all the tools finish, not one by one?** Either works. Grouping keeps
-the assistant message and its results together. The danger is a crash in between, which would leave a
-request with no answer.
+the assistant message and its results together. The danger is stopping in between, which leaves a
+request with no answer. `close_open_tool_calls` repairs that.
 
 **ReAct or plan-and-execute?** ReAct decides one step at a time, so it adapts well but can wander.
 Plan-and-execute makes a plan first, which is steadier but less flexible. This repo is ReAct with a
@@ -260,7 +265,7 @@ Plan-and-execute makes a plan first, which is steadier but less flexible. This r
 
 ## Recall check
 1. Name the seven phases of a turn.
-2. Why is `json.dumps` needed at [`agent/agent.py:88`](../agent/agent.py#L88)?
+2. Why is `json.dumps` needed at [`agent/agent.py:101`](../agent/agent.py#L101)?
 3. What are the two loop rules?
 4. When is line 165 reached?
 

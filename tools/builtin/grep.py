@@ -4,7 +4,12 @@ import re
 from tools.base import Tool, ToolInvocation, ToolKind, ToolResult
 from pydantic import BaseModel, Field
 
-from utils.paths import is_binary_file, resolve_path
+from utils.paths import (
+    IGNORED_DIRECTORIES,
+    display_path_rel_to_cwd,
+    is_binary_file,
+    resolve_path,
+)
 
 
 class GrepParams(BaseModel):
@@ -23,6 +28,10 @@ class GrepTool(Tool):
     description = "Search for a regex pattern in file contents. Returns matching lines with file paths and line numbers."
     kind = ToolKind.READ
     schema = GrepParams
+
+    MAX_FILES = 500
+    MAX_MATCHES = 500
+    MAX_LINE_LENGTH = 500
 
     async def execute(self, invocation: ToolInvocation) -> ToolResult:
         params = GrepParams(**invocation.params)
@@ -66,14 +75,28 @@ class GrepTool(Tool):
                 if pattern.search(line):
                     matches += 1
                     if not file_matches:
-                        rel_path = file_path.relative_to(invocation.cwd)
+                        rel_path = display_path_rel_to_cwd(
+                            str(file_path), invocation.cwd
+                        )
                         output_lines.append(f"=== {rel_path} ===")
                         file_matches = True
 
+                    if len(line) > self.MAX_LINE_LENGTH:
+                        line = line[: self.MAX_LINE_LENGTH] + "... [line truncated]"
                     output_lines.append(f"{i}:{line}")
+
+                    if matches >= self.MAX_MATCHES:
+                        break
 
             if file_matches:
                 output_lines.append("")
+
+            if matches >= self.MAX_MATCHES:
+                output_lines.append(
+                    f"... [stopped after {self.MAX_MATCHES} matches, "
+                    "use a more specific pattern or path]"
+                )
+                break
 
         if not output_lines:
             return ToolResult.success_result(
@@ -87,6 +110,7 @@ class GrepTool(Tool):
 
         return ToolResult.success_result(
             "\n".join(output_lines),
+            truncated=matches >= self.MAX_MATCHES,
             metadata={
                 "path": str(search_path),
                 "matches": matches,
@@ -101,7 +125,7 @@ class GrepTool(Tool):
             dirs[:] = [
                 d
                 for d in dirs
-                if d not in {"node_modules", "__pycache__", ".git", ".venv", "venv"}
+                if d not in IGNORED_DIRECTORIES
             ]
 
             for filename in filenames:
@@ -111,7 +135,7 @@ class GrepTool(Tool):
                 file_path = Path(root) / filename
                 if not is_binary_file(file_path):
                     files.append(file_path)
-                    if len(files) >= 500:
+                    if len(files) >= self.MAX_FILES:
                         return files
 
         return files

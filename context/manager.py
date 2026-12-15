@@ -1,4 +1,5 @@
 from datetime import datetime
+import json
 from typing import Any
 from client.response import TokenUsage
 from config.config import Config
@@ -27,7 +28,9 @@ class MessageItem:
         if self.tool_calls:
             result["tool_calls"] = self.tool_calls
 
-        if self.content:
+        # A tool message without content is rejected by the API. Only an
+        # assistant message that just calls tools may leave it out.
+        if self.content or not self.tool_calls:
             result["content"] = self.content
 
         return result
@@ -68,14 +71,18 @@ class ContextManager:
 
     def add_assistant_message(
         self,
-        content: str,
-        tool_calls: list[dict[str, any]] | None = None,
+        content: str | None,
+        tool_calls: list[dict[str, Any]] | None = None,
     ) -> None:
+        counted_text = content or ""
+        if tool_calls:
+            counted_text += json.dumps(tool_calls)
+
         item = MessageItem(
             role="assistant",
             content=content or "",
             token_count=count_tokens(
-                content or "",
+                counted_text,
                 self._model_name,
             ),
             tool_calls=tool_calls or [],
@@ -92,6 +99,47 @@ class ContextManager:
         )
 
         self._messages.append(item)
+
+    def close_open_tool_calls(self) -> int:
+        """Answer tool calls that never got a result, for example after Ctrl+C.
+
+        The API rejects a history in which a requested tool call has no result.
+        """
+        closed = 0
+
+        for index in range(len(self._messages) - 1, -1, -1):
+            # Results always come directly after the request. Look only there:
+            # some providers use the same ids again in a later turn.
+            position = index + 1
+            answered = set()
+            while (
+                position < len(self._messages)
+                and self._messages[position].role == "tool"
+            ):
+                answered.add(self._messages[position].tool_call_id)
+                position += 1
+
+            missing = [
+                tool_call["id"]
+                for tool_call in self._messages[index].tool_calls
+                if tool_call["id"] not in answered
+            ]
+            if not missing:
+                continue
+
+            content = "Tool call was interrupted before it finished."
+            self._messages[position:position] = [
+                MessageItem(
+                    role="tool",
+                    content=content,
+                    tool_call_id=tool_call_id,
+                    token_count=count_tokens(content, self._model_name),
+                )
+                for tool_call_id in missing
+            ]
+            closed += len(missing)
+
+        return closed
 
     def get_messages(self) -> list[dict[str, Any]]:
         messages = []
@@ -111,9 +159,15 @@ class ContextManager:
 
     def needs_compression(self) -> bool:
         context_limit = self.config.model.context_window
-        current_tokens = self._latest_usage.total_tokens
+        # Some providers never report usage: fall back to our own count.
+        current_tokens = self._latest_usage.total_tokens or self._estimate_tokens()
 
         return current_tokens > (context_limit * 0.8)
+
+    def _estimate_tokens(self) -> int:
+        return count_tokens(self._system_prompt, self._model_name) + sum(
+            msg.token_count or 0 for msg in self._messages
+        )
 
     def set_latest_usage(self, usage: TokenUsage):
         self._latest_usage = usage
@@ -122,21 +176,29 @@ class ContextManager:
         self.total_usage += usage
 
     def replace_with_summary(self, summary: str) -> None:
+        # The user may have just asked something. Keep it word for word: the
+        # summary alone could lose it.
+        last_message = self._messages[-1] if self._messages else None
+        pending_message = (
+            last_message if last_message and last_message.role == "user" else None
+        )
+
         self._messages = []
+        self._latest_usage = TokenUsage()
 
         continuation_content = f"""# Context Restoration (Previous Session Compacted)
 
-        The previous conversation was compacted due to context length limits. Below is a detailed summary of the work done so far. 
+The previous conversation was compacted due to context length limits. Below is a detailed summary of the work done so far.
 
-        **CRITICAL: Actions listed under "COMPLETED ACTIONS" are already done. DO NOT repeat them.**
+**CRITICAL: Actions listed under "COMPLETED ACTIONS" are already done. DO NOT repeat them.**
 
-        ---
+---
 
-        {summary}
+{summary}
 
-        ---
+---
 
-        Resume work from where we left off. Focus ONLY on the remaining tasks."""
+Resume work from where we left off. Focus ONLY on the remaining tasks."""
 
         summary_item = MessageItem(
             role="user",
@@ -158,6 +220,10 @@ I'll continue with the REMAINING tasks only, starting from where we left off."""
             token_count=count_tokens(ack_content, self._model_name),
         )
         self._messages.append(ack_item)
+
+        if pending_message:
+            self._messages.append(pending_message)
+            return
 
         continue_content = (
             "Continue with the REMAINING work only. Do NOT repeat any completed actions. "
@@ -208,3 +274,4 @@ I'll continue with the REMAINING tasks only, starting from where we left off."""
 
     def clear(self) -> None:
         self._messages = []
+        self._latest_usage = TokenUsage()

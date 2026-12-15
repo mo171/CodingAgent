@@ -10,7 +10,7 @@ class ChatCompactor:
         self.client = client
 
     def _format_history_for_compaction(self, messages: list[dict[str, Any]]) -> str:
-        output = ["Here is the conversation that needs to be continue: \n"]
+        output = ["Here is the conversation that needs to be continued: \n"]
 
         for msg in messages:
             role = msg.get("role", "")
@@ -82,11 +82,12 @@ class ChatCompactor:
             ):
                 if event.type == StreamEventType.MESSAGE_COMPLETE:
                     usage = event.usage
-                    summary += event.text_delta.content
+                    if event.text_delta:
+                        summary += event.text_delta.content
 
-            if not summary or not usage:
+            if not summary:
                 return None, None
 
-            return summary, usage
+            return summary, usage or TokenUsage()
         except Exception:
             return None, None

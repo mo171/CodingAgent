@@ -104,8 +104,7 @@ class TUI:
                 ordered.append((key, args[key]))
                 seen.add(key)
 
-        remaining_keys = set(args.keys() - seen)
-        ordered.extend((key, args[key]) for key in remaining_keys)
+        ordered.extend((key, value) for key, value in args.items() if key not in seen)
 
         return ordered
 
@@ -121,10 +120,9 @@ class TUI:
                     byte_count = len(value.encode("utf-8", errors="replace"))
                     value = f"<{line_count} lines • {byte_count} bytes>"
 
-            if isinstance(value, bool):
-                value = str(value)
-
-            table.add_row(key, value)
+            # Text() shows the value as it is. A plain string would be read as
+            # Rich markup, and a regex such as "[/a-z]" would raise an error.
+            table.add_row(key, Text(str(value)))
 
         return table
 
@@ -275,8 +273,11 @@ class TUI:
             primary_path = metadata.get("path")
 
         if name == "read_file" and success:
-            if primary_path:
-                start_line, code = self._extract_read_file_code(output)
+            # None when the output is not purely numbered lines, for example
+            # when it ends with a note that the file was truncated.
+            numbered_code = self._extract_read_file_code(output)
+            if primary_path and numbered_code:
+                start_line, code = numbered_code
 
                 shown_start = metadata.get("shown_start")
                 shown_end = metadata.get("shown_end")

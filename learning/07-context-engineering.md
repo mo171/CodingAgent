@@ -41,7 +41,7 @@ You can place every technique you hear about in one of these five.
 
 ## Part 2: What is in the window
 
-`get_messages` ([`context/manager.py:96-110`](../context/manager.py#L96-L110)) builds it: the system prompt, then every message in order.
+`get_messages` ([`context/manager.py:144-158`](../context/manager.py#L144-L158)) builds it: the system prompt, then every message in order.
 Tool schemas travel beside it in the `tools` field and cost tokens too.
 
 | Piece | Measured size | Changes? |
@@ -71,11 +71,12 @@ So about 5,000 tokens are used before you type anything.
 Optional ones cost nothing when absent. And text from outside is wrapped with a sentence saying where it
 came from, such as "provided by the project maintainers", so the model knows how to weigh it.
 
-**A mismatch to know:** the prompt describes `AGENTS.md`, nested in any folder. The code reads one file
-named `AGENT.MD` from the working directory only ([`config/loader.py:14`](../config/loader.py#L14)).
+**Project instructions:** the first of `AGENT.MD`, `AGENT.md` and `AGENTS.md` found in the working directory is used
+([`config/loader.py:15`](../config/loader.py#L15)). The prompt also describes nested `AGENTS.md` files. The code does not load those by itself:
+the model is told to look for them.
 
 ### What each message carries
-`MessageItem` ([`context/manager.py:13-19`](../context/manager.py#L13-L19)) has fields the model gets (`role`, `content`, `tool_calls`,
+`MessageItem` ([`context/manager.py:14-20`](../context/manager.py#L14-L20)) has fields the model gets (`role`, `content`, `tool_calls`,
 `tool_call_id`) and fields only we use (`token_count`, `pruned_at`). `to_dict` sends the first group.
 
 ---
@@ -109,16 +110,16 @@ tokens in use
 
 ## Part 4: Pruning, line by line
 
-`prune_tool_outputs` ([`context/manager.py:174-207`](../context/manager.py#L174-L207)). Runs at the end of every turn. No model call.
+`prune_tool_outputs` ([`context/manager.py:240-273`](../context/manager.py#L240-L273)). Runs at the end of every turn. No model call.
 
 **Why tool results?** They are the bulkiest messages and the first to go stale. And they can be fetched
 again: the file is still on disk. The model keeps the record *that* it read the file, and loses only the
 content.
 
 **The rules:**
-1. Fewer than two user messages: do nothing ([`context/manager.py:177`](../context/manager.py#L177)). Protects the first task.
+1. Fewer than two user messages: do nothing ([`context/manager.py:243`](../context/manager.py#L243)). Protects the first task.
 2. Walk **backwards**, newest first, adding up tool tokens.
-3. The newest **40,000** are protected (`PRUNE_PROTECT_TOKENS`, [`context/manager.py:37`](../context/manager.py#L37)).
+3. The newest **40,000** are protected (`PRUNE_PROTECT_TOKENS`, [`context/manager.py:40`](../context/manager.py#L40)).
 4. Anything older is a candidate.
 5. If the candidates total less than **20,000**, do nothing (`PRUNE_MINIMUM_TOKENS`).
 6. Otherwise replace each one's content with `[Old tool result content cleared]`.
@@ -133,14 +134,14 @@ the line.
 request and charge much less for it. Changing an old message breaks the cache from that point on. So
 prune rarely and in bulk, not a little every turn.
 
-**Why stop at an already pruned message ([`context/manager.py:186`](../context/manager.py#L186))?** Everything older was handled last
+**Why stop at an already pruned message ([`context/manager.py:252`](../context/manager.py#L252))?** Everything older was handled last
 time.
 
 ---
 
 ## Part 5: Compaction, line by line
 
-**When:** `needs_compression` ([`context/manager.py:112-116`](../context/manager.py#L112-L116)): the last reported total exceeds 80% of
+**When:** `needs_compression` ([`context/manager.py:160-165`](../context/manager.py#L160-L165)): the last reported total exceeds 80% of
 `context_window`. With the default 256,000 that is above 204,800. Verified at the exact boundary.
 
 **Why 80% and not 100%?** You need space for the summary request, the model's reply, and the tool
@@ -162,7 +163,7 @@ state, work in progress, remaining tasks, next step, key context. Each prevents 
 | ignore your constraints | KEY CONTEXT |
 | hesitate | NEXT STEP |
 
-**What replaces the history** ([`context/manager.py:124-172`](../context/manager.py#L124-L172)): three messages.
+**What replaces the history** ([`context/manager.py:178-238`](../context/manager.py#L178-L238)): three messages.
 1. *user*: "Here is the summary of earlier work."
 2. *assistant*: "I understand, I will not repeat completed actions."
 3. *user*: "Continue with the remaining work."
@@ -170,13 +171,16 @@ state, work in progress, remaining tasks, next step, key context. Each prevents 
 Why invent the assistant message? Roles should alternate, and a model tends to stay consistent with what
 it appears to have said already.
 
-**Three problems to know:**
+If your new message is what filled the window, it is kept **word for word** as the third message, in place of
+the generic "continue" ([`context/manager.py:224`](../context/manager.py#L224)).
 
-| # | Problem | Fix |
+**Three lessons from bugs that were here** (details in [15](15-bugs-and-gaps.md)):
+
+| # | What went wrong | What protects it now |
 |---|---|---|
-| B15 | Usage is never requested. A provider that stays silent means **compaction never happens** | `stream_options` |
-| B16 | If it triggers on your new message, your exact words are replaced by the summary. Verified: the next request did not contain the new question | Keep the last user message |
-| B31 | `token_count` counts text only. A 5,000-word tool *call* measured **0** tokens | Count `tool_calls` as well |
+| B15 | Usage was never requested, so with some providers compaction **never** started | It is requested. If a provider still reports none, `_estimate_tokens` uses our own count |
+| B16 | Your newest question was replaced by the summary | The last user message is kept |
+| B31 | Only text was counted. A 5,000-word tool *call* measured **0** tokens | Tool calls are counted too |
 
 ---
 
@@ -188,10 +192,10 @@ the counts are **estimates**. This repo therefore uses two sources:
 | Decision | Number used | Why |
 |---|---|---|
 | Prune? | local estimate per message | Needed per message, before any call |
-| Summarise? | the provider's reported total | The exact figure, including schemas |
+| Summarise? | the provider's reported total, else our own estimate | The provider's figure is exact and includes the schemas |
 | Cut a file? | local estimate | Must be decided before sending |
 
-`truncate_text` ([`utils/text.py:26`](../utils/text.py#L26)) cuts on whole lines and adds a note. If not even one line fits, it
+`truncate_text` ([`utils/text.py:35`](../utils/text.py#L35)) cuts on whole lines and adds a note. If not even one line fits, it
 uses binary search to find the longest prefix that does.
 
 ---
@@ -200,13 +204,13 @@ uses binary search to find the longest prefix that does.
 
 | I want to… | Change |
 |---|---|
-| Prune sooner or later | `PRUNE_PROTECT_TOKENS`, `PRUNE_MINIMUM_TOKENS` at [`context/manager.py:37-38`](../context/manager.py#L37-L38) |
-| Summarise at 70% | `0.8` at [`context/manager.py:116`](../context/manager.py#L116) |
+| Prune sooner or later | `PRUNE_PROTECT_TOKENS`, `PRUNE_MINIMUM_TOKENS` at [`context/manager.py:40-41`](../context/manager.py#L40-L41) |
+| Summarise at 70% | `0.8` at [`context/manager.py:165`](../context/manager.py#L165) |
 | Match a smaller model | `[model]` `context_window = 32000` in `config.toml`. **Do this whenever you change model** |
 | Change what a summary keeps | `get_compression_prompt`, [`prompts/system.py:290`](../prompts/system.py#L290) |
-| Never prune one tool's results | Store the tool name on `MessageItem` and skip it at [`context/manager.py:185`](../context/manager.py#L185) |
+| Never prune one tool's results | Store the tool name on `MessageItem` and skip it at [`context/manager.py:251`](../context/manager.py#L251) |
 | Add a section to the system prompt | Write `_get_x_section()` in `prompts/system.py` and append it in `get_system_prompt` |
-| Add something to every request | `get_messages`, [`context/manager.py:96`](../context/manager.py#L96) |
+| Add something to every request | `get_messages`, [`context/manager.py:144`](../context/manager.py#L144) |
 
 ### Add a real sliding window (tested)
 In `context/manager.py`, add `WINDOW_TOKENS = 100_000` beside the other constants, use
@@ -228,20 +232,6 @@ def _window(self) -> list[MessageItem]:
 The last loop matters most. The window must start at a **user** message. If it began with a `tool`
 message whose request was cut off, the API would reject it. Tested with 12 messages and a small budget:
 it kept the last two complete exchanges.
-
-### Keep the user's question during compaction (B16, tested)
-At the start of `replace_with_summary`:
-```python
-last = self._messages[-1] if self._messages else None
-pending = last if last and last.role == "user" else None
-self._messages = []
-```
-and just before `continue_content`:
-```python
-if pending:
-    self._messages.append(pending)
-    return
-```
 
 ---
 

@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 import re
-from typing import Any, Awaitable, Callable
+from typing import Any, Callable
 from config.config import ApprovalPolicy
 from tools.base import ToolConfirmation
 
@@ -24,22 +24,20 @@ class ApprovalContext:
     is_dangerous: bool = False
 
 
+# Where a command name can begin: the start, after a separator, or after sudo.
+# An optional folder covers forms such as /sbin/shutdown.
+COMMAND_START = r"(?:^|[;&|(`]|\bsudo\s)\s*(?:\S*/)?"
+
 DANGEROUS_PATTERNS = [
     # File system destruction
-    r"rm\s+(-rf?|--recursive)\s+[/~]",
-    r"rm\s+-rf?\s+\*",
+    r"\brm\b(?=[^;&|]*\s(-[a-z]*r[a-z]*|--recursive)\b)[^;&|]*\s[\"']?([/~*]|\$HOME)",
     r"rmdir\s+[/~]",
     # Disk operations
     r"dd\s+if=",
-    r"mkfs",
-    r"fdisk",
-    r"parted",
+    COMMAND_START + r"(mkfs(\.\w+)?|fdisk|parted)\b",
     # System control
-    r"shutdown",
-    r"reboot",
-    r"halt",
-    r"poweroff",
-    r"init\s+[06]",
+    COMMAND_START + r"(shutdown|reboot|halt|poweroff)\b(?!\.)",
+    COMMAND_START + r"init\s+[06]\b",
     # Permission changes on root
     r"chmod\s+(-R\s+)?777\s+[/~]",
     r"chown\s+-R\s+.*\s+[/~]",
@@ -53,24 +51,42 @@ DANGEROUS_PATTERNS = [
     r":\(\)\s*\{\s*:\|:&\s*\}\s*;",
 ]
 
-# Patterns for safe commands (can be auto-approved)
+# Patterns for safe commands (can be auto-approved). They describe how a single
+# command starts. is_safe_command() makes sure nothing else is attached to it.
 SAFE_PATTERNS = [
     # Information commands
     r"^(ls|dir|pwd|cd|echo|cat|head|tail|less|more|wc)(\s|$)",
     r"^(find|locate|which|whereis|file|stat)(\s|$)",
     # Development tools (read-only)
-    r"^git\s+(status|log|diff|show|branch|remote|tag)(\s|$)",
+    r"^git\s+(status|log|diff|show)(\s|$)",
+    r"^git\s+(branch|remote|tag)(\s+(-v|-vv|-a|-r|-l|--list|--all|--verbose))*\s*$",
     r"^(npm|yarn|pnpm)\s+(list|ls|outdated)(\s|$)",
     r"^pip\s+(list|show|freeze)(\s|$)",
     r"^cargo\s+(tree|search)(\s|$)",
     # Text processing (usually safe)
-    r"^(grep|awk|sed|cut|sort|uniq|tr|diff|comm)(\s|$)",
+    r"^(grep|cut|tr|diff|comm)(\s|$)",
+    r"^sort(?!.*\s[-/]o)(\s|$)",
+    r"^uniq(\s+-\S+)*\s*$",
+    r"^sed\s+-n\s+[\"']?\d+(,\d+)?p[\"']?(\s+[^-\s]\S*)*\s*$",
     # System info
     r"^(date|cal|uptime|whoami|id|groups|hostname|uname)(\s|$)",
     r"^(env|printenv|set)$",
     # Process info
     r"^(ps|top|htop|pgrep)(\s|$)",
 ]
+
+# Anything that can attach a second command or write to a file. Pipes are
+# handled separately, because every part of a pipe can be checked on its own.
+SHELL_OPERATORS = re.compile(r"[;&<>`\n\r]|\$\(")
+
+# Throwing output away, or merging errors into it, changes nothing.
+HARMLESS_REDIRECTS = re.compile(r"\d?>\s*(/dev/null|nul)\b|\d>&\d", re.IGNORECASE)
+
+# Options that make a normally read-only command change or run something.
+WRITE_OPTIONS = re.compile(
+    r"\s(-delete|-exec|-execdir|-ok|-okdir|-fprint\w*|-fls|--output)\b",
+    re.IGNORECASE,
+)
 
 
 def is_dangerous_command(command: str) -> bool:
@@ -82,11 +98,17 @@ def is_dangerous_command(command: str) -> bool:
 
 
 def is_safe_command(command: str) -> bool:
-    for pattern in SAFE_PATTERNS:
-        if re.search(pattern, command, re.IGNORECASE):
-            return True
+    command = HARMLESS_REDIRECTS.sub("", command)
 
-    return False
+    if SHELL_OPERATORS.search(command) or WRITE_OPTIONS.search(command):
+        return False
+
+    return all(
+        any(
+            re.search(pattern, part.strip(), re.IGNORECASE) for pattern in SAFE_PATTERNS
+        )
+        for part in command.split("|")
+    )
 
 
 class ApprovalManager:
@@ -97,7 +119,7 @@ class ApprovalManager:
         confirmation_callback: Callable[[ToolConfirmation], bool] | None = None,
     ) -> None:
         self.approval_policy = approval_policy
-        self.cwd = cwd
+        self.cwd = Path(cwd).resolve()
         self.confirmation_callback = confirmation_callback
 
     def _assess_command_safety(self, command: str) -> ApprovalDecision:
@@ -131,16 +153,11 @@ class ApprovalManager:
             return ApprovalDecision.APPROVED
 
         if context.command:
-            decision = self._assess_command_safety(context.command)
-            if decision != ApprovalDecision.NEEDS_CONFIRMATION:
-                return decision
+            return self._assess_command_safety(context.command)
 
         for path in context.affected_paths:
-            path_decision = ApprovalDecision.NEEDS_CONFIRMATION
-            if path.is_relative_to(self.cwd):
-                path_decision = ApprovalDecision.APPROVED
-            else:
-                return path_decision
+            if not path.is_relative_to(self.cwd):
+                return ApprovalDecision.NEEDS_CONFIRMATION
 
         if context.is_dangerous:
             if self.approval_policy == ApprovalPolicy.YOLO:
@@ -154,4 +171,6 @@ class ApprovalManager:
             result = self.confirmation_callback(confirmation)
             return result
 
-        return True
+        # Nobody can be asked, for example in a script. Only go ahead if the user
+        # chose a policy that allows it.
+        return self.approval_policy in {ApprovalPolicy.AUTO, ApprovalPolicy.YOLO}

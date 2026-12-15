@@ -1,13 +1,22 @@
+from functools import lru_cache, partial
+
 import tiktoken
 
 
+@lru_cache(maxsize=None)
 def get_tokenizer(model: str):
     try:
         encoding = tiktoken.encoding_for_model(model)
-        return encoding.encode
     except Exception:
-        encoding = tiktoken.get_encoding("cl100k_base")
-        return encoding.encode
+        try:
+            encoding = tiktoken.get_encoding("cl100k_base")
+        except Exception:
+            # Encodings are downloaded on first use, so this fails offline.
+            return None
+
+    # Files and messages may contain text such as "<|endoftext|>". Count it as
+    # ordinary text: by default tiktoken raises an error instead.
+    return partial(encoding.encode, disallowed_special=())
 
 
 def count_tokens(text: str, model: str = "gpt-4") -> int:

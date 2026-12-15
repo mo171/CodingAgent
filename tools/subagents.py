@@ -33,12 +33,24 @@ class SubagentTool(Tool):
 
     @property
     def description(self) -> str:
-        return f"subagent_{self.definition.description}"
+        return self.definition.description
 
     schema = SubagentParams
 
     def is_mutating(self, params: dict[str, Any]) -> bool:
         return True
+
+    def _get_allowed_tools(self) -> list[str] | None:
+        """A sub-agent may never use a tool that its parent may not use."""
+        own_tools = self.definition.allowed_tools
+        parent_tools = self.config.allowed_tools
+
+        if not own_tools:
+            return parent_tools
+        if not parent_tools:
+            return own_tools
+
+        return [name for name in own_tools if name in parent_tools]
 
     async def execute(self, invocation: ToolInvocation) -> ToolResult:
         from agent.agent import Agent
@@ -48,12 +60,16 @@ class SubagentTool(Tool):
         if not params.goal:
             return ToolResult.error_result("No goal specified for sub-agent")
 
-        config_dict = self.config.to_dict()
-        config_dict["max_turns"] = self.definition.max_turns
-        if self.definition.allowed_tools:
-            config_dict["allowed_tools"] = self.definition.allowed_tools
+        allowed_tools = self._get_allowed_tools()
+        if allowed_tools is not None and not allowed_tools:
+            return ToolResult.error_result(
+                f"Sub-agent '{self.definition.name}' has no tools left, because "
+                "allowed_tools in the configuration excludes all of them"
+            )
 
-        subagent_config = Config(**config_dict)
+        subagent_config = self.config.model_copy(deep=True)
+        subagent_config.max_turns = self.definition.max_turns
+        subagent_config.allowed_tools = allowed_tools
 
         prompt = f"""You are a specialized sub-agent with a specific task to complete.
 
@@ -74,18 +90,14 @@ class SubagentTool(Tool):
         error = None
         terminate_response = "goal"
 
-        try:
-            async with Agent(subagent_config) as agent:
-                deadline = (
-                    asyncio.get_event_loop().time() + self.definition.timeout_seconds
-                )
+        async def run_agent() -> None:
+            nonlocal final_response, error, terminate_response
 
+            async with Agent(
+                subagent_config,
+                confirmation_callback=invocation.confirmation_callback,
+            ) as agent:
                 async for event in agent.run(prompt):
-                    if asyncio.get_event_loop().time() > deadline:
-                        terminate_response = "timeout"
-                        final_response = "Sub-agent timed out"
-                        break
-
                     if event.type == AgentEventType.TOOL_CALL_START:
                         tool_calls.append(event.data.get("name"))
                     elif event.type == AgentEventType.TEXT_COMPLETE:
@@ -97,7 +109,13 @@ class SubagentTool(Tool):
                         terminate_response = "error"
                         error = event.data.get("error", "Unknown")
                         final_response = f"Sub-agent error: {error}"
-                        break
+
+        try:
+            # Also stops a model call or tool that never returns.
+            await asyncio.wait_for(run_agent(), self.definition.timeout_seconds)
+        except asyncio.TimeoutError:
+            terminate_response = "timeout"
+            final_response = "Sub-agent timed out"
         except Exception as e:
             terminate_response = "error"
             error = str(e)

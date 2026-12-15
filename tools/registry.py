@@ -1,11 +1,12 @@
 from pathlib import Path
 from typing import Any
+from client.response import RAW_ARGUMENTS_KEY
 from config.config import Config
 from hooks.hook_system import HookSystem
 from safety.approval import ApprovalContext, ApprovalDecision, ApprovalManager
 from tools.base import Tool, ToolInvocation, ToolResult
 import logging
-from tools.builtin import ReadFileTool, get_all_builtin_tools
+from tools.builtin import get_all_builtin_tools
 from tools.subagents import SubagentTool, get_default_subagent_definitions
 
 logger = logging.getLogger(__name__)
@@ -16,10 +17,6 @@ class ToolRegistry:
         self._tools: dict[str, Tool] = {}
         self._mcp_tools: dict[str, Tool] = {}
         self.config = config
-
-    @property
-    def connected_mcp_servers(self) -> list[Tool]:
-        return self._mcp_tools.values()
 
     def register(self, tool: Tool) -> None:
         if tool.name in self._tools:
@@ -56,11 +53,10 @@ class ToolRegistry:
         for mcp_tool in self._mcp_tools.values():
             tools.append(mcp_tool)
 
-        if self.config.allowed_tools:
-            allowed_set = set(self.config.allowed_tools)
-            tools = [t for t in tools if t.name in allowed_set]
+        return [tool for tool in tools if self._is_allowed(tool.name)]
 
-        return tools
+    def _is_allowed(self, name: str) -> bool:
+        return not self.config.allowed_tools or name in self.config.allowed_tools
 
     def get_schemas(self) -> list[dict[str, Any]]:
         return [tool.to_openai_schema() for tool in self.get_tools()]
@@ -74,7 +70,8 @@ class ToolRegistry:
         approval_manager: ApprovalManager | None = None,
     ) -> ToolResult:
         tool = self.get(name)
-        if tool is None:
+        # Hiding a tool from the model is not enough: it could still ask for it.
+        if tool is None or not self._is_allowed(name):
             result = ToolResult.error_result(
                 f"Unknown tool: {name}",
                 metadata={"tool_name": name},
@@ -82,7 +79,13 @@ class ToolRegistry:
             await hook_system.trigger_after_tool(name, params, result)
             return result
 
-        validation_errors = tool.validate_params(params)
+        if RAW_ARGUMENTS_KEY in params:
+            validation_errors = [
+                f"Arguments must be a JSON object, got: {params[RAW_ARGUMENTS_KEY][:200]}"
+            ]
+        else:
+            validation_errors = tool.validate_params(params)
+
         if validation_errors:
             result = ToolResult.error_result(
                 f"Invalid parameters: {'; '.join(validation_errors)}",
@@ -100,9 +103,19 @@ class ToolRegistry:
         invocation = ToolInvocation(
             params=params,
             cwd=cwd,
+            confirmation_callback=(
+                approval_manager.confirmation_callback if approval_manager else None
+            ),
         )
         if approval_manager:
-            confirmation = await tool.get_confirmation(invocation)
+            try:
+                confirmation = await tool.get_confirmation(invocation)
+            except Exception as e:
+                # For example a file that cannot be read to prepare the diff.
+                result = ToolResult.error_result(f"Cannot prepare {name}: {e}")
+                await hook_system.trigger_after_tool(name, params, result)
+                return result
+
             if confirmation:
                 context = ApprovalContext(
                     tool_name=name,
@@ -134,10 +147,7 @@ class ToolRegistry:
             logger.exception(f"Tool {name} raised unexpected error")
             result = ToolResult.error_result(
                 f"Internal error: {str(e)}",
-                metadata={
-                    "tool_name",
-                    name,
-                },
+                metadata={"tool_name": name},
             )
 
         await hook_system.trigger_after_tool(name, params, result)

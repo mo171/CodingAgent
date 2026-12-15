@@ -1,5 +1,6 @@
 from __future__ import annotations
-from typing import AsyncGenerator, Awaitable, Callable
+import json
+from typing import AsyncGenerator, Callable
 from agent.events import AgentEvent, AgentEventType
 from agent.session import Session
 from client.response import StreamEventType, TokenUsage, ToolCall, ToolResultMessage
@@ -21,6 +22,7 @@ class Agent:
     async def run(self, message: str):
         await self.session.hook_system.trigger_before_agent(message)
         yield AgentEvent.agent_start(message)
+        self.session.context_manager.close_open_tool_calls()
         self.session.context_manager.add_user_message(message)
 
         final_response: str | None = None
@@ -49,7 +51,6 @@ class Agent:
 
                 if summary:
                     self.session.context_manager.replace_with_summary(summary)
-                    self.session.context_manager.set_latest_usage(usage)
                     self.session.context_manager.add_usage(usage)
 
             tool_schemas = self.session.tool_registry.get_schemas()
@@ -70,30 +71,42 @@ class Agent:
                     if event.tool_call:
                         tool_calls.append(event.tool_call)
                 elif event.type == StreamEventType.ERROR:
-                    yield AgentEvent.agent_error(
-                        event.error or "Unknown error occurred.",
+                    error = event.error or "Unknown error occurred."
+
+                    # Keep what was already shown, but never store an empty
+                    # reply: the API would reject the next request.
+                    if response_text:
+                        self.session.context_manager.add_assistant_message(
+                            response_text
+                        )
+
+                    await self.session.hook_system.trigger_on_error(
+                        RuntimeError(error)
                     )
+                    yield AgentEvent.agent_error(error)
+                    return
                 elif event.type == StreamEventType.MESSAGE_COMPLETE:
                     usage = event.usage
 
-            self.session.context_manager.add_assistant_message(
-                response_text or None,
-                (
-                    [
-                        {
-                            "id": tc.call_id,
-                            "type": "function",
-                            "function": {
-                                "name": tc.name,
-                                "arguments": str(tc.arguments),
-                            },
-                        }
-                        for tc in tool_calls
-                    ]
-                    if tool_calls
-                    else None
-                ),
-            )
+            if response_text or tool_calls:
+                self.session.context_manager.add_assistant_message(
+                    response_text or None,
+                    (
+                        [
+                            {
+                                "id": tc.call_id,
+                                "type": "function",
+                                "function": {
+                                    "name": tc.name,
+                                    "arguments": json.dumps(tc.arguments),
+                                },
+                            }
+                            for tc in tool_calls
+                        ]
+                        if tool_calls
+                        else None
+                    ),
+                )
             if response_text:
                 yield AgentEvent.text_complete(response_text)
                 self.session.loop_detector.record_action(

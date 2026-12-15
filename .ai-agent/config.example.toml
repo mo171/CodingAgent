@@ -13,7 +13,7 @@ max_turns = 100
 
 [model]
 # name = "mistralai/devstral-2512:free"   # overrides MODEL from .env
-temperature = 0
+temperature = 0                       # leave out to use the provider's default
 
 [[hooks]]
 name = "log_before_tool"
@@ -24,3 +24,8 @@ command = "python ./scripts/test_tool.py"
 # [mcp_servers.filesystem]
 # command = "npx"
 # args = ["-y", "@modelcontextprotocol/server-filesystem", "/path/to/your/project"]
+# startup_timeout_sec = 30          # npx may have to download the server first
+
+# Example MCP server (HTTP). A URL ending in /sse uses the older SSE transport.
+# [mcp_servers.remote]
+# url = "http://localhost:8000/mcp"

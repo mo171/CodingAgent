@@ -57,7 +57,7 @@ tool happens to run an entire agent.
 | `SubagentParams` | [`tools/subagents.py:9`](../tools/subagents.py#L9) | One field: `goal` |
 | `SubagentDefinition` | [`tools/subagents.py:16`](../tools/subagents.py#L16) | Name, description, instructions, allowed tools, limits |
 | `SubagentTool` | [`tools/subagents.py:25`](../tools/subagents.py#L25) | Runs any definition |
-| Two definitions | [`tools/subagents.py:120-141`](../tools/subagents.py#L120-L141) | The specialists |
+| Two definitions | [`tools/subagents.py:138-159`](../tools/subagents.py#L138-L159) | The specialists |
 
 **Definition and runner are separate.** A new specialist is data, not code.
 
@@ -70,15 +70,17 @@ tool happens to run an entire agent.
 | Time | 600 s | 300 s |
 | Job | Answer questions about the code | Find problems in code |
 
-### `execute`, step by step ([`tools/subagents.py:43-117`](../tools/subagents.py#L43-L117))
+### `execute`, step by step ([`tools/subagents.py:55-135`](../tools/subagents.py#L55-L135))
 1. **Import `Agent` here**, not at the top, to avoid a circular import.
-2. **Copy the config:** `self.config.to_dict()`, then change `max_turns` and `allowed_tools`, then build a
-   new `Config`. The parent's object is untouched.
+2. **Copy the config** with `model_copy(deep=True)`, then change `max_turns` and `allowed_tools`. The parent's
+   object is untouched. A child never gets a tool that its parent may not use
+   ([`tools/subagents.py:43`](../tools/subagents.py#L43)).
 3. **Write the prompt:** the specialist's instructions, then the goal, then rules such as "be concise".
    It is sent as the child's *user* message. The child's *system* prompt is the normal one.
 4. **Run:** `async with Agent(subagent_config) as agent`, and read its events.
 5. **Collect:** the names of tools used, and the latest text.
-6. **Stop early** if the deadline passes or an error arrives.
+6. **Stop** when the time limit passes. `wait_for` also interrupts a model call or tool that hangs
+   ([`tools/subagents.py:115`](../tools/subagents.py#L115)).
 7. **Return** a short report as a `ToolResult`.
 
 ### What was measured
@@ -98,7 +100,8 @@ parent gained one assistant message and one tool result, however much the child 
 | Shared | Not shared |
 |---|---|
 | Model, API key, working directory, hooks, approval *mode* | Conversation, todos, loop detector, token totals |
-| Saved user memory (read from disk) | The approval **callback** |
+| The approval callback: you are asked in the same way | |
+| Saved user memory (read from disk) | |
 | MCP server settings | MCP **connections**: the child opens its own, which is slow |
 
 ### Can a subagent start a subagent?
@@ -109,18 +112,15 @@ Not in practice. Neither specialist has a subagent in its allowed tools. If you 
 
 ## Part 3: Weak points
 
-1. **The safety gap (B7).** `allowed_tools` only hides tools from the child. If the child's model asks for
-   `write_file` anyway, it runs. And the child has no approval callback, so questions are answered "yes"
-   automatically. Verified: a "read-only" investigator overwrote a file, although the parent's user would
-   have refused. A model rarely asks for tools it was not shown, but a malicious file could suggest it.
-   **Fix both halves:** check `allowed_tools` inside `invoke`, and refuse when there is no callback.
-2. **You see nothing while it runs.** The child's events are collected, not forwarded.
-3. **Its tokens are not counted.** Verified: the parent's total covered only the parent's own two calls.
-4. **The time limit is checked only when an event arrives** ([`tools/subagents.py:84`](../tools/subagents.py#L84)). A child stuck inside
-   one slow call is not interrupted.
-5. **They run one at a time**, because the loop runs tools in sequence, and `is_mutating` is always true.
-6. **A cosmetic slip:** descriptions begin with `subagent_`, as in "subagent_Investigates the codebase…"
-   ([`tools/subagents.py:36`](../tools/subagents.py#L36)). The model reads that (B32).
+1. **You see nothing while it runs.** The child's events are collected, not forwarded.
+2. **Its tokens are not counted.** Verified: the parent's total covered only the parent's own two calls.
+3. **They run one at a time**, because the loop runs tools in sequence, and `is_mutating` is always true.
+
+### The safety bug that was here (B7)
+`allowed_tools` used to hide tools from the child without forbidding them, and the child had no approval
+callback, so every question was answered "yes". A "read-only" investigator could overwrite a file. Two halves
+fixed it: `invoke` checks the list ([`tools/registry.py:74`](../tools/registry.py#L74)), and the callback is passed down through
+`ToolInvocation`. A model rarely asks for a tool it was not shown, but a malicious file could suggest it.
 
 ---
 
@@ -140,25 +140,17 @@ Never modify the code under test. Report what you covered and any bug you found.
     max_turns=25,
 )
 ```
-and add `TEST_WRITER` to the list at [`tools/subagents.py:144-148`](../tools/subagents.py#L144-L148). It appears as `subagent_test_writer`.
+and add `TEST_WRITER` to the list at [`tools/subagents.py:162-166`](../tools/subagents.py#L162-L166). It appears as `subagent_test_writer`.
 
-**Fix B7 before giving a subagent write or shell access.**
-
-### Enforce the tool list (tested)
-[`tools/registry.py:77`](../tools/registry.py#L77):
-```python
-allowed = self.config.allowed_tools
-if tool is None or (allowed and name not in allowed):
-```
+It can write and run commands, so the normal approval rules apply, and you will be asked when they say so.
 
 ### Other changes
 
 | I want to… | How |
 |---|---|
-| Use a cheaper model for children | Add `model: str \| None` to the definition. In `execute`: `config_dict["model"]["name"] = …` |
+| Use a cheaper model for children | Add `model: str \| None` to the definition. In `execute`: `subagent_config.model_name = …` |
 | Count the child's tokens | Before the `async with` ends, read `agent.session.context_manager.total_usage` and put it in `metadata` |
-| A strict time limit | Wrap the whole run in `asyncio.wait_for` |
-| Avoid reconnecting MCP | `config_dict["mcp_servers"] = {}` |
+| Avoid reconnecting MCP | `subagent_config.mcp_servers = {}` |
 | Show progress | Give `SubagentTool` a callback, and call it for each child event |
 
 ---
@@ -182,15 +174,15 @@ charge. In a handoff, the second agent takes over the conversation.
 ## Recall check
 1. What is the main benefit of a subagent?
 2. What does the child know at the start?
-3. Why copy the config through `to_dict()`?
-4. Which two fixes make the "read-only" promise true?
+3. Why copy the config?
+4. Which two things make the "read-only" promise true?
 
 <details><summary>Answers</summary>
 
 1. The exploration stays out of the parent's context.
 2. The normal system prompt and its goal.
 3. To change `max_turns` and `allowed_tools` without touching the parent's config.
-4. Check `allowed_tools` in `invoke`, and refuse when no callback exists.
+4. `invoke` checks `allowed_tools`, and approval questions reach you.
 </details>
 
 **Sources:** [Anthropic, How we built our multi-agent research system](https://www.anthropic.com/engineering/multi-agent-research-system)

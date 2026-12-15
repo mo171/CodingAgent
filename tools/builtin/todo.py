@@ -22,8 +22,9 @@ class TodosTool(Tool):
 
     async def execute(self, invocation: ToolInvocation) -> ToolResult:
         params = TodosParams(**invocation.params)
+        action = params.action.lower()
 
-        if params.action.lower() == "add":
+        if action == "add":
             if not params.content:
                 return ToolResult.error_result("`content` required for 'add' action")
             todo_id = str(uuid.uuid4())[:8]
@@ -31,7 +32,7 @@ class TodosTool(Tool):
             return ToolResult.success_result(
                 f"Added todo [{todo_id}]: {params.content}"
             )
-        elif params.action.lower() == "complete":
+        elif action == "complete":
             if not params.id:
                 return ToolResult.error_result("`id` required for 'complete' action")
             if params.id not in self._todos:
@@ -39,7 +40,7 @@ class TodosTool(Tool):
 
             content = self._todos.pop(params.id)
             return ToolResult.success_result(f"Completed todo [{params.id}]: {content}")
-        elif params.action == "list":
+        elif action == "list":
             if not self._todos:
                 return ToolResult.success_result("No todos")
             lines = ["Todos:"]
@@ -47,7 +48,7 @@ class TodosTool(Tool):
             for todo_id, content in self._todos.items():
                 lines.append(f"  [{todo_id}] {content}")
             return ToolResult.success_result("\n".join(lines))
-        elif params.action == "clear":
+        elif action == "clear":
             count = len(self._todos)
             self._todos.clear()
             return ToolResult.success_result(f"Cleared {count} todos")

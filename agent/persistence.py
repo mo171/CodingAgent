@@ -2,11 +2,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 import json
+import logging
 import os
+from pathlib import Path
+import re
 from typing import Any
 from client.response import TokenUsage
 from config.config import Config
 from config.loader import get_data_dir
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -64,31 +69,48 @@ class PersistenceManager:
         if not file_path.exists():
             return None
 
-        with open(file_path, "r", encoding="utf-8") as fp:
-            data = json.load(fp)
+        return self._read_snapshot(file_path)
 
-        return SessionSnapshot.from_dict(data)
+    def _read_snapshot(self, file_path: Path) -> SessionSnapshot | None:
+        try:
+            data = json.loads(file_path.read_text(encoding="utf-8"))
+            return SessionSnapshot.from_dict(data)
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            logger.warning(f"Cannot read {file_path}: {e}")
+            return None
 
     def list_sessions(self) -> list[dict[str, Any]]:
-        sessions = []
-        for file_path in self.sessions_dir.glob("*.json"):
-            with open(file_path, "r", encoding="utf-8") as fp:
-                data = json.load(fp)
-            sessions.append(
+        return self._list_snapshots(self.sessions_dir)
+
+    def list_checkpoints(self) -> list[dict[str, Any]]:
+        return self._list_snapshots(self.checkpoints_dir)
+
+    def _list_snapshots(self, directory: Path) -> list[dict[str, Any]]:
+        snapshots = []
+        for file_path in directory.glob("*.json"):
+            snapshot = self._read_snapshot(file_path)
+            if snapshot is None:
+                continue
+            snapshots.append(
                 {
-                    "session_id": data["session_id"],
-                    "created_at": data["created_at"],
-                    "updated_at": data["updated_at"],
-                    "turn_count": data["turn_count"],
+                    "checkpoint_id": file_path.stem,
+                    "session_id": snapshot.session_id,
+                    "created_at": snapshot.created_at.isoformat(),
+                    "updated_at": snapshot.updated_at.isoformat(),
+                    "turn_count": snapshot.turn_count,
                 }
             )
 
-        sessions.sort(key=lambda x: x["updated_at"], reverse=True)
-        return sessions
+        snapshots.sort(key=lambda x: x["updated_at"], reverse=True)
+        return snapshots
 
-    def save_checkpoint(self, snapshot: SessionSnapshot) -> str:
+    def save_checkpoint(self, snapshot: SessionSnapshot, name: str = "") -> str:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         checkpoint_id = f"{snapshot.session_id}_{timestamp}"
+        # The name becomes part of a file name, so keep only harmless characters.
+        safe_name = re.sub(r"[^\w-]+", "-", name).strip("-")[:50]
+        if safe_name:
+            checkpoint_id += f"_{safe_name}"
         file_path = self.checkpoints_dir / f"{checkpoint_id}.json"
 
         with open(file_path, "w", encoding="utf-8") as fp:
@@ -102,7 +124,4 @@ class PersistenceManager:
         if not file_path.exists():
             return None
 
-        with open(file_path, "r", encoding="utf-8") as fp:
-            data = json.load(fp)
-
-        return SessionSnapshot.from_dict(data)
+        return self._read_snapshot(file_path)

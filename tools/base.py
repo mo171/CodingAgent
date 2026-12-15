@@ -3,7 +3,7 @@ import abc
 from pathlib import Path
 from pydantic import BaseModel, ValidationError
 from enum import Enum
-from typing import Any
+from typing import Any, Callable
 from dataclasses import dataclass, field
 from pydantic.json_schema import model_json_schema
 
@@ -83,7 +83,9 @@ class ToolResult:
 
     def to_model_output(self) -> str:
         if self.success:
-            return self.output
+            # Many commands print nothing. Say so: an empty message would look
+            # like a missing answer.
+            return self.output if self.output.strip() else "(no output)"
 
         return f"Error: {self.error}\n\nOutput:\n{self.output}"
 
@@ -92,6 +94,9 @@ class ToolResult:
 class ToolInvocation:
     params: dict[str, Any]
     cwd: Path
+
+    # How to ask the user, for tools that run an agent of their own.
+    confirmation_callback: Callable[[ToolConfirmation], bool] | None = None
 
 
 @dataclass
@@ -166,15 +171,19 @@ class Tool(abc.ABC):
         if isinstance(schema, type) and issubclass(schema, BaseModel):
 
             json_schema = model_json_schema(schema, mode="serialization")
+            parameters = {
+                "type": "object",
+                "properties": json_schema.get("properties", {}),
+                "required": json_schema.get("required", []),
+            }
+            # Nested models are described here and referenced from "properties".
+            if "$defs" in json_schema:
+                parameters["$defs"] = json_schema["$defs"]
 
             return {
                 "name": self.name,
                 "description": self.description,
-                "parameters": {
-                    "type": "object",
-                    "properties": json_schema.get("properties", {}),
-                    "required": json_schema.get("required", []),
-                },
+                "parameters": parameters,
             }
 
         if isinstance(schema, dict):

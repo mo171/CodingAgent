@@ -61,24 +61,23 @@ specifics. In this repo the `fastmcp` library hides all of it.
 The last one is the **Adapter pattern**, and it is why the agent loop contains no mention of MCP at all.
 
 ### Start-up
-1. `Session.initialize` calls `mcp_manager.initialize()` ([`agent/session.py:43`](../agent/session.py#L43)).
-2. The manager makes an `MCPClient` for each enabled server in the config ([`tools/mcp/mcp_manager.py:24-32`](../tools/mcp/mcp_manager.py#L24-L32)).
+1. `Session.initialize` calls `mcp_manager.initialize()` ([`agent/session.py:42`](../agent/session.py#L42)).
+2. The manager makes an `MCPClient` for each enabled server in the config ([`tools/mcp/mcp_manager.py:27-35`](../tools/mcp/mcp_manager.py#L27-L35)).
 3. All connect **at the same time**, each with its own time limit, 10 seconds by default. A failure is
-   recorded, not raised ([`tools/mcp/mcp_manager.py:34-42`](../tools/mcp/mcp_manager.py#L34-L42)).
-4. Each client picks its transport ([`tools/mcp/client.py:46-59`](../tools/mcp/client.py#L46-L59)), connects, and asks for the tool list.
-5. `register_tools` wraps every tool and adds it to the registry ([`tools/mcp/mcp_manager.py:46-63`](../tools/mcp/mcp_manager.py#L46-L63)).
+   logged as a warning and recorded, not raised ([`tools/mcp/mcp_manager.py:37-45`](../tools/mcp/mcp_manager.py#L37-L45)).
+4. Each client picks its transport ([`tools/mcp/client.py:50-71`](../tools/mcp/client.py#L50-L71)), connects, and asks for the tool list.
+5. `register_tools` wraps every tool and adds it to the registry ([`tools/mcp/mcp_manager.py:59-76`](../tools/mcp/mcp_manager.py#L59-L76)).
 
 ### Names
 A remote tool is registered as `<server>__<tool>`, such as `filesystem__read_file`
-([`tools/mcp/mcp_manager.py:58`](../tools/mcp/mcp_manager.py#L58)). Two servers may both have `search`, and the prefix keeps them apart.
-Inside, the original name is kept for the real call ([`tools/mcp/mcp_tool.py:40`](../tools/mcp/mcp_tool.py#L40)).
+([`tools/mcp/mcp_manager.py:71`](../tools/mcp/mcp_manager.py#L71)). Two servers may both have `search`, and the prefix keeps them apart.
+Inside, the original name is kept for the real call ([`tools/mcp/mcp_tool.py:44`](../tools/mcp/mcp_tool.py#L44)).
 
 ### Schemas
 The server supplies a JSON schema, so `MCPTool.schema` returns a **dictionary**, not a Pydantic class. That
 is the reason `to_openai_schema` in `base.py` has a second branch.
 
-It passes on only `properties` and `required` ([`tools/mcp/mcp_tool.py:24-30`](../tools/mcp/mcp_tool.py#L24-L30)). A schema that uses `$defs`
-for nested types would lose its definitions.
+It passes on `properties`, `required` and, for nested types, `$defs` ([`tools/mcp/mcp_tool.py:23`](../tools/mcp/mcp_tool.py#L23)).
 
 ### A call
 ```
@@ -103,28 +102,30 @@ args = ["-y", "@modelcontextprotocol/server-filesystem", "C:/path/to/project"]
 startup_timeout_sec = 30        # npx may need to download first
 
 [mcp_servers.remote]
-url = "http://localhost:8000/sse"
+url = "http://localhost:8000/mcp"    # a URL ending in /sse uses the older transport
+# transport = "sse"                  # or say it yourself: "http" or "sse"
 ```
-Give `command` **or** `url`, never both. A validator enforces it ([`config/config.py:44-59`](../config/config.py#L44-L59)).
+Give `command` **or** `url`, never both. A validator enforces it ([`config/config.py:52-67`](../config/config.py#L52-L67)).
 Check the result with `/mcp`.
 
 ---
 
 ## Part 3: Weak points
 
-1. **Modern HTTP servers do not connect (B38).** Any `url` uses the old SSE transport
-   ([`tools/mcp/client.py:59`](../tools/mcp/client.py#L59)). Verified: a current FastMCP HTTP server ended with status `error`. The fix
-   below connected.
-2. **Errors are silent.** A failed server shows `error` in `/mcp`, but the reason is never printed.
-3. **No permission question.** MCP tools count as mutating, yet nothing makes the approval manager ask. Any
+1. **No permission question.** MCP tools count as mutating, yet nothing makes the approval manager ask. Any
    tool on any server runs at once. Recipe in [13](13-safety-and-approval.md).
-4. **The server sees all your environment variables**, including `API_KEY`: `os.environ.copy()` at
-   [`tools/mcp/client.py:48`](../tools/mcp/client.py#L48). The shell tool removes secrets, but this does not.
-5. **`/stats` is wrong:** `mcp_servers` counts *tools*, not servers (B33).
-6. **A renamed field:** the installed library warns that `inputSchema` is now `input_schema`
-   ([`tools/mcp/client.py:78`](../tools/mcp/client.py#L78)). The `hasattr` check means that when the old name disappears, tools would
-   silently lose their parameters.
-7. **Your `config.toml`** points at another person's Mac folders. Those servers cannot work on this PC.
+2. **The server inherits your environment**, so it may use variables such as `GITHUB_TOKEN`. Only `API_KEY`, the
+   key for the language model, is removed ([`tools/mcp/client.py:57`](../tools/mcp/client.py#L57)).
+3. **No reconnection** if a server dies during a session.
+4. **Your `config.toml`** points at another person's Mac folders. Those servers cannot work on this PC.
+
+### Fixed on 15 Dec 2026
+- Modern HTTP servers could not connect, because every URL used the old SSE transport (B38).
+- The reason for a failed connection was never shown.
+- `/stats` counted MCP *tools* and called them servers (B33).
+- The MCP library renamed `inputSchema` to `input_schema`. Both names now work
+  ([`tools/mcp/client.py:91`](../tools/mcp/client.py#L91)). If this had gone unnoticed, tools would one day have silently lost their
+  parameters.
 
 ### The security view
 A server's tool *descriptions* go straight into your model's context. A hostile server can hide
@@ -157,24 +158,15 @@ args = ["C:/path/to/server.py"]
 ```
 Restart, and the model has `demo__add`.
 
-### Support modern HTTP servers (tested)
-In `tools/mcp/client.py`, import `StreamableHttpTransport` from `fastmcp.client.transports`, and end
-`_create_transport` with:
-```python
-if self.config.url.rstrip("/").endswith("/sse"):
-    return SSETransport(url=self.config.url)
-return StreamableHttpTransport(url=self.config.url)
-```
-
 ### Other changes
 
 | I want to… | Where |
 |---|---|
 | Turn a server off | `enabled = false` |
-| Show why a server failed | Keep the exception in `MCPClient.connect` and include it in `get_all_servers` |
+| Show the reason in `/mcp` as well | Keep the exception on the client in `MCPManager.initialize`, and include it in `get_all_servers` |
 | Offer only some of a server's tools | Filter in `register_tools`, or use `allowed_tools` with full names such as `demo__add` |
 | Pass a token to a server | `env = { GITHUB_TOKEN = "…" }` under the server. `config.toml` is ignored by git |
-| Hide your secrets from servers | Build `env` from a short safe list at [`tools/mcp/client.py:48`](../tools/mcp/client.py#L48) |
+| Hide your secrets from servers | Build `env` from a short safe list at [`tools/mcp/client.py:54`](../tools/mcp/client.py#L54) |
 
 ---
 
@@ -200,14 +192,14 @@ search for tools and load only what it needs.
 1. Host, client, server: which is which here?
 2. What does each of the three files do, in one word?
 3. Why can `schema` be a dictionary?
-4. Which transport is missing?
+4. How is the transport chosen for a URL?
 
 <details><summary>Answers</summary>
 
 1. The agent is the host, `MCPClient` is a client, the launched program is the server.
 2. Connect, manage, adapt.
 3. Servers already provide JSON schemas.
-4. Streamable HTTP.
+4. `transport`, if set. Otherwise SSE for a URL ending in `/sse`, and Streamable HTTP for the rest.
 </details>
 
 **Sources:** [MCP transports](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) ·

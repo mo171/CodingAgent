@@ -1,12 +1,16 @@
 import asyncio
 import json
 import os
-import signal
+import shutil
 import sys
 import tempfile
 from typing import Any
 from config.config import Config, HookConfig, HookTrigger
 from tools.base import ToolResult
+from utils.process import kill_process_tree
+
+# Operating systems limit the size of one environment variable.
+MAX_ENV_VALUE_BYTES = 100_000
 
 
 class HookSystem:
@@ -20,9 +24,17 @@ class HookSystem:
         try:
             if hook.command:
                 await self._run_command(hook.command, hook.timeout_sec, env)
+            elif sys.platform == "win32":
+                # Windows cannot start a .sh file, so hand the script to bash.
+                if not shutil.which("bash"):
+                    raise RuntimeError(
+                        f"Hook '{hook.name}' uses 'script', which needs bash. "
+                        "Install Git for Windows or use 'command'."
+                    )
+                await self._run_command("bash -s", hook.timeout_sec, env, hook.script)
             else:
                 with tempfile.NamedTemporaryFile(
-                    mode="w", suffix=".sh", delete=False
+                    mode="w", suffix=".sh", delete=False, encoding="utf-8"
                 ) as f:
                     f.write("#!/bin/bash\n")
                     f.write(hook.script)
@@ -40,9 +52,15 @@ class HookSystem:
         command: str,
         timeout: float,
         env: dict[str, str],
+        stdin_text: str | None = None,
     ) -> None:
         process = await asyncio.create_subprocess_shell(
             command,
+            stdin=(
+                asyncio.subprocess.DEVNULL
+                if stdin_text is None
+                else asyncio.subprocess.PIPE
+            ),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             cwd=self.config.cwd,
@@ -51,13 +69,21 @@ class HookSystem:
         )
 
         try:
-            await asyncio.wait_for(process.communicate(), timeout=timeout)
+            stdin_data = None if stdin_text is None else stdin_text.encode("utf-8")
+            await asyncio.wait_for(process.communicate(stdin_data), timeout=timeout)
+        except asyncio.CancelledError:
+            await kill_process_tree(process)
+            raise
         except asyncio.TimeoutError:
-            if sys.platform != "win32":
-                os.killpg(os.getpgid(process.pid), signal.SIGKILL)
-            else:
-                process.kill()
-            await process.wait()
+            await kill_process_tree(process)
+
+    @staticmethod
+    def _env_value(value: str | None) -> str:
+        """Make any text safe to use as an environment variable."""
+        data = (value or "").replace("\x00", "").encode("utf-8", errors="replace")
+        if len(data) > MAX_ENV_VALUE_BYTES:
+            data = data[:MAX_ENV_VALUE_BYTES] + b"... [truncated]"
+        return data.decode("utf-8", errors="ignore")
 
     def _build_env(
         self,
@@ -74,10 +100,10 @@ class HookSystem:
             env["AI_AGENT_TOOL_NAME"] = tool_name
 
         if user_message:
-            env["AI_AGENT_USER_MESSAGE"] = user_message
+            env["AI_AGENT_USER_MESSAGE"] = self._env_value(user_message)
 
         if error:
-            env["AI_AGENT_ERROR"] = str(error)
+            env["AI_AGENT_ERROR"] = self._env_value(str(error))
 
         return env
 
@@ -94,13 +120,13 @@ class HookSystem:
     async def trigger_after_agent(
         self,
         user_message: str,
-        agent_response: str,
+        agent_response: str | None,
     ) -> None:
         env = self._build_env(
             HookTrigger.AFTER_AGENT,
             user_message=user_message,
         )
-        env["AI_AGENT_RESPONSE"] = agent_response
+        env["AI_AGENT_RESPONSE"] = self._env_value(agent_response)
 
         for hook in self.hooks:
             if hook.trigger == HookTrigger.AFTER_AGENT:
@@ -112,7 +138,7 @@ class HookSystem:
         tool_params: dict[str, Any],
     ) -> None:
         env = self._build_env(HookTrigger.BEFORE_TOOL, tool_name=tool_name)
-        env["AI_AGENT_TOOL_PARAMS"] = json.dumps(tool_params)
+        env["AI_AGENT_TOOL_PARAMS"] = self._env_value(json.dumps(tool_params))
 
         for hook in self.hooks:
             if hook.trigger == HookTrigger.BEFORE_TOOL:
@@ -125,8 +151,8 @@ class HookSystem:
         tool_result: ToolResult,
     ) -> None:
         env = self._build_env(HookTrigger.AFTER_TOOL, tool_name=tool_name)
-        env["AI_AGENT_TOOL_PARAMS"] = json.dumps(tool_params)
-        env["AI_AGENT_TOOL_RESULT"] = tool_result.to_model_output()
+        env["AI_AGENT_TOOL_PARAMS"] = self._env_value(json.dumps(tool_params))
+        env["AI_AGENT_TOOL_RESULT"] = self._env_value(tool_result.to_model_output())
 
         for hook in self.hooks:
             if hook.trigger == HookTrigger.AFTER_TOOL:

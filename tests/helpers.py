@@ -1,0 +1,145 @@
+"""A scripted language model, so the agent can be tested without a network."""
+
+import json
+import os
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace
+from typing import Any
+import unittest
+
+os.environ["API_KEY"] = "test-key"
+os.environ["MODEL"] = "test/model"
+
+from agent.agent import Agent
+from config.config import Config
+from hooks.hook_system import HookSystem
+from safety.approval import ApprovalManager
+from tools.base import ToolResult
+from tools.registry import create_default_registry
+
+
+def _chunk(content: str | None = None, tool_calls: list | None = None):
+    delta = SimpleNamespace(content=content, tool_calls=tool_calls)
+    choice = SimpleNamespace(delta=delta, finish_reason=None)
+    return SimpleNamespace(usage=None, choices=[choice])
+
+
+def text(content: str):
+    return _chunk(content=content)
+
+
+def tool_fragment(
+    arguments: str | None, name: str | None = None, id: str | None = None, index=0
+):
+    function = SimpleNamespace(name=name, arguments=arguments)
+    return _chunk(
+        tool_calls=[SimpleNamespace(index=index, id=id, function=function)]
+    )
+
+
+def tool_call(name: str, arguments: dict | str | None = None, id="call_1", index=0):
+    if not isinstance(arguments, str):
+        arguments = json.dumps(arguments or {})
+    return tool_fragment(arguments, name=name, id=id, index=index)
+
+
+def usage(total_tokens: int = 110, details: bool = True):
+    return SimpleNamespace(
+        choices=[],
+        usage=SimpleNamespace(
+            prompt_tokens=total_tokens - 10,
+            completion_tokens=10,
+            total_tokens=total_tokens,
+            prompt_tokens_details=(
+                SimpleNamespace(cached_tokens=4) if details else None
+            ),
+        ),
+    )
+
+
+def full_response(content: str):
+    """A reply that is not streamed. Summarising the history uses this form."""
+    message = SimpleNamespace(content=content, tool_calls=None)
+    return SimpleNamespace(
+        choices=[SimpleNamespace(message=message, finish_reason="stop")],
+        usage=usage().usage,
+    )
+
+
+class FakeModel:
+    """Answers each request with the next scripted reply.
+
+    A reply is a list of chunks, a full response, or an exception to raise. An
+    exception inside a list is raised in the middle of the stream.
+    """
+
+    def __init__(self, replies: list[Any]):
+        self.replies = list(replies)
+        self.requests: list[dict[str, Any]] = []
+        self.chat = SimpleNamespace(completions=self)
+
+    async def create(self, **kwargs):
+        # A copy, because the agent keeps changing the same message list.
+        self.requests.append(json.loads(json.dumps(kwargs)))
+        reply = self.replies.pop(0)
+
+        if isinstance(reply, Exception):
+            raise reply
+        if isinstance(reply, list):
+            return self._stream(reply)
+        return reply
+
+    async def _stream(self, chunks: list[Any]):
+        for chunk in chunks:
+            if isinstance(chunk, Exception):
+                raise chunk
+            yield chunk
+
+    async def close(self):
+        pass
+
+
+class AgentTestCase(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
+        self.cwd = self.root / "project"
+        self.data = self.root / "data"
+        self.cwd.mkdir()
+        self.data.mkdir()
+
+    def config(self, **settings) -> Config:
+        return Config(**{"cwd": self.cwd, "data_dir": self.data, **settings})
+
+    async def run_agent(self, replies, *prompts, config=None, callback=None):
+        """Run the agent and return (events, model, messages)."""
+        model = FakeModel(replies)
+        events = []
+
+        async with Agent(config or self.config(), callback) as agent:
+            agent.session.client._client = model
+            for prompt in prompts or ["hello"]:
+                events += [event async for event in agent.run(prompt)]
+            messages = agent.session.context_manager.get_messages()
+
+        return events, model, messages
+
+    async def invoke(self, name, params, config=None, answer=None) -> ToolResult:
+        """Run one tool. With `answer`, go through approval and reply with it."""
+        config = config or self.config()
+        self.questions = []
+        approval_manager = None
+
+        if answer is not None:
+
+            def ask(confirmation):
+                self.questions.append(confirmation)
+                return answer
+
+            approval_manager = ApprovalManager(config.approval, config.cwd, ask)
+
+        return await create_default_registry(config).invoke(
+            name, params, config.cwd, HookSystem(config), approval_manager
+        )

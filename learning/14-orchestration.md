@@ -148,12 +148,13 @@ days, user memory handles everything after.
 | Trouble | Who notices | What happens | Does the agent go on? |
 |---|---|---|---|
 | The model writes bad arguments | `validate_params` | An error result | Yes, the model retries |
-| A tool raises | `invoke`, [`tools/registry.py:133`](../tools/registry.py#L133) | `Internal error: …` | Yes |
+| A tool raises | `invoke`, [`tools/registry.py:146`](../tools/registry.py#L146) | `Internal error: …` | Yes |
 | You say no | `ApprovalManager` | `User rejected the operation` | Yes, the model tries another way |
 | Rate limit | `LLMClient` | Waits 1, 2, 4 seconds | Yes, if it recovers |
-| The API fails for good | `LLMClient` | `ERROR` event → red text | This request ends |
+| The API fails for good | `LLMClient` | `on_error` hooks, `ERROR` event → red text | This request ends. The history stays valid |
 | The model repeats itself | `LoopDetector` | A warning message | Yes, with advice |
 | It never finishes | `max_turns` | Error event | Stops |
+| You press Ctrl+C | `CLI._handle_ctrl_c` | The request's task is cancelled and its processes are stopped | Back to the prompt |
 | Summarising fails | `ChatCompactor` | Carries on with the full history | Yes |
 | An MCP server is down | `gather(return_exceptions=True)` | Its tools are missing | Yes |
 | A hook fails | `_run_hook` | The error is printed | Yes |
@@ -167,7 +168,8 @@ can fix go to the person, as an event.*
 
 People expect "threads" here. Be exact:
 
-- There is **one thread and one event loop**. Nothing in the repo creates a thread.
+- There is **one event loop in one thread**. The only exception is `web_search`, which puts its blocking library
+  in a helper thread so that the loop stays free.
 - Async means **taking turns while waiting**, not running at the same instant.
 
 | Really overlaps | Runs in sequence |
@@ -210,13 +212,13 @@ Parts that never import each other but must still agree. These break silently, s
 
 | Agreement | Between |
 |---|---|
-| Line format `     1\|code` | [`tools/builtin/read_file.py:98`](../tools/builtin/read_file.py#L98) and [`ui/tui.py:187`](../ui/tui.py#L187) |
+| Line format `     1\|code` | [`tools/builtin/read_file.py:104`](../tools/builtin/read_file.py#L104) and [`ui/tui.py:185`](../ui/tui.py#L185) |
 | `metadata` keys such as `shown_start`, `matches`, `entries` | each tool and its panel in `ui/tui.py` |
-| Event `data` keys | `agent/events.py` and [`main.py:83-121`](../main.py#L83-L121) |
+| Event `data` keys | `agent/events.py` and [`main.py:171-212`](../main.py#L171-L212) |
 | `ToolKind` values and style names `tool.<kind>` | [`tools/base.py:13`](../tools/base.py#L13) and [`ui/tui.py:37-42`](../ui/tui.py#L37-L42) |
-| The file `user_memory.json` and its `entries` key | `memory.py` and [`agent/session.py:56`](../agent/session.py#L56) |
-| Tool names written in the prompt | `prompts/system.py` and the registry. **Broken**: the prompt recommends `apply_patch` |
-| Snapshot fields | `persistence.py` and four commands in `main.py` |
+| The shape of saved memory | `load_user_memory` in `memory.py`, and [`agent/session.py:54`](../agent/session.py#L54) |
+| Tool names written in the prompt | `prompts/system.py` and the registry. This broke once (`apply_patch`), so a test guards it |
+| Snapshot fields | `persistence.py`, and `_create_snapshot` and `_load_snapshot` in `main.py` |
 | Names beginning `subagent_` | [`tools/subagents.py:32`](../tools/subagents.py#L32) and [`prompts/system.py:229`](../prompts/system.py#L229) |
 
 ---
@@ -229,13 +231,13 @@ Parts that never import each other but must still agree. These break silently, s
 it is waiting for `invoke`, so use an `asyncio.Queue` that it can read at the same time.
 
 **"Add a planning mode, where the agent may not change anything."**
-Config flag → at [`agent/agent.py:55`](../agent/agent.py#L55) send only tools that do not mutate → enforce the same in `invoke` →
+Config flag → at [`agent/agent.py:56`](../agent/agent.py#L56) send only tools that do not mutate → enforce the same in `invoke` →
 a section in the prompt → a `/plan` command.
 
 **"Make a web version."**
 Keep everything. Replace `main.py` and `ui/` with a server that sends each `AgentEvent` to the browser. The
 only difficulty is approval: the callback is a normal function that returns at once, and a browser answer
-takes time. Make it async (`Callable[..., Awaitable[bool]]`) and await it at [`tools/registry.py:124`](../tools/registry.py#L124).
+takes time. Make it async (`Callable[..., Awaitable[bool]]`) and await it at [`tools/registry.py:137`](../tools/registry.py#L137).
 
 **"Let people undo the agent's edits."**
 Every edit already produces a `FileDiff` with the old content. Keep them in a list on the session, and add

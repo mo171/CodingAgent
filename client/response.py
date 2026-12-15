@@ -1,8 +1,12 @@
 from __future__ import annotations
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 import json
+
+# Marks tool arguments that were not a valid JSON object. The registry turns
+# this into an error the model can read and correct.
+RAW_ARGUMENTS_KEY = "raw_arguments"
 
 
 @dataclass
@@ -30,7 +34,7 @@ class TokenUsage:
     total_tokens: int = 0
     cached_tokens: int = 0
 
-    def __add__(self, other: TokenUsage):
+    def __add__(self, other: TokenUsage) -> TokenUsage:
         return TokenUsage(
             prompt_tokens=self.prompt_tokens + other.prompt_tokens,
             completion_tokens=self.completion_tokens + other.completion_tokens,
@@ -50,7 +54,7 @@ class ToolCallDelta:
 class ToolCall:
     call_id: str
     name: str | None = None
-    arguments: str = ""
+    arguments: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -83,6 +87,11 @@ def parse_tool_call_arguments(arguments_str: str) -> dict[str, Any]:
         return {}
 
     try:
-        return json.loads(arguments_str)
+        arguments = json.loads(arguments_str)
     except json.JSONDecodeError:
-        return {"raw_arguments": arguments_str}
+        return {RAW_ARGUMENTS_KEY: arguments_str}
+
+    if not isinstance(arguments, dict):
+        return {RAW_ARGUMENTS_KEY: arguments_str}
+
+    return arguments

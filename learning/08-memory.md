@@ -57,7 +57,7 @@ session. There is no automatic saving. Close the program without `/save` and the
 
 ## Part 3: Where the files are
 
-`get_data_dir` ([`config/loader.py:21-32`](../config/loader.py#L21-L32)) decides:
+`get_data_dir` ([`config/loader.py:22-33`](../config/loader.py#L22-L33)) decides:
 1. `data_dir` in `config.toml`, if set. Relative paths start at the working directory.
 2. Otherwise the operating system's data folder. On your PC that is
    `C:\Users\<you>\AppData\Local\ai-agent\ai-agent`.
@@ -72,7 +72,7 @@ session. There is no automatic saving. Close the program without `/save` and the
 in every other. Set `data_dir = ".ai-agent/data"` to keep one project separate. That path is already
 ignored by git.
 
-`PersistenceManager` sets file permissions to owner only ([`agent/persistence.py:50-59`](../agent/persistence.py#L50-L59)), because
+`PersistenceManager` sets file permissions to owner only ([`agent/persistence.py:55-64`](../agent/persistence.py#L55-L64)), because
 conversations may contain private code. On Windows `chmod` has little effect, so do not rely on it there.
 
 ---
@@ -83,14 +83,14 @@ conversations may contain private code. On Windows `chmod` has little effect, so
 1. You say "remember that I prefer pytest".
 2. The system prompt tells the model to use the `memory` tool for facts about *you*, not about the project.
 3. The model calls `memory(action="set", key="test_framework", value="pytest")`.
-4. [`tools/builtin/memory.py:54-56`](../tools/builtin/memory.py#L54-L56) loads the file, changes one entry, writes it all back.
+4. [`tools/builtin/memory.py:77-79`](../tools/builtin/memory.py#L77-L79) loads the file, changes one entry, writes it all back.
 
 ```json
 {"entries": {"test_framework": "pytest"}}
 ```
 
 ### Reading
-1. At the next start, `Session._load_memory` ([`agent/session.py:53-74`](../agent/session.py#L53-L74)) reads the file.
+1. At the next start, `Session._load_memory` ([`agent/session.py:52-65`](../agent/session.py#L52-L65)) reads the file.
 2. It becomes a short list: `- test_framework: pytest`.
 3. `ContextManager` passes it to the prompt, under *Remembered Context* ([`prompts/system.py:215`](../prompts/system.py#L215)).
 
@@ -101,26 +101,29 @@ did not contain it, and the next session's did.
 In the *same* session the model still knows, because the tool call is in the conversation. If that gets
 summarised away, the fact is gone until the next start. The recipe in Part 6 fixes that.
 
-### The dangerous bug
-[`tools/builtin/memory.py:44`](../tools/builtin/memory.py#L44) writes without naming an encoding. On Windows that means cp1252, which has no
-emoji. Python opens the file (**emptying it**), and then fails to encode the text. Verified: two saved
-memories, then one value with ☕, and the file was **0 bytes** (B10).
+### Writing safely
+Saving memory once had a nasty bug. The file was written without naming an encoding. On Windows that means
+cp1252, which has no emoji. Python opened the file (**emptying it**), and then failed to encode the text: one ☕
+erased everything (B10).
 
-The fix has two parts, and both are good general habits:
+[`tools/builtin/memory.py:56-66`](../tools/builtin/memory.py#L56-L66) now does it in two steps:
 ```python
-tmp = path.with_suffix(".tmp")
-tmp.write_text(json.dumps(memory, indent=2, ensure_ascii=False), encoding="utf-8")
-tmp.replace(path)                       # swap in one step
+temporary_path = path.with_suffix(".tmp")
+temporary_path.write_text(json.dumps(memory, ...), encoding="utf-8")
+temporary_path.replace(path)            # swap in one step
 ```
-Name the encoding, and write to a temporary file first. If anything fails, the old file is untouched. This
-is called an **atomic write**.
+Name the encoding, and write to a second file first. If anything fails, the old file is untouched. This is
+called an **atomic write**. Learn it: it applies to every file you cannot afford to lose.
+
+Reading is careful as well ([`tools/builtin/memory.py:12`](../tools/builtin/memory.py#L12)). It accepts files in the old encoding, and moves a damaged file
+aside as `user_memory.damaged.json` rather than overwriting it.
 
 ---
 
 ## Part 5: Sessions and checkpoints
 
 ### What is saved
-`SessionSnapshot` ([`agent/persistence.py:13-19`](../agent/persistence.py#L13-L19)): id, created and updated times, turn count, all messages,
+`SessionSnapshot` ([`agent/persistence.py:18-24`](../agent/persistence.py#L18-L24)): id, created and updated times, turn count, all messages,
 and token totals.
 
 **What is not saved:** todos, the loop detector's history, the model name, the approval mode, the working
@@ -130,27 +133,28 @@ directory, and your files. So `/restore` rolls back the **conversation, not your
 
 | | `/save` | `/checkpoint` |
 |---|---|---|
-| File name | session id | session id plus time |
+| File name | session id | session id, time, and the name if you give one |
 | Saving again | overwrites | adds another |
 | Think of it as | Save | Save as |
+| List with | `/sessions` | `/checkpoints` |
 | Load with | `/resume <id>` | `/restore <id>` |
 
 ### How resuming works
-[`main.py:210-251`](../main.py#L210-L251):
+[`main.py:134`](../main.py#L134), shared by `/resume` and `/restore`:
 1. Load the snapshot.
 2. Build a **new** `Session` and initialise it. This makes a *fresh* system prompt, with today's date,
    current tools and current memory.
 3. Replay each saved message with `add_user_message`, `add_assistant_message` or `add_tool_result`. The
    saved system message is skipped.
-4. Close the old session's connections and swap: `self.agent.session = session`.
+4. Give the new session the approval callback, swap it in, and close the old one's connections.
 
 Step 2 is a smart choice: an old prompt could mention tools that no longer exist.
 
-### Broken today
-- After `/resume` or `/restore`, **approval questions stop**, because the new session never receives the
-  callback. Everything is approved. Verified (B6).
-- `/restore` finishes its work, then crashes while printing the success message (B13).
-- `/checkpoints` is in the help text but does not exist (B35).
+### Why these share one function
+`/resume` and `/restore` used to be two copies of the same 40 lines. Both copies forgot to pass on the approval
+callback, so after resuming, **every risky action was approved without asking** (B6). One copy also crashed at
+the end (B13). Now there is one function, so there is one place to get it right. That is the real argument
+against copied code: *bugs get copied too.*
 
 ---
 
@@ -162,7 +166,7 @@ Add to `ContextManager`:
 def refresh_system_prompt(self, user_memory: str | None, tools: list[Tool]) -> None:
     self._system_prompt = get_system_prompt(self.config, user_memory, tools)
 ```
-and in the loop, after the tool results are stored ([`agent/agent.py:153`](../agent/agent.py#L153)):
+and in the loop, after the tool results are stored ([`agent/agent.py:166`](../agent/agent.py#L166)):
 ```python
 if any(tc.name == "memory" for tc in tool_calls):
     self.session.context_manager.refresh_system_prompt(
@@ -175,30 +179,14 @@ check a copy taken before it.
 **The trade-off to mention:** changing the system prompt breaks the provider's cache for the whole
 request. Fine, because memory changes rarely.
 
-### Add `/checkpoints` (tested)
-In `agent/persistence.py`:
-```python
-def list_checkpoints(self) -> list[str]:
-    return sorted((p.stem for p in self.checkpoints_dir.glob("*.json")), reverse=True)
-```
-In `main.py`, a new branch in `_handle_command`:
-```python
-elif cmd_name == "/checkpoints":
-    for checkpoint_id in PersistenceManager(self.config).list_checkpoints():
-        console.print(f"  • {checkpoint_id}")
-```
-
 ### Other changes
 
 | I want to… | Where |
 |---|---|
-| Save automatically | In `main.py`, after `_process_message` in `run_interactive`, build a snapshot and call `save_session` |
-| Save one more field | `SessionSnapshot`: the field, `to_dict`, `from_dict`. Then set it in `/save` and `/checkpoint`, and read it in `/resume` and `/restore`. Use `data.get(...)` so old files still load |
-| Limit memory size | [`tools/builtin/memory.py:54`](../tools/builtin/memory.py#L54): refuse when there are too many entries |
+| Save automatically | In `main.py`, after `_process_message` in `run_interactive`, call `PersistenceManager(self.config).save_session(self._create_snapshot())` |
+| Save one more field | `SessionSnapshot`: the field, `to_dict`, `from_dict`. Then set it in `_create_snapshot` and read it in `_load_snapshot`, both in `main.py`. Use `data.get(...)` so old files still load |
+| Limit memory size | [`tools/builtin/memory.py:77`](../tools/builtin/memory.py#L77): refuse when there are too many entries |
 | Memory per project | `data_dir` in `config.toml` |
-
-`/save` and `/checkpoint` contain the same code, as do `/resume` and `/restore`. Suggesting
-`_snapshot()` and `_load_into_session()` helpers shows good judgement.
 
 ---
 
@@ -219,7 +207,7 @@ permission today.
 1. Which of the five stores survive a restart?
 2. When does a new memory reach the system prompt?
 3. What does `/restore` not restore?
-4. Why does saving an emoji destroy old memories on Windows?
+4. Why is memory written to a second file first?
 5. In one sentence, why is this not an LSTM?
 
 <details><summary>Answers</summary>
@@ -227,7 +215,7 @@ permission today.
 1. `user_memory.json`, and saved sessions and checkpoints.
 2. At the next session start.
 3. Your files, todos, model, approval mode.
-4. The file is emptied on opening, then encoding fails.
+4. Opening a file for writing empties it. If the write then fails, the old content is gone.
 5. An LSTM is a trained neural network layer; this is text that our code stores and re-sends.
 </details>
 

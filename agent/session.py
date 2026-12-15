@@ -1,15 +1,14 @@
 from datetime import datetime
-import json
 from typing import Any
 import uuid
 from client.llm_client import LLMClient
 from config.config import Config
-from config.loader import get_data_dir
 from context.compaction import ChatCompactor
 from context.loop_detector import LoopDetector
 from context.manager import ContextManager
 from hooks.hook_system import HookSystem
 from safety.approval import ApprovalManager
+from tools.builtin.memory import load_user_memory
 from tools.discovery import ToolDiscoveryManager
 from tools.mcp.mcp_manager import MCPManager
 from tools.registry import create_default_registry
@@ -51,27 +50,19 @@ class Session:
         )
 
     def _load_memory(self) -> str | None:
-        data_dir = get_data_dir(self.config)
-        data_dir.mkdir(parents=True, exist_ok=True)
-        path = data_dir / "user_memory.json"
-
-        if not path.exists():
-            return None
-
         try:
-            content = path.read_text(encoding="utf-8")
-            data = json.loads(content)
-            entries = data.get("entries")
-            if not entries:
-                return None
-
-            lines = ["User preferences and notes:"]
-            for key, value in entries.items():
-                lines.append(f"- {key}: {value}")
-
-            return "\n".join(lines)
-        except Exception:
+            entries = load_user_memory(self.config)["entries"]
+        except OSError:
             return None
+
+        if not entries:
+            return None
+
+        lines = ["User preferences and notes:"]
+        for key, value in entries.items():
+            lines.append(f"- {key}: {value}")
+
+        return "\n".join(lines)
 
     def increment_turn(self) -> int:
         self.turn_count += 1
@@ -87,5 +78,5 @@ class Session:
             "message_count": self.context_manager.message_count,
             "token_usage": self.context_manager.total_usage,
             "tools_count": len(self.tool_registry.get_tools()),
-            "mcp_servers": len(self.tool_registry.connected_mcp_servers),
+            "mcp_servers": self.mcp_manager.connected_count,
         }

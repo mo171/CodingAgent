@@ -3,7 +3,7 @@
 # ⚡ Get It Done
 
 
-### The Main Objective of this repo is to learn how ccoding harness like codex claude code is works and is engineered by actully building it"
+### The main objective of this repo is to learn how coding harnesses like Codex and Claude Code work and are engineered, by actually building one
 
 **You say what you want. It reads your code, makes the change, runs it, and shows you the proof.**
 
@@ -49,7 +49,7 @@ readable: the agent loop, the tool system, context compaction, the safety layer.
 | 🛡️ | **Safety first** | Approval policies, dangerous-command detection, path checks, and secrets stripped from the shell environment |
 | 🔁 | **Loop detection** | Notices when the agent repeats itself and breaks the cycle |
 | 🤖 | **Subagents** | Hands focused jobs to specialists: a *codebase investigator* and a *code reviewer* |
-| 🔌 | **MCP integration** | Plug in any Model Context Protocol server over stdio or HTTP/SSE |
+| 🔌 | **MCP integration** | Plug in any Model Context Protocol server over stdio, streamable HTTP or SSE |
 | 🪝 | **Hooks** | Run your own scripts before or after the agent, before or after each tool, or on error |
 | 💾 | **Sessions & checkpoints** | Save a conversation, resume it later, or roll back to a checkpoint |
 | 🧩 | **Custom tools** | Put a Python file in `.ai-agent/tools/` and the agent discovers it on start |
@@ -132,10 +132,10 @@ Settings are merged in this order, last wins:
 1. **System config:** your OS config dir, e.g. `~/.config/ai-agent/config.toml`
 2. **Project config:** `.ai-agent/config.toml` in the working directory (git-ignored,
    start from [`config.example.toml`](.ai-agent/config.example.toml))
-3. **`AGENT.MD`** in the working directory is loaded as developer instructions
+3. **`AGENT.MD`** or **`AGENTS.md`** in the working directory is loaded as developer instructions
 
 ```toml
-approval = "on-request"     # on-request · on-failure · auto · never · yolo
+approval = "on-request"     # on-request · on-failure · auto · auto-edit · never · yolo
 max_turns = 100
 hooks_enabled = true
 data_dir = "~/my-agent-data" # memory, sessions, checkpoints (default: OS user data dir)
@@ -189,8 +189,19 @@ Type these in interactive mode:
 ├── prompts/             # modular system prompt
 ├── config/              # pydantic config models + TOML loader
 ├── ui/                  # Rich terminal UI
+├── tests/               # test suite with a scripted model, no network needed
 └── learning/            # deep-dive notes on how every part works
 ```
+
+---
+
+## 🧪 Tests
+
+```bash
+python -m unittest
+```
+
+The language model is replaced by a script, so the tests are fast, free and need no API key.
 
 ---
 
@@ -199,15 +210,19 @@ Type these in interactive mode:
 - API keys come **only** from environment variables or `.env`. None are hardcoded.
 - `.env`, `.env.*` and the local `.ai-agent/config.toml` are git-ignored.
 - The shell tool strips variables matching `*KEY*`, `*TOKEN*` and `*SECRET*` before it runs a command.
-- Mutating actions ask for approval by default (`approval = "on-request"`).
+- By default (`approval = "on-request"`) the agent asks before it runs an unknown shell command, overwrites a
+  file, or writes outside the working directory. New files and edits inside it are applied directly and shown as a diff.
+- If nobody can be asked, for example in a script, those actions are refused. Use `approval = "auto"` to allow them.
+- MCP and web tools run without asking. Only connect MCP servers you trust.
+- There is no sandbox: an approved command can do whatever your user account can.
 
 ---
 
 ## 📚 Want to understand the internals?
 
 The [`learning/`](learning/README.md) folder walks through the whole codebase: the
-architecture, a file-by-file map, the advanced Python it uses, LLM and context-engineering
-concepts, and a list of known bugs and gaps.
+architecture, a file-by-file map, the advanced Python it uses, one course each on the agent loop, tools,
+context engineering, memory, subagents, MCP, hooks, config and safety, and the bugs found along the way.
 
 ---
 

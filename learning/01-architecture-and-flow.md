@@ -46,7 +46,7 @@ This repo is a harness. The model is rented from an API and can be swapped with 
 one method that matters, the loop. `Session` builds and holds the nine services the loop uses.
 
 Why split them? `/resume` needs to swap the whole state of a conversation while the agent keeps
-running. It does that with one line: `self.agent.session = session` at [`main.py:248`](../main.py#L248). If the state
+running. It does that with one line: `self.agent.session = session` at [`main.py:158`](../main.py#L158). If the state
 lived inside `Agent`, that would mean rebuilding the agent.
 
 ## 3. Start-up, in order
@@ -55,20 +55,20 @@ Order matters here, and "why this order?" is a common follow-up question.
 
 | # | Where | What happens |
 |---|---|---|
-| 1 | [`main.py:348`](../main.py#L348) | The last line calls `main()`. Click parses `prompt` and `--cwd`. |
+| 1 | [`main.py:377`](../main.py#L377) | The last line calls `main()`. Click parses `prompt` and `--cwd`. |
 | 2 | [`config/config.py:11`](../config/config.py#L11) | Already done by the import: `.env` is loaded into the environment. |
-| 3 | [`main.py:325`](../main.py#L325) | `load_config` merges the TOML files and builds one `Config`. |
-| 4 | [`main.py:329`](../main.py#L329) | `config.validate()` checks for an API key and a real folder. |
-| 5 | [`main.py:340-345`](../main.py#L340-L345) | With a prompt: `run_single`. Without: `run_interactive`. `asyncio.run` starts the event loop. |
-| 6 | [`agent/agent.py:18`](../agent/agent.py#L18) | `Agent.__init__` creates a `Session`. |
-| 7 | [`agent/session.py:21-35`](../agent/session.py#L21-L35) | The session builds its services. The registry already contains the 11 built-in tools and 2 subagents. **No network yet.** |
-| 8 | [`agent/agent.py:168`](../agent/agent.py#L168) | Entering `async with Agent(...)` calls `session.initialize()`. |
-| 9 | [`agent/session.py:43-44`](../agent/session.py#L43-L44) | MCP servers connect, and their tools join the registry. |
-| 10 | [`agent/session.py:46`](../agent/session.py#L46) | Custom tools are discovered and join the registry. |
-| 11 | [`agent/session.py:47-51`](../agent/session.py#L47-L51) | Only now is the `ContextManager` built, because the system prompt **lists the tools** and includes saved memory. |
+| 3 | [`main.py:352`](../main.py#L352) | `load_config` merges the TOML files and builds one `Config`. |
+| 4 | [`main.py:357`](../main.py#L357) | `config.validate()` checks for an API key and a real folder. |
+| 5 | [`main.py:368-373`](../main.py#L368-L373) | With a prompt: `run_single`. Without: `run_interactive`. `asyncio.run` starts the event loop. |
+| 6 | [`agent/agent.py:19`](../agent/agent.py#L19) | `Agent.__init__` creates a `Session`. |
+| 7 | [`agent/session.py:20-34`](../agent/session.py#L20-L34) | The session builds its services. The registry already contains the 11 built-in tools and 2 subagents. **No network yet.** |
+| 8 | [`agent/agent.py:181`](../agent/agent.py#L181) | Entering `async with Agent(...)` calls `session.initialize()`. |
+| 9 | [`agent/session.py:42-43`](../agent/session.py#L42-L43) | MCP servers connect, and their tools join the registry. |
+| 10 | [`agent/session.py:45`](../agent/session.py#L45) | Custom tools are discovered and join the registry. |
+| 11 | [`agent/session.py:46-50`](../agent/session.py#L46-L50) | Only now is the `ContextManager` built, because the system prompt **lists the tools** and includes saved memory. |
 
 Step 11 must be last. If the context were built in `__init__`, the prompt would not mention MCP or
-custom tools. That is also why `context_manager` starts as `None` at [`agent/session.py:23`](../agent/session.py#L23), and why
+custom tools. That is also why `context_manager` starts as `None` at [`agent/session.py:22`](../agent/session.py#L22), and why
 `initialize` is separate from `__init__`: a constructor cannot `await`.
 
 ## 4. One request, start to finish
@@ -77,25 +77,25 @@ You type: *"what does config.py do?"*
 
 | Step | Where | What happens |
 |---|---|---|
-| 1 | [`main.py:48`](../main.py#L48) | The line is read. It does not start with `/`, so it goes to `_process_message`. |
-| 2 | [`main.py:83`](../main.py#L83) | `async for event in self.agent.run(message)` starts pulling events. |
-| 3 | [`agent/agent.py:22`](../agent/agent.py#L22) | `before_agent` hooks run. |
-| 4 | [`agent/agent.py:24`](../agent/agent.py#L24) | Your message joins the history. |
-| 5 | [`agent/agent.py:40`](../agent/agent.py#L40) | Turn 1 starts. |
-| 6 | [`agent/agent.py:45`](../agent/agent.py#L45) | Is the context over 80% full? No. |
-| 7 | [`agent/agent.py:55`](../agent/agent.py#L55) | All tool schemas are collected. |
-| 8 | [`agent/agent.py:60-63`](../agent/agent.py#L60-L63) | The messages and schemas are sent to the model. |
-| 9 | [`client/llm_client.py:120`](../client/llm_client.py#L120) | Chunks stream in. The model asks for `read_file`. |
-| 10 | [`agent/agent.py:69-71`](../agent/agent.py#L69-L71) | The finished `ToolCall` is collected. |
-| 11 | [`agent/agent.py:79`](../agent/agent.py#L79) | The assistant's message, with its tool request, joins the history. |
-| 12 | [`agent/agent.py:115`](../agent/agent.py#L115) | `TOOL_CALL_START` is yielded, and the TUI draws a "running" panel. |
-| 13 | [`agent/agent.py:127`](../agent/agent.py#L127) | `tool_registry.invoke(...)`: look up, validate, hook, approve, execute, hook. |
-| 14 | [`agent/agent.py:135`](../agent/agent.py#L135) | `TOOL_CALL_COMPLETE` is yielded, and the panel shows highlighted code. |
-| 15 | [`agent/agent.py:149-153`](../agent/agent.py#L149-L153) | The result joins the history as a `tool` message. |
-| 16 | [`agent/agent.py:155`](../agent/agent.py#L155) | Is the agent repeating itself? No. |
-| 17 | [`agent/agent.py:40`](../agent/agent.py#L40) | Turn 2. The model now sees the file and streams an answer. |
-| 18 | [`agent/agent.py:104-110`](../agent/agent.py#L104-L110) | No tool calls this time, so the loop returns. **This is how the agent decides it is done.** |
-| 19 | [`agent/agent.py:34-35`](../agent/agent.py#L34-L35) | `after_agent` hooks run and `AGENT_END` is yielded. |
+| 1 | [`main.py:62`](../main.py#L62) | The line is read. It does not start with `/`, so it goes to `_process_message`. |
+| 2 | [`main.py:171`](../main.py#L171) | `async for event in self.agent.run(message)` starts pulling events. |
+| 3 | [`agent/agent.py:23`](../agent/agent.py#L23) | `before_agent` hooks run. |
+| 4 | [`agent/agent.py:26`](../agent/agent.py#L26) | Your message joins the history. |
+| 5 | [`agent/agent.py:42`](../agent/agent.py#L42) | Turn 1 starts. |
+| 6 | [`agent/agent.py:47`](../agent/agent.py#L47) | Is the context over 80% full? No. |
+| 7 | [`agent/agent.py:56`](../agent/agent.py#L56) | All tool schemas are collected. |
+| 8 | [`agent/agent.py:61-64`](../agent/agent.py#L61-L64) | The messages and schemas are sent to the model. |
+| 9 | [`client/llm_client.py:177`](../client/llm_client.py#L177) | Chunks stream in. The model asks for `read_file`. |
+| 10 | [`agent/agent.py:70-72`](../agent/agent.py#L70-L72) | The finished `ToolCall` is collected. |
+| 11 | [`agent/agent.py:91`](../agent/agent.py#L91) | The assistant's message, with its tool request, joins the history. |
+| 12 | [`agent/agent.py:128`](../agent/agent.py#L128) | `TOOL_CALL_START` is yielded, and the TUI draws a "running" panel. |
+| 13 | [`agent/agent.py:140`](../agent/agent.py#L140) | `tool_registry.invoke(...)`: look up, validate, hook, approve, execute, hook. |
+| 14 | [`agent/agent.py:148`](../agent/agent.py#L148) | `TOOL_CALL_COMPLETE` is yielded, and the panel shows highlighted code. |
+| 15 | [`agent/agent.py:162-166`](../agent/agent.py#L162-L166) | The result joins the history as a `tool` message. |
+| 16 | [`agent/agent.py:168`](../agent/agent.py#L168) | Is the agent repeating itself? No. |
+| 17 | [`agent/agent.py:42`](../agent/agent.py#L42) | Turn 2. The model now sees the file and streams an answer. |
+| 18 | [`agent/agent.py:117-123`](../agent/agent.py#L117-L123) | No tool calls this time, so the loop returns. **This is how the agent decides it is done.** |
+| 19 | [`agent/agent.py:36-37`](../agent/agent.py#L36-L37) | `after_agent` hooks run and `AGENT_END` is yielded. |
 
 Verified event order for this exact shape of request:
 `agent_start, tool_call_start, tool_call_complete, text_delta, text_complete, agent_end`.
@@ -115,13 +115,13 @@ Each layer pulls from the one below, adds one responsibility, and passes results
 - **Speed you can feel.** A word is on screen as soon as it arrives.
 - **Separation.** `grep` for `print` in `agent/agent.py` and you will find none.
 - **Reuse.** A subagent consumes the very same `agent.run()` stream, but collects the events
-  instead of drawing them ([`tools/subagents.py:83`](../tools/subagents.py#L83)). One interface, two very different consumers.
+  instead of drawing them ([`tools/subagents.py:100`](../tools/subagents.py#L100)). One interface, two very different consumers.
 
 ## 6. Two event vocabularies
 
 | | `StreamEvent` | `AgentEvent` |
 |---|---|---|
-| Defined in | [`client/response.py:57`](../client/response.py#L57) | [`agent/events.py:26`](../agent/events.py#L26) |
+| Defined in | [`client/response.py:61`](../client/response.py#L61) | [`agent/events.py:26`](../agent/events.py#L26) |
 | Says | what the **API** sent | what the **agent** is doing |
 | Types | text delta, tool call start / delta / complete, message complete, error | agent start / end / error, tool start / complete, text delta / complete |
 | Shape | one class, typed optional fields | a type plus a `data` dictionary |
@@ -157,7 +157,7 @@ tools.subagents ─ ─ ─▶ agent.agent     (only INSIDE execute(), at run ti
 
 That last dotted arrow is worth knowing. `agent.agent` needs the registry, the registry needs
 subagents, and a subagent needs `Agent`. At the top of the file that would be a **circular import**
-and Python would fail on start. Moving the import inside the function ([`tools/subagents.py:44-45`](../tools/subagents.py#L44-L45))
+and Python would fail on start. Moving the import inside the function ([`tools/subagents.py:56-57`](../tools/subagents.py#L56-L57))
 delays it until the first call, when every module has finished loading.
 
 ## 9. How the project grew
@@ -170,6 +170,7 @@ delays it until the first call, when every module has finished loading.
 | 10 Dec | TOML configuration |
 | 11 to 12 Dec | Loop detector and compaction |
 | 13 Dec | The full tool suite, MCP, subagents, hooks, safety, sessions and the README in one commit (`3b3ccba`) |
+| 15 Dec | A bug-fixing round: about 50 fixes and a test suite of 81 tests. The story is in [15](15-bugs-and-gaps.md) |
 
 ## Recall check
 1. Why does `Session` have `initialize()` as well as `__init__`?
@@ -182,7 +183,7 @@ delays it until the first call, when every module has finished loading.
 
 1. Connecting MCP servers needs `await`, and `__init__` cannot be async.
 2. The system prompt lists every tool, so all tools must be registered first.
-3. A model reply that contains no tool calls ([`agent/agent.py:104`](../agent/agent.py#L104)). Also an upper limit of `max_turns`.
+3. A model reply that contains no tool calls ([`agent/agent.py:117`](../agent/agent.py#L117)). Also an upper limit of `max_turns`.
 4. To break a circular import.
 5. Only `client/`. It must still yield the same `StreamEvent`s.
 </details>

@@ -8,7 +8,12 @@ from tools.base import (
 )
 from pydantic import BaseModel, Field
 
-from utils.paths import ensure_parent_directory, resolve_path
+from utils.paths import (
+    detect_newline,
+    ensure_parent_directory,
+    resolve_path,
+    write_text_file,
+)
 
 
 class WriteFileParams(BaseModel):
@@ -45,7 +50,7 @@ class WriteFileTool(Tool):
         if not is_new_file:
             try:
                 old_content = path.read_text(encoding="utf-8")
-            except:
+            except (OSError, UnicodeDecodeError):
                 pass
 
         diff = FileDiff(
@@ -76,7 +81,7 @@ class WriteFileTool(Tool):
         if not is_new_file:
             try:
                 old_content = path.read_text(encoding="utf-8")
-            except:
+            except (OSError, UnicodeDecodeError):
                 pass
 
         try:
@@ -87,7 +92,11 @@ class WriteFileTool(Tool):
                     f"Parent directory does not exist: {path.parent}"
                 )
 
-            path.write_text(params.content, encoding="utf-8")
+            write_text_file(
+                path,
+                params.content,
+                newline="\n" if is_new_file else detect_newline(path),
+            )
 
             action = "Created" if is_new_file else "Updated"
             line_count = len(params.content.splitlines())

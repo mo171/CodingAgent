@@ -1,6 +1,13 @@
 import asyncio
 from typing import Any, AsyncGenerator
-from openai import APIConnectionError, APIError, AsyncOpenAI, RateLimitError
+import uuid
+from openai import (
+    APIConnectionError,
+    APIError,
+    APIStatusError,
+    AsyncOpenAI,
+    RateLimitError,
+)
 
 from client.response import (
     StreamEventType,
@@ -14,10 +21,24 @@ from client.response import (
 from config.config import Config
 
 
+def _parse_usage(usage: Any) -> TokenUsage:
+    # Providers may leave out the cached-token details.
+    details = getattr(usage, "prompt_tokens_details", None)
+    cached_tokens = getattr(details, "cached_tokens", None) or 0
+
+    return TokenUsage(
+        prompt_tokens=usage.prompt_tokens or 0,
+        completion_tokens=usage.completion_tokens or 0,
+        total_tokens=usage.total_tokens or 0,
+        cached_tokens=cached_tokens,
+    )
+
+
 class LLMClient:
     def __init__(self, config: Config) -> None:
         self._client: AsyncOpenAI | None = None
         self._max_retries: int = 3
+        self._supports_stream_usage: bool = True
         self.config = config
 
     def get_client(self) -> AsyncOpenAI:
@@ -66,21 +87,33 @@ class LLMClient:
             "stream": stream,
         }
 
+        # Only sent when the user chose a value: some models reject it.
+        if "temperature" in self.config.model.model_fields_set:
+            kwargs["temperature"] = self.config.temperature
+
+        # Without this, streamed responses carry no token usage, and the context
+        # manager cannot tell when the window is filling up.
+        if stream and self._supports_stream_usage:
+            kwargs["stream_options"] = {"include_usage": True}
+
         if tools:
             kwargs["tools"] = self._build_tools(tools)
             kwargs["tool_choice"] = "auto"
 
+        respond = self._stream_response if stream else self._non_stream_response
+
         for attempt in range(self._max_retries + 1):
+            # Once something was passed on, a retry would repeat it.
+            started = False
+            can_retry = attempt < self._max_retries
+
             try:
-                if stream:
-                    async for event in self._stream_response(client, kwargs):
-                        yield event
-                else:
-                    event = await self._non_stream_response(client, kwargs)
+                async for event in respond(client, kwargs):
+                    started = True
                     yield event
                 return
             except RateLimitError as e:
-                if attempt < self._max_retries:
+                if can_retry and not started:
                     wait_time = 2**attempt
                     await asyncio.sleep(wait_time)
                 else:
@@ -90,7 +123,7 @@ class LLMClient:
                     )
                     return
             except APIConnectionError as e:
-                if attempt < self._max_retries:
+                if can_retry and not started:
                     wait_time = 2**attempt
                     await asyncio.sleep(wait_time)
                 else:
@@ -100,11 +133,35 @@ class LLMClient:
                     )
                     return
             except APIError as e:
+                if (
+                    can_retry
+                    and not started
+                    and self._rejects_stream_options(e, kwargs)
+                ):
+                    self._supports_stream_usage = False
+                    del kwargs["stream_options"]
+                    continue
+
                 yield StreamEvent(
                     type=StreamEventType.ERROR,
                     error=f"API error: {e}",
                 )
                 return
+            except Exception as e:
+                # For example the network library failing in the middle of a stream.
+                yield StreamEvent(
+                    type=StreamEventType.ERROR,
+                    error=f"Request failed: {type(e).__name__}: {e}",
+                )
+                return
+
+    def _rejects_stream_options(self, error: APIError, kwargs: dict[str, Any]) -> bool:
+        return (
+            "stream_options" in kwargs
+            and isinstance(error, APIStatusError)
+            and error.status_code in {400, 422}
+            and "stream_options" in str(error)
+        )
 
     async def _stream_response(
         self,
@@ -119,12 +176,7 @@ class LLMClient:
 
         async for chunk in response:
             if hasattr(chunk, "usage") and chunk.usage:
-                usage = TokenUsage(
-                    prompt_tokens=chunk.usage.prompt_tokens,
-                    completion_tokens=chunk.usage.completion_tokens,
-                    total_tokens=chunk.usage.total_tokens,
-                    cached_tokens=chunk.usage.prompt_tokens_details.cached_tokens,
-                )
+                usage = _parse_usage(chunk.usage)
 
             if not chunk.choices:
                 continue
@@ -147,37 +199,40 @@ class LLMClient:
 
                     if idx not in tool_calls:
                         tool_calls[idx] = {
-                            "id": tool_call_delta.id or "",
+                            "id": tool_call_delta.id or f"call_{uuid.uuid4().hex[:12]}",
                             "name": "",
                             "arguments": "",
                         }
 
-                        if tool_call_delta.function:
-                            if tool_call_delta.function.name:
-                                tool_calls[idx]["name"] = tool_call_delta.function.name
-                                yield StreamEvent(
-                                    type=StreamEventType.TOOL_CALL_START,
-                                    tool_call_delta=ToolCallDelta(
-                                        call_id=tool_calls[idx]["id"],
-                                        name=tool_call_delta.function.name,
-                                    ),
-                                )
+                    # Arguments arrive in fragments spread over many chunks, so
+                    # this part must run for every chunk, not only the first.
+                    tool_call = tool_calls[idx]
+                    function = tool_call_delta.function
+                    if not function:
+                        continue
 
-                        if tool_call_delta.function.arguments:
-                            tool_calls[idx][
-                                "arguments"
-                            ] += tool_call_delta.function.arguments
+                    if function.name and not tool_call["name"]:
+                        tool_call["name"] = function.name
+                        yield StreamEvent(
+                            type=StreamEventType.TOOL_CALL_START,
+                            tool_call_delta=ToolCallDelta(
+                                call_id=tool_call["id"],
+                                name=function.name,
+                            ),
+                        )
 
-                            yield StreamEvent(
-                                type=StreamEventType.TOOL_CALL_DELTA,
-                                tool_call_delta=ToolCallDelta(
-                                    call_id=tool_calls[idx]["id"],
-                                    name=tool_call_delta.function.name,
-                                    arguments_delta=tool_call_delta.function.arguments,
-                                ),
-                            )
+                    if function.arguments:
+                        tool_call["arguments"] += function.arguments
+                        yield StreamEvent(
+                            type=StreamEventType.TOOL_CALL_DELTA,
+                            tool_call_delta=ToolCallDelta(
+                                call_id=tool_call["id"],
+                                name=tool_call["name"],
+                                arguments_delta=function.arguments,
+                            ),
+                        )
 
-        for idx, tc in tool_calls.items():
+        for _, tc in sorted(tool_calls.items()):
             yield StreamEvent(
                 type=StreamEventType.TOOL_CALL_COMPLETE,
                 tool_call=ToolCall(
@@ -197,7 +252,7 @@ class LLMClient:
         self,
         client: AsyncOpenAI,
         kwargs: dict[str, Any],
-    ) -> StreamEvent:
+    ) -> AsyncGenerator[StreamEvent, None]:
         response = await client.chat.completions.create(**kwargs)
         choice = response.choices[0]
         message = choice.message
@@ -206,27 +261,19 @@ class LLMClient:
         if message.content:
             text_delta = TextDelta(content=message.content)
 
-        tool_calls: list[ToolCall] = []
-        if message.tool_calls:
-            for tc in message.tool_calls:
-                tool_calls.append(
-                    ToolCall(
-                        call_id=tc.id,
-                        name=tc.function.name,
-                        arguments=parse_tool_call_arguments(tc.function.arguments),
-                    )
-                )
-
-        usage = None
-        if response.usage:
-            usage = TokenUsage(
-                prompt_tokens=response.usage.prompt_tokens,
-                completion_tokens=response.usage.completion_tokens,
-                total_tokens=response.usage.total_tokens,
-                cached_tokens=response.usage.prompt_tokens_details.cached_tokens,
+        for tc in message.tool_calls or []:
+            yield StreamEvent(
+                type=StreamEventType.TOOL_CALL_COMPLETE,
+                tool_call=ToolCall(
+                    call_id=tc.id,
+                    name=tc.function.name,
+                    arguments=parse_tool_call_arguments(tc.function.arguments),
+                ),
             )
 
-        return StreamEvent(
+        usage = _parse_usage(response.usage) if response.usage else None
+
+        yield StreamEvent(
             type=StreamEventType.MESSAGE_COMPLETE,
             text_delta=text_delta,
             finish_reason=choice.finish_reason,

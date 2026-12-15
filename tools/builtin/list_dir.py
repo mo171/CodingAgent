@@ -10,7 +10,7 @@ class ListDirParams(BaseModel):
     )
     include_hidden: bool = Field(
         False,
-        description="Whether to include hidden files and directories (default: false",
+        description="Whether to include hidden files and directories (default: false)",
     )
 
 

@@ -11,7 +11,8 @@ import logging
 logger = logging.getLogger(__name__)
 CONFIG_FILE_NAME = "config.toml"
 
-AGENT_MD_FILE = "AGENT.MD"
+# Project instructions for the agent. The first file that exists is used.
+AGENT_MD_FILES = ("AGENT.MD", "AGENT.md", "AGENTS.md")
 
 
 def get_config_dir() -> Path:
@@ -41,10 +42,10 @@ def _parse_toml(path: Path):
         with open(path, "rb") as f:
             return tomli.load(f)
     except tomli.TOMLDecodeError as e:
-        raise ConfigError("Invalid TOML in {path}: {e}", config_file=str(path)) from e
+        raise ConfigError(f"Invalid TOML in {path}: {e}", config_file=str(path)) from e
     except (OSError, IOError) as e:
         raise ConfigError(
-            "Failed to read config file {path}: {e}", config_file=str(path)
+            f"Failed to read config file {path}: {e}", config_file=str(path)
         ) from e
 
 
@@ -60,14 +61,13 @@ def _get_project_config(cwd: Path) -> Path | None:
     return None
 
 
-def _get_agent_md_files(cwd: Path) -> Path | None:
+def _get_agent_md_files(cwd: Path) -> str | None:
     current = cwd.resolve()
 
-    if current.is_dir():
-        agent_md_file = current / AGENT_MD_FILE
+    for file_name in AGENT_MD_FILES:
+        agent_md_file = current / file_name
         if agent_md_file.is_file():
-            content = agent_md_file.read_text(encoding="utf-8")
-            return content
+            return agent_md_file.read_text(encoding="utf-8")
 
     return None
 
@@ -93,16 +93,16 @@ def load_config(cwd: Path | None) -> Config:
     if system_path.is_file():
         try:
             config_dict = _parse_toml(system_path)
-        except ConfigError:
-            logger.warning(f"Skipping invalid system config: {system_path}")
+        except ConfigError as e:
+            logger.warning(f"Skipping invalid system config: {e}")
 
     project_path = _get_project_config(cwd)
     if project_path:
         try:
             project_config_dict = _parse_toml(project_path)
             config_dict = _merge_dicts(config_dict, project_config_dict)
-        except ConfigError:
-            logger.warning(f"Skipping invalid system config: {system_path}")
+        except ConfigError as e:
+            logger.warning(f"Skipping invalid project config: {e}")
 
     if "cwd" not in config_dict:
         config_dict["cwd"] = cwd

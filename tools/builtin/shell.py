@@ -1,11 +1,13 @@
 import asyncio
 import os
 from pathlib import Path
-import signal
+import re
 import sys
 from tools.base import Tool, ToolConfirmation, ToolInvocation, ToolKind, ToolResult
 from pydantic import BaseModel, Field
 import fnmatch
+
+from utils.process import kill_process_tree
 
 BLOCKED_COMMANDS = {
     "rm -rf /",
@@ -28,6 +30,23 @@ BLOCKED_COMMANDS = {
 }
 
 
+def find_blocked_command(command: str) -> str | None:
+    """Return the blocked command contained in `command`, if there is one.
+
+    Only whole words count: "halt" must not block "python halting_problem.py".
+    """
+    command = " ".join(command.lower().split())
+
+    for blocked in BLOCKED_COMMANDS:
+        pattern = r"(?<![\w.-])" + re.escape(blocked.lower())
+        if blocked[-1].isalnum():
+            pattern += r"(?![\w-])"
+        if re.search(pattern, command):
+            return blocked
+
+    return None
+
+
 class ShellParams(BaseModel):
     command: str = Field(..., description="The shell command to execute")
     timeout: int = Field(
@@ -48,15 +67,14 @@ class ShellTool(Tool):
     ) -> ToolConfirmation | None:
         params = ShellParams(**invocation.params)
 
-        for blocked in BLOCKED_COMMANDS:
-            if blocked in params.command:
-                return ToolConfirmation(
-                    tool_name=self.name,
-                    params=invocation.params,
-                    description=f"Execute (BLOCKED): {params.command}",
-                    command=params.command,
-                    is_dangerous=True,
-                )
+        if find_blocked_command(params.command):
+            return ToolConfirmation(
+                tool_name=self.name,
+                params=invocation.params,
+                description=f"Execute (BLOCKED): {params.command}",
+                command=params.command,
+                is_dangerous=True,
+            )
 
         return ToolConfirmation(
             tool_name=self.name,
@@ -69,13 +87,11 @@ class ShellTool(Tool):
     async def execute(self, invocation: ToolInvocation) -> ToolResult:
         params = ShellParams(**invocation.params)
 
-        command = params.command.lower().strip()
-        for blocked in BLOCKED_COMMANDS:
-            if blocked in command:
-                return ToolResult.error_result(
-                    f"Command blocked for safety: {params.command}",
-                    metadata={"blocked": True},
-                )
+        if find_blocked_command(params.command):
+            return ToolResult.error_result(
+                f"Command blocked for safety: {params.command}",
+                metadata={"blocked": True},
+            )
 
         if params.cwd:
             cwd = Path(params.cwd)
@@ -87,32 +103,34 @@ class ShellTool(Tool):
         if not cwd.exists():
             return ToolResult.error_result(f"Working directory doesn't exist: {cwd}")
 
-        env = self._build_environment()
+        options = {
+            "stdin": asyncio.subprocess.DEVNULL,
+            "stdout": asyncio.subprocess.PIPE,
+            "stderr": asyncio.subprocess.PIPE,
+            "cwd": cwd,
+            "env": self._build_environment(),
+            "start_new_session": True,
+        }
         if sys.platform == "win32":
-            shell_cmd = ["cmd.exe", "/c", params.command]
+            # cmd.exe must receive the command as it was written. Passing a list
+            # of arguments would escape the double quotes in a way it cannot read.
+            process = await asyncio.create_subprocess_shell(params.command, **options)
         else:
-            shell_cmd = ["/bin/bash", "-c", params.command]
-
-        process = await asyncio.create_subprocess_exec(
-            *shell_cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            cwd=cwd,
-            env=env,
-            start_new_session=True,
-        )
+            process = await asyncio.create_subprocess_exec(
+                "/bin/bash", "-c", params.command, **options
+            )
 
         try:
             stdout_data, stderr_data = await asyncio.wait_for(
                 process.communicate(),
                 timeout=params.timeout,
             )
+        except asyncio.CancelledError:
+            # The user pressed Ctrl+C: do not leave the command running.
+            await kill_process_tree(process)
+            raise
         except asyncio.TimeoutError:
-            if sys.platform != "win32":
-                os.killpg(os.getpgid(process.pid), signal.SIGKILL)
-            else:
-                process.kill()
-            await process.wait()
+            await kill_process_tree(process)
             return ToolResult.error_result(f"Command timed out after {params.timeout}s")
 
         stdout = stdout_data.decode("utf-8", errors="replace")

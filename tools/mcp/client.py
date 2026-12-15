@@ -5,7 +5,11 @@ from pathlib import Path
 from typing import Any
 from config.config import MCPServerConfig
 from fastmcp import Client
-from fastmcp.client.transports import SSETransport, StdioTransport
+from fastmcp.client.transports import (
+    SSETransport,
+    StdioTransport,
+    StreamableHttpTransport,
+)
 
 
 class MCPServerStatus(str, Enum):
@@ -43,9 +47,14 @@ class MCPClient:
     def tools(self) -> list[MCPToolInfo]:
         return list(self._tools.values())
 
-    def _create_transport(self) -> StdioTransport | SSETransport:
+    def _create_transport(
+        self,
+    ) -> StdioTransport | SSETransport | StreamableHttpTransport:
         if self.config.command:
             env = os.environ.copy()
+            # The key for the language model is none of the server's business.
+            # Anything a server does need can be set in its own `env`.
+            env.pop("API_KEY", None)
             env.update(self.config.env)
 
             return StdioTransport(
@@ -55,8 +64,11 @@ class MCPClient:
                 cwd=str(self.config.cwd or self.cwd),
                 log_file=Path(os.devnull),
             )
-        else:
+
+        if self.config.uses_sse:
             return SSETransport(url=self.config.url)
+
+        return StreamableHttpTransport(url=self.config.url)
 
     async def connect(self) -> None:
         if self.status == MCPServerStatus.CONNECTED:
@@ -74,8 +86,11 @@ class MCPClient:
                 self._tools[tool.name] = MCPToolInfo(
                     name=tool.name,
                     description=tool.description or "",
+                    # The MCP SDK renamed this field, so accept both names.
                     input_schema=(
-                        tool.inputSchema if hasattr(tool, "inputSchema") else {}
+                        getattr(tool, "input_schema", None)
+                        or getattr(tool, "inputSchema", None)
+                        or {}
                     ),
                     server_name=self.name,
                 )

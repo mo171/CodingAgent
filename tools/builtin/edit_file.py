@@ -9,7 +9,12 @@ from tools.base import (
 )
 from pydantic import BaseModel, Field
 
-from utils.paths import ensure_parent_directory, resolve_path
+from utils.paths import (
+    detect_newline,
+    ensure_parent_directory,
+    resolve_path,
+    write_text_file,
+)
 
 
 class EditParams(BaseModel):
@@ -98,7 +103,7 @@ class EditTool(Tool):
                 )
 
             ensure_parent_directory(path)
-            path.write_text(params.new_string, encoding="utf-8")
+            write_text_file(path, params.new_string)
 
             line_count = len(params.new_string.splitlines())
 
@@ -153,8 +158,8 @@ class EditTool(Tool):
             )
 
         try:
-            path.write_text(new_content, encoding="utf-8")
-        except IOError as e:
+            write_text_file(path, new_content, newline=detect_newline(path))
+        except OSError as e:
             return ToolResult.error_result(f"failed to write file: {e}")
 
         old_lines = len(old_content.splitlines())

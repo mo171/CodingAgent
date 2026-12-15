@@ -1,322 +1,218 @@
-# 02 · File-by-File Map
+# 02 · File-by-file map
 
-For every file: **purpose → every symbol → who uses it → "if you change X, then Y"**.
-The "change impact" rows are what interviewers probe when they say *"what happens if…"*.
+Use this file to build the mental picture of *where things are*. Depth on each topic is in its own
+course. For every file: what it is for, its important symbols, who uses it, and what happens if you
+change it. `B7` style labels point to [15-bugs-and-gaps.md](15-bugs-and-gaps.md).
 
-Legend: 🐛 = open bug, ✅ = bug fixed on 8 Dec 2026 (details for both in [05-bugs-and-gaps.md](05-bugs-and-gaps.md)), 💤 = written but not used yet.
+**A trick for memorising it:** learn the folders as a sentence. *The **agent** talks to the model
+through the **client**, decides what it sees with the **context** and **prompts**, acts with
+**tools**, is kept in check by **safety**, announces itself to **hooks**, is set up by **config**
+and shown by **ui**.*
 
 ---
 
-## `config.py` (20 lines)
+## Entry point
 
-**Purpose:** load secrets and settings from `.env` into module-level constants, plus a small
-`Config` dataclass for the system prompt.
+### `main.py` (348 lines)
+**Job:** the command line. Reads input, runs `/commands`, and turns agent events into screen output.
 
-| Line | Symbol | Meaning |
+| Where | Symbol | Notes |
 |---|---|---|
-| [5](../config.py#L5) | `load_dotenv()` | Reads `.env` in the current directory into `os.environ`. It does **not** override variables that are already set in the shell. |
-| [8](../config.py#L8) | `API_KEY` | `os.getenv` returns `None` if missing, so you only find out later, at request time. |
-| [9](../config.py#L9) | `BASE_URL` | Lets you point the OpenAI SDK at any compatible server (OpenRouter, Groq, Ollama, vLLM, Together, …). |
-| [10](../config.py#L10) | `MODEL` | Model id string sent in every request. Also used to pick a tokenizer. |
-| [15-20](../config.py#L15-L20) | `@dataclass Config` | `model_name`, `cwd` (`field(default_factory=Path.cwd)`, so it's evaluated per instance), `developer_instructions`, `user_instructions`. Added 8 Dec 2026 to fix Bug 1: `prompts/system.py` reads exactly these attributes. |
+| [`main.py:23`](../main.py#L23) | `run_single` | One prompt, then exit. Passes **no** approval callback (B6). |
+| [`main.py:28`](../main.py#L28) | `run_interactive` | The chat loop. Passes `tui.handle_confirmation` as the callback. |
+| [`main.py:66`](../main.py#L66) | `_get_tool_kind` | Looks up a tool's kind so the panel gets the right colour. Crashes on an unknown tool (B8). |
+| [`main.py:76`](../main.py#L76) | `_process_message` | **The event router.** One `elif` per event type. |
+| [`main.py:125`](../main.py#L125) | `_handle_command` | Every slash command. Returns `False` only to quit. |
+| [`main.py:210`](../main.py#L210) | `/resume` | Builds a fresh `Session` and replays saved messages into it. |
+| [`main.py:320`](../main.py#L320) | `main` | Click command: optional `prompt`, and `--cwd`. |
 
-**Used by:** `client/llm_client.py` (`from config import …`), `context/manager.py` (`import config`, then `config.Config()`).
-
-**Change impact**
-- Change `MODEL` in `.env`: a different model answers. `count_tokens` tries `tiktoken.encoding_for_model(MODEL)` and falls back to `cl100k_base` for non-OpenAI names, so token counts become approximate.
-- Delete `.env`: `API_KEY=None`, and the OpenAI SDK raises `OpenAIError` ("api_key must be set") when the client is created in `get_client()`.
-- `.env` is in `.gitignore`, so secrets are not committed. ✅
-
-**Interview angle:** "Why module constants *and* a `Config` class?" The constants are simple but
-can't be overridden per run. `Config` is the start of the upgrade: today only the system prompt
-uses it. The next step is to pass one `Config` into `Agent`, so `LLMClient` stops importing the
-constants directly. That makes tests and a `/model` command easy. Note the defaults
-(`model_name = MODEL`) are read once, when the class is defined.
+**Change it when:** adding a slash command or showing a new event.
+**If you…** delete the `TEXT_COMPLETE` branch, one-shot mode returns `None` and exits with code 1,
+because `final_response` is set there.
 
 ---
 
-## `main.py` (66 lines): the CLI entry point
+## `agent/`: behaviour and lifetime
 
-**Purpose:** parse the command line, run the agent, and route events to the UI.
+### `agent/agent.py` (180 lines)
+**Job:** the loop. The most important file in the repo. Course: [05](05-agent-and-react-loop.md).
 
-| Line | Symbol | Meaning |
+| Where | Symbol | Notes |
 |---|---|---|
-| [11](../main.py#L11) | `console = get_console()` | Module-level shared Rich console (used for printing errors). |
-| [13](../main.py#L13) | `class CLI` | Glue between the Agent and the TUI. |
-| [15](../main.py#L15) | `self.agent: Agent \| None = None` | Annotated instance attribute; set later inside `run_single`. |
-| [19-22](../main.py#L19-L22) | `run_single(message)` | One-shot mode: open an Agent with `async with`, process one message, close. |
-| [24-47](../main.py#L24-L47) | `_process_message(message)` | **Event router.** `TEXT_DELTA` → stream to screen; `AGENT_END` → close block, capture final text; `AGENT_ERROR` → print in red. |
-| [28](../main.py#L28) | `assistant_streaming` | Local flag so `begin_assistant()` is called only once, on the first delta. |
-| [49-51](../main.py#L49-L51) | `@click.command()`, `@click.argument("prompt", required=False)` | Click turns the function into a CLI. `prompt` is `None` if no argument is given. |
-| [53-58](../main.py#L53-L58) | `messages = [...]` | 💤 Dead code: left over from before the ContextManager existed. |
-| [59-62](../main.py#L59-L62) | `if prompt: asyncio.run(...)` | If there's no prompt, nothing happens (no interactive mode yet). |
-| [66](../main.py#L66) | `main()` | Called unconditionally at import time (no `if __name__ == "__main__":` guard). |
+| [`agent/agent.py:21`](../agent/agent.py#L21) | `run` | Adds the user message, wraps the loop with start, end and hooks. |
+| [`agent/agent.py:37`](../agent/agent.py#L37) | `_agentic_loop` | Think, act, observe, up to `max_turns` times. |
+| [`agent/agent.py:167-180`](../agent/agent.py#L167-L180) | `__aenter__`, `__aexit__` | Connects things on entry, closes the HTTP client and MCP servers on exit. |
 
-**Change impact**
-- Add an `elif event.type == AgentEventType.AGENT_START:` branch to show a spinner or "thinking…".
-- Remove `markup=False` in `TUI.stream_assistant_delta`: model output containing `[bold]` or `[/]` would be read as Rich markup (wrong colours or a `MarkupError`).
-- Importing `main` from another module (for example a test) **runs the CLI**, because of line 66.
-- ✅ [Line 39](../main.py#L39) reads `event.data.get("response")`. It used to read `"content"`, a key `agent_end` never sets, so every run exited with code 1 (Bug 3).
+### `agent/session.py` (91 lines)
+**Job:** builds and holds all the services of one conversation.
 
----
-
-## `agent/agent.py` (55 lines): the orchestrator
-
-**Purpose:** own the conversation, call the LLM, translate stream events into agent events.
-
-| Line | Symbol | Meaning |
+| Where | Symbol | Notes |
 |---|---|---|
-| [1](../agent/agent.py#L1) | `from __future__ import annotations` | Lets `-> Agent` be written inside the `Agent` class itself (a forward reference). |
-| [6](../agent/agent.py#L6) | duplicate `import AgentEvent` | Harmless duplicate of line 3. |
-| [10-12](../agent/agent.py#L10-L12) | `__init__` | Creates `LLMClient` + `ContextManager`. One agent = one conversation. |
-| [14-25](../agent/agent.py#L14-L25) | `run(message)` | Public API. **Async generator.** Bookends: `AGENT_START` … `AGENT_END`. Saves the user message to history first. |
-| [22-23](../agent/agent.py#L22-L23) | capture `final_response` | Watches the event stream it re-yields: an "observer" inside the pipe. |
-| [28-47](../agent/agent.py#L28-L47) | `_agentic_loop(message)` | Currently **one LLM call** (despite the name). Accumulates `response_text`, translates `TEXT_DELTA`/`ERROR`, saves the assistant reply, yields `TEXT_COMPLETE`. The `message` parameter is unused (it reads from the context manager instead). |
-| [33](../agent/agent.py#L33) | `chat_completion(self.context_manager.get_messages(), True)` | **The single point where context becomes a request.** |
-| [44](../agent/agent.py#L44) | `response_text or None` | Empty string becomes `None` (`"" or None` evaluates to `None`). |
-| [49-55](../agent/agent.py#L49-L55) | `__aenter__` / `__aexit__` | Async context manager: guarantees `client.close()` even if an exception happens. |
+| [`agent/session.py:19`](../agent/session.py#L19) | `__init__` | Creates the services. No I/O to the network. |
+| [`agent/session.py:42`](../agent/session.py#L42) | `initialize` | MCP, then discovery, then the context manager. Order matters. |
+| [`agent/session.py:53`](../agent/session.py#L53) | `_load_memory` | Reads `user_memory.json` and formats it for the prompt. |
+| [`agent/session.py:82`](../agent/session.py#L82) | `get_stats` | Data for `/stats`. |
 
-**Change impact**
-- `MESSAGE_COMPLETE` events (with `usage` and `finish_reason`) are **ignored** here, so token usage never reaches the UI. To show usage: capture `event.usage` in `_agentic_loop` and pass it into `AgentEvent.agent_end(final_response, usage)`.
-- Calling `chat_completion(..., False)` (non-streaming): `_non_stream_response` returns only a `MESSAGE_COMPLETE` (with `text_delta` set). The agent only handles `TEXT_DELTA`, so **the reply would be silently lost.**
-- To make it a real agent: loop here until the model stops asking for tools ([06-interview-drills.md](06-interview-drills.md), Exercise 3).
+### `agent/events.py` (107 lines)
+**Job:** the vocabulary between agent and UI. Seven event types, and one factory method for each.
+`tool_call_complete` ([`agent/events.py:88`](../agent/events.py#L88)) flattens a `ToolResult` into plain values so the UI does
+not need to know that class.
+
+### `agent/persistence.py` (108 lines)
+**Job:** saves and loads conversations as JSON. `SessionSnapshot` ([`agent/persistence.py:13`](../agent/persistence.py#L13)) is the
+data; `PersistenceManager` ([`agent/persistence.py:43`](../agent/persistence.py#L43)) is the file handling. Course: [08](08-memory.md).
 
 ---
 
-## `agent/events.py` (67 lines): agent-level event types
+## `client/`: talking to the model
 
-| Line | Symbol | Meaning |
+### `client/llm_client.py` (234 lines)
+**Job:** the only file that uses the `openai` library. Course: [04](04-llm-client-and-streaming.md).
+
+| Where | Symbol | Notes |
 |---|---|---|
-| [9-15](../agent/events.py#L9-L15) | `AgentEventType(str, Enum)` | `AGENT_START/END/ERROR`, `TEXT_DELTA/COMPLETE`. The `str` mixin makes members compare equal to plain strings and serialise to JSON. |
-| [17-20](../agent/events.py#L17-L20) | `@dataclass AgentEvent` | `type` + `data: dict` (`field(default_factory=dict)` so each instance gets its own dict). |
-| [22-29](../agent/events.py#L22-L29) | `agent_start(message)` | data: `{"message"}` |
-| [31-39](../agent/events.py#L31-L39) | `agent_end(response, usage)` | data: `{"response", "usage"}`. `usage.__dict__` turns the dataclass into a plain dict. |
-| [41-49](../agent/events.py#L41-L49) | `agent_error(error, details)` | data: `{"error", "detials"}`. Note the typo in the key. |
-| [51-58](../agent/events.py#L51-L58) | `text_delta(content)` | data: `{"content"}` |
-| [60-67](../agent/events.py#L60-L67) | `text_complete(content)` | data: `{"content"}` |
+| [`client/llm_client.py:23`](../client/llm_client.py#L23) | `get_client` | Creates `AsyncOpenAI` on first use, then reuses it. |
+| [`client/llm_client.py:36`](../client/llm_client.py#L36) | `_build_tools` | Wraps each schema as `{"type": "function", "function": …}`. |
+| [`client/llm_client.py:55`](../client/llm_client.py#L55) | `chat_completion` | Public method. Retries, and turns failures into `ERROR` events. |
+| [`client/llm_client.py:109`](../client/llm_client.py#L109) | `_stream_response` | Parses chunks. Loses fragmented tool arguments (B2). |
+| [`client/llm_client.py:196`](../client/llm_client.py#L196) | `_non_stream_response` | Used only for compaction. |
 
-**Pattern:** named constructors (`@classmethod` factories). Callers write
-`AgentEvent.text_delta("hi")` instead of building the dict by hand, so the schema of each
-event lives in **one place**.
-
-**Weakness to mention:** `data: dict[str, Any]` is stringly-typed. A key typo (`"content"`
-vs `"response"`) is not caught by any tool, and that's exactly what caused Bug 3 (now fixed). A stronger
-design is one dataclass per event type, or a `TypedDict` per event.
-
-**Change impact:** adding a new event type (for example `TOOL_CALL_START`) means:
-(1) add an enum member, (2) add a factory classmethod, (3) yield it in `agent.py`,
-(4) handle it in `main.py`.
+### `client/response.py` (88 lines)
+**Job:** the data types for model output: `TextDelta`, `TokenUsage`, `ToolCall`, `ToolCallDelta`,
+`StreamEvent`, `ToolResultMessage`, plus `parse_tool_call_arguments` ([`client/response.py:81`](../client/response.py#L81)), which
+turns the model's JSON string into a dictionary.
 
 ---
 
-## `client/response.py` (40 lines): transport-level types
+## `context/` and `prompts/`: what the model sees
 
-| Line | Symbol | Meaning |
+### `context/manager.py` (210 lines)
+**Job:** owns the message list. Course: [07](07-context-engineering.md).
+
+| Where | Symbol | Notes |
 |---|---|---|
-| [5-10](../client/response.py#L5-L10) | `TextDelta` | Wraps one chunk of text. `__str__` returns the content, so `print(delta)` works. |
-| [13-16](../client/response.py#L13-L16) | `StreamEventType(str, Enum)` | `TEXT_DELTA`, `MESSAGE_COMPLETE`, `ERROR` |
-| [18-31](../client/response.py#L18-L31) | `TokenUsage` | `prompt_tokens`, `completion_tokens`, `total_tokens`, `cached_tokens` (all default 0). `__add__` lets you write `total = u1 + u2` to sum usage over a multi-turn loop. ✅ [Line 29](../client/response.py#L29) had a `totaal_tokens` typo that made `+` raise `TypeError` (Bug 9). |
-| [34-40](../client/response.py#L34-L40) | `StreamEvent` | One "envelope" with optional fields: only the fields relevant to its `type` are filled. |
+| [`context/manager.py:13`](../context/manager.py#L13) | `MessageItem` | One message, plus bookkeeping the model never sees. |
+| [`context/manager.py:96`](../context/manager.py#L96) | `get_messages` | **The final word on what the model knows.** |
+| [`context/manager.py:112`](../context/manager.py#L112) | `needs_compression` | Over 80% of the window? |
+| [`context/manager.py:124`](../context/manager.py#L124) | `replace_with_summary` | Swaps the history for three messages. |
+| [`context/manager.py:174`](../context/manager.py#L174) | `prune_tool_outputs` | Blanks old tool results. |
 
-**Design note:** `StreamEvent` is a "fat event": one class with many optional fields.
-`AgentEvent` uses a `data` dict instead. Both work. Be ready to compare them: the fat event
-gives typed attributes and IDE autocomplete; the dict is flexible but unchecked.
+### `context/compaction.py` (92 lines)
+**Job:** asks the model to summarise the conversation. `compress` returns `(summary, usage)`, or
+`(None, None)` if anything goes wrong, so a failed summary never breaks the agent.
+
+### `context/loop_detector.py` (49 lines)
+**Job:** remembers the last 20 actions and reports three identical ones, or a repeating cycle.
+
+### `prompts/system.py` (333 lines)
+**Job:** every word of instruction. `get_system_prompt` ([`prompts/system.py:7`](../prompts/system.py#L7)) joins up to nine
+sections. Also holds the compaction prompt ([`prompts/system.py:290`](../prompts/system.py#L290)) and the loop-breaker prompt
+([`prompts/system.py:319`](../prompts/system.py#L319)).
+**Change it when:** you want different behaviour. No other file gives so much effect per character.
 
 ---
 
-## `client/llm_client.py` (159 lines): the API transport
+## `tools/`: what the agent can do
 
-| Line | Symbol | Meaning |
+### `tools/base.py` (193 lines)
+**Job:** the contract. `Tool` is the parent of every tool, and `ToolInvocation`, `ToolResult`,
+`ToolConfirmation` and `FileDiff` are what goes in and comes out. Course: [06](06-tools.md).
+
+### `tools/registry.py` (156 lines)
+**Job:** the phone book and the gatekeeper. It maps names to tools, and `invoke`
+([`tools/registry.py:68`](../tools/registry.py#L68)) is the only door to running one.
+
+### `tools/discovery.py` (70 lines)
+**Job:** loads Python files from `.ai-agent/tools/` and registers any `Tool` classes inside.
+
+### `tools/subagents.py` (148 lines)
+**Job:** a tool whose `execute` runs a whole new `Agent`. Course: [09](09-subagents.md).
+
+### `tools/mcp/` (three files)
+**Job:** `client.py` holds one connection, `mcp_manager.py` holds all of them, `mcp_tool.py` makes a
+remote tool look like a local one. Course: [10](10-mcp.md).
+
+### `tools/builtin/` (11 tools)
+
+| File | Tool name | Kind | One line |
+|---|---|---|---|
+| `read_file.py` | `read_file` | read | Numbered lines, with paging and a token cap |
+| `write_file.py` | `write_file` | write | Create or overwrite a whole file |
+| `edit_file.py` | `edit` | write | Replace an exact, unique piece of text |
+| `shell.py` | `shell` | shell | Run a command with a timeout and a cleaned environment |
+| `list_dir.py` | `list_dir` | read | Folders first, then files |
+| `grep.py` | `grep` | read | Regex search in file contents |
+| `glob.py` | `glob` | read | Find files by name pattern |
+| `web_search.py` | `web_search` | network | DuckDuckGo search |
+| `web_fetch.py` | `web_fetch` | network | Download a page as text |
+| `todo.py` | `todos` | memory | Task list, for this session only |
+| `memory.py` | `memory` | memory | Key and value notes, kept on disk |
+
+[`tools/builtin/__init__.py:28`](../tools/builtin/__init__.py#L28) returns this list. **A tool that is not in that list does not exist**
+as far as the agent is concerned.
+
+---
+
+## `safety/`, `hooks/`, `config/`
+
+| File | Job | Course |
 |---|---|---|
-| [3](../client/llm_client.py#L3) | `from openai import APIConnectionError, AsyncOpenAI, RateLimitError` | The async client plus the two errors worth retrying. |
-| [8-10](../client/llm_client.py#L8-L10) | `__init__` | `_client=None` (lazy), `_max_retries=3`. |
-| [12-18](../client/llm_client.py#L12-L18) | `get_client()` | **Lazy initialisation**: build the client only when first needed, then reuse it (connection pooling). |
-| [20-23](../client/llm_client.py#L20-L23) | `close()` | Closes the underlying `httpx.AsyncClient` and resets it to `None`. |
-| [25-68](../client/llm_client.py#L25-L68) | `chat_completion(messages, stream=True)` | Public API. Async generator of `StreamEvent`. Builds kwargs, retries, and yields an `ERROR` event instead of raising when retries run out. |
-| [36](../client/llm_client.py#L36) | `# "tools":` | 💤 Placeholder: this is where `[{"type":"function","function": tool.to_openai_schema()}]` will go. |
-| [38](../client/llm_client.py#L38) | `for attempt in range(self._max_retries + 1)` | Attempts 0,1,2,3 = 4 tries in total. |
-| [51](../client/llm_client.py#L51) | `wait_time = 2**attempt` | **Exponential backoff**: 1s, 2s, 4s. (No jitter: see the bugs file.) |
-| [48](../client/llm_client.py#L48) | `return` | In an async generator, a bare `return` ends the generator. Here it also breaks out of the retry loop on success. |
-| [73-116](../client/llm_client.py#L73-L116) | `_stream_response` | Iterates SSE chunks: reads `usage` if present, skips chunks with no `choices`, records `finish_reason`, yields text deltas, and finally yields one `MESSAGE_COMPLETE`. |
-| [90-94](../client/llm_client.py#L90-L94) | `cached_tokens` | Conditional expression guarding against `prompt_tokens_details` being `None`. Cached tokens = **prompt-cache hits** (cheaper and faster). |
-| [97-98](../client/llm_client.py#L97-L98) | `if not chunk.choices: continue` | The final usage chunk has an empty `choices` list, so without this, `choices[0]` would raise `IndexError`. |
-| [122-150](../client/llm_client.py#L122-L150) | `_non_stream_response` | One request, one response, packed into a single `MESSAGE_COMPLETE` event. |
-
-**Change impact**
-- Change `_max_retries` to change how long you keep trying under rate limits (total wait = 2⁰+…+2ⁿ⁻¹ seconds).
-- Add `"stream_options": {"include_usage": True}` to kwargs: OpenAI itself only sends the usage chunk when you ask for it. Some compatible providers send it anyway.
-- Add `"temperature": 0` to kwargs for more deterministic output; `"max_tokens"` to cap reply length.
-- Any error other than `RateLimitError`/`APIConnectionError` (for example `AuthenticationError` 401, `BadRequestError` 400 for context too long, `InternalServerError` 500) is **not caught**. It propagates all the way to `asyncio.run` and prints a traceback.
+| `safety/approval.py` | `ApprovalManager.check_approval` answers approved, rejected or needs confirmation. Two lists of regex patterns classify shell commands. | [13](13-safety-and-approval.md) |
+| `hooks/hook_system.py` | Runs your shell commands on five events, passing details as environment variables. | [11](11-hooks.md) |
+| `config/config.py` | The shape of every setting, as Pydantic models. Reads secrets from the environment. | [12](12-config.md) |
+| `config/loader.py` | Finds, reads and merges the TOML files and `AGENT.MD`. Decides the data folder. | [12](12-config.md) |
 
 ---
 
-## `context/manager.py` (67 lines): the context window
+## `ui/` and `utils/`
 
-| Line | Symbol | Meaning |
+### `ui/tui.py` (620 lines)
+**Job:** everything drawn on screen, using Rich.
+
+| Where | Symbol | Notes |
 |---|---|---|
-| [9-21](../context/manager.py#L9-L21) | `@dataclass MessageItem` | One history entry: `role`, `content`, `token_count`. `to_dict()` converts it to the API wire format and **drops empty content**. |
-| [24-27](../context/manager.py#L24-L27) | `ContextManager.__init__` | Builds the system prompt once, remembers the model name (for tokenizing), empty history. ✅ [Line 25](../context/manager.py#L25) now passes `config.Config()`. It used to call `get_system_prompt()` with no arguments, which **crashed at startup** (Bug 1). |
-| [29-39](../context/manager.py#L29-L39) | `add_user_message` | Counts tokens **at insert time** and caches the count on the item (so you never re-tokenize history). |
-| [41-51](../context/manager.py#L41-L51) | `add_assistant_message` | Stores the reply with `role="assistant"`; accepts `str \| None` (`None` becomes `""`). ✅ It used to store `role="user"`, so the model saw its own replies as the user's (Bug 2). |
-| [53-67](../context/manager.py#L53-L67) | `get_messages()` | System message first, then every history item. **This list is literally everything the model knows.** |
+| [`ui/tui.py:21`](../ui/tui.py#L21) | `AGENT_THEME` | Names such as `tool.write` mapped to colours. |
+| [`ui/tui.py:51`](../ui/tui.py#L51) | `get_console` | One shared console for the whole program. |
+| [`ui/tui.py:82`](../ui/tui.py#L82) | `stream_assistant_delta` | Prints text as it arrives. `markup=False` stops model text being read as styling. |
+| [`ui/tui.py:131`](../ui/tui.py#L131) | `tool_call_start` | The "running" panel. |
+| [`ui/tui.py:174`](../ui/tui.py#L174) | `_extract_read_file_code` | Reads `read_file`'s numbered lines back with a regex. |
+| [`ui/tui.py:246`](../ui/tui.py#L246) | `tool_call_complete` | One branch per tool name. New tools use the final `else`, so they work without changes here. |
+| [`ui/tui.py:556`](../ui/tui.py#L556) | `handle_confirmation` | The approval question. Default answer: no. |
 
-**Change impact**
-- Whatever you add to `get_messages()` (retrieved docs, file snippets, memory, reminders) changes model behaviour. This is the context-engineering control point.
-- `token_count` is stored but never summed yet: it's the foundation for "trim/compact when over budget" (Exercise 6).
+**Hidden contract:** `read_file` writes lines as `f"{i:6}|{line}"` ([`tools/builtin/read_file.py:98`](../tools/builtin/read_file.py#L98))
+and the UI parses exactly that at [`ui/tui.py:187`](../ui/tui.py#L187). Change one and you must change the other.
 
----
+### `utils/`
 
-## `prompts/system.py` (331 lines): the system prompt
-
-| Line | Function | Produces |
-|---|---|---|
-| [6-38](../prompts/system.py#L6-L38) | `get_system_prompt(config, user_memory=None, tools=None)` | Assembles sections into one string joined by blank lines. Conditional sections: tools, developer instructions, user instructions, memory. |
-| [41](../prompts/system.py#L41) | `_get_identity_section` | Who the agent is and what it can do. |
-| [56](../prompts/system.py#L56) | `_get_environment_section(config)` | **Dynamic grounding**: date, OS, cwd, shell. |
-| [71](../prompts/system.py#L71) | `_get_shell_info` | Platform switch on `sys.platform` (`darwin` / `win32` / else). |
-| [84](../prompts/system.py#L84) | `_get_agents_md_section` | Explains the AGENTS.md convention (repo-level instructions, scoping, precedence). |
-| [100](../prompts/system.py#L100) | `_get_security_section` | Secrets, path safety, **prompt-injection defense**, approvals. |
-| [117](../prompts/system.py#L117) | `_get_operational_section` | Tone, workflow (Understand → Plan → Implement → Verify), tool usage, error recovery, coding rules. |
-| [196](../prompts/system.py#L196) / [206](../prompts/system.py#L206) / [214](../prompts/system.py#L214) | developer / user / memory sections | Wrap externally provided text with a heading and a framing sentence. |
-| [225-286](../prompts/system.py#L225-L286) | `_get_tool_guidelines_section(tools)` | Lists tools (descriptions cut to 100 chars), splits out `subagent_*` tools, adds best practices. |
-| [289](../prompts/system.py#L289) | `get_compression_prompt()` | 💤 Asks the model to write a structured hand-off summary when the context is full. |
-| [318](../prompts/system.py#L318) | `create_loop_breaker_prompt(desc)` | 💤 Injected when the agent repeats itself. |
-
-**Python note:** lines 3–4 (the imports of `Config` and `Tool`) are commented out, yet the
-annotations `config: Config` and `tools: list[Tool]` don't crash at import. That's because
-the venv is **Python 3.14**, where annotations are evaluated lazily (PEP 649). Accessing
-`get_system_prompt.__annotations__` *does* raise `NameError: name 'Config' is not defined`
-(verified). On Python ≤3.13 without `from __future__ import annotations`, importing this
-file would crash.
-
-**Change impact:** this file has the biggest effect on behaviour per character changed.
-Change the tone rules → reply style changes. Remove the security section → more willing to
-follow injected instructions. Reorder sections → shifts emphasis (models weight the start and
-end of the prompt most).
+| File | What is in it |
+|---|---|
+| `utils/text.py` | `count_tokens`, `truncate_text`. Used by context, tools and UI. |
+| `utils/paths.py` | `resolve_path`, `is_binary_file`, `ensure_parent_directory`, `display_path_rel_to_cwd`. |
+| `utils/errors.py` | `AgentError` and `ConfigError`, which carry extra details with the message. |
 
 ---
 
-## `tools/base.py` (145 lines): the tool abstraction
+## Everything else
 
-| Line | Symbol | Meaning |
-|---|---|---|
-| [10-16](../tools/base.py#L10-L16) | `ToolKind(str, Enum)` | `READ`, `WRITE`, `SHELL`, `NETWORK`, `MEMORY`, `MCP`. Used for permissions and UI colours (`tool.read` etc. in the theme). The trailing commas make the raw values tuples (`("read",)`), but the `str` mixin unpacks them into `str("read")`, so `.value == "read"` still holds (verified). It works by accident. Remove the commas. |
-| [19-50](../tools/base.py#L19-L50) | `@dataclass ToolResult` | `success`, `output`, `error`, `metadata`. Factories: `error_result(error, output="")`, `success_result(output, **kwargs)`, plus a `truncated: bool = False` field. ✅ The factory used to be misspelled `sucess_result` and `truncated` didn't exist (Bugs 5, 6). |
-| [53-56](../tools/base.py#L53-L56) | `ToolInvocation` | `params` (parsed JSON args from the model) + `cwd` (where relative paths resolve). |
-| [59-63](../tools/base.py#L59-L63) | `ToolConfirmation` | What to show the user before a risky action: `tool_name`, `params`, `description`. |
-| [65-68](../tools/base.py#L65-L68) | `class Tool(abc.ABC)` | Class attributes `name`, `description`, `kind` that subclasses override. |
-| [73-75](../tools/base.py#L73-L75) | `schema` property | Base raises `NotImplementedError`. `ReadFileTool` overrides it with a **plain class attribute** (`schema = ReadFileParams`), which shadows the property. |
-| [78-80](../tools/base.py#L78-L80) | `@abc.abstractmethod execute` | Must be implemented. `Tool()` raises `TypeError: Can't instantiate abstract class` (verified). |
-| [82-98](../tools/base.py#L82-L98) | `validate_params(params)` | Returns a list of human-readable errors (to send back to the model). Builds `schema(**params)` so Pydantic checks the tool's real fields. ✅ Line 86 used to build `BaseModel(**params)`, which errored on every input (Bug 7). |
-| [100-106](../tools/base.py#L100-L106) | `is_mutating(params)` | True for WRITE/SHELL/NETWORK/MEMORY. Takes `params` so a subclass can decide per call (for example, `shell` with `ls` is safe). |
-| [108-116](../tools/base.py#L108-L116) | `get_confirmation(invocation)` | Returns `None` for safe tools, or a `ToolConfirmation`. The return annotation says `ToolInvocation \| None`, which is wrong; it should be `ToolConfirmation \| None`. |
-| [118-146](../tools/base.py#L118-L146) | `to_openai_schema()` | Pydantic model → JSON Schema → `{"name","description","parameters":{type,properties,required}}`. Also accepts a raw dict schema (useful for MCP tools, which arrive as JSON). |
+| Path | What it is |
+|---|---|
+| `.env` | Your secrets. Ignored by git. `.env.example` is the template. |
+| `.ai-agent/config.toml` | Your local settings. Ignored by git. **Yours still points MCP at `/Users/rivaanranawat/…` and calls `python3`**, so those servers cannot connect on this PC. |
+| `.ai-agent/config.example.toml` | The committed template. |
+| `.ai-agent/tools/test_tool.py` | The sample custom tool. Discovered automatically in this repo. |
+| `scripts/test_tool.py` | The sample **hook** script. Despite its name it is not a tool: it writes one log line. |
+| `apply_patch.py` | Dead code. It imports from `unified_agent`, a package that does not exist here, and nothing imports it (B36). |
+| `README.md` | The public description. Some claims run ahead of the code: see [15](15-bugs-and-gaps.md). |
 
-**Verified output of `ReadFileTool().to_openai_schema()`:**
-```json
-{"name": "read_file",
- "description": "Read the contents of a text file. ...",
- "parameters": {"type": "object",
-   "properties": {
-     "path":   {"type": "string", "description": "Path to the file to read ...", "title": "Path"},
-     "offset": {"type": "integer", "default": 1, "minimum": 1, ...},
-     "limit":  {"anyOf": [{"type": "integer", "minimum": 1}, {"type": "null"}], "default": null, ...}},
-   "required": ["path"]}}
-```
-Notice how `Field(..., ge=1)` became `"minimum": 1`, `...` (Ellipsis) made `path` required,
-and `int | None` became `anyOf [integer, null]`. **Pydantic writes the JSON schema for you.**
+## Recall check
+Cover the right side and name the file:
 
----
-
-## `tools/builtin/read_file.py` (132 lines): the first tool
-
-| Line | Symbol | Meaning |
-|---|---|---|
-| [8-25](../tools/builtin/read_file.py#L8-L25) | `ReadFileParams(BaseModel)` | `path` (required), `offset` (1-based, ≥1, default 1), `limit` (optional, ≥1). The `description=` strings are what the **model reads** to learn how to call the tool. |
-| [29-37](../tools/builtin/read_file.py#L29-L37) | `name`, `description`, `kind`, `schema` | Class attributes that override `Tool`'s. |
-| [39](../tools/builtin/read_file.py#L39) | `MAX_FILE_SIZE = 10 MB` | Refuse huge files before reading them into memory. |
-| [40](../tools/builtin/read_file.py#L40) | `MAX_OUTPUT_TOKENS = 25000` | **Context budget** for one tool result. |
-| [43](../tools/builtin/read_file.py#L43) | `ReadFileParams(**invocation.params)` | Validate and coerce the model's JSON args (raises `ValidationError` if bad). |
-| [44](../tools/builtin/read_file.py#L44) | `resolve_path(cwd, path)` | Relative paths resolve against the agent's cwd. |
-| [46-68](../tools/builtin/read_file.py#L46-L68) | guard clauses | Not found → not a file → too big → binary. Each returns a clear error **the model can act on**. |
-| [70-74](../tools/builtin/read_file.py#L70-L74) | nested try | Try UTF-8, fall back to latin-1 (latin-1 decodes any byte sequence, so it never fails). |
-| [87-94](../tools/builtin/read_file.py#L87-L94) | pagination | Convert the 1-based `offset` to a 0-based index; clamp `end_idx`; slice. |
-| [97-98](../tools/builtin/read_file.py#L97-L98) | `f"{i:6}\|{line}"` | Right-aligned 6-wide line numbers, so the model can cite lines and target edits. The TUI parses this exact format back ([ui/tui.py:201](../ui/tui.py#L201)). |
-| [101-110](../tools/builtin/read_file.py#L101-L110) | token cap | Count tokens; truncate if over budget, passing `model=` and `max_tokens=` by keyword. ✅ The arguments used to be in the wrong positions (Bug 8). |
-| [112-120](../tools/builtin/read_file.py#L112-L120) | header | `"Showing lines X-Y of Z"` tells the model **there's more**, so it knows to page. |
-| [122-131](../tools/builtin/read_file.py#L122-L131) | result | `metadata` (path, total, shown range) is for the **UI**, not the model; `truncated=` sets the `ToolResult` flag the TUI shows as a warning. |
-
-**Contract between files:** `read_file` output format ⇄ `TUI._extract_read_file_code` regex ⇄
-`metadata` keys (`path`, `shown_start`, `shown_end`, `total_lines`) read in
-`TUI.tool_call_complete`. Change one side and you must change the other.
-
----
-
-## `utils/text.py` (78 lines): tokens
-
-| Line | Function | Meaning |
-|---|---|---|
-| [4-10](../utils/text.py#L4-L10) | `get_tokenizer(model)` | Returns the bound method `encoding.encode` (a function as a value). Falls back to `cl100k_base` (the GPT-4 / GPT-3.5 encoding) for unknown models. |
-| [13-19](../utils/text.py#L13-L19) | `count_tokens(text, model="gpt-4")` | `len(encode(text))`. The `if tokenizer:` check is always true, so `estimate_tokens` is never reached. |
-| [22-23](../utils/text.py#L22-L23) | `estimate_tokens` | Rule of thumb: about 4 characters per token in English. |
-| [26-46](../utils/text.py#L26-L46) | `truncate_text(text, model, max_tokens, suffix, preserve_lines)` | Leaves room for the suffix; prefers whole lines. |
-| [49-65](../utils/text.py#L49-L65) | `_truncate_by_lines` | Greedy: add lines until the budget is hit. Falls back to chars if even the first line is too long. |
-| [68-79](../utils/text.py#L68-L79) | `_truncate_by_chars` | **Binary search** for the longest prefix that fits: O(log n) tokenizer calls instead of O(n). |
-
----
-
-## `utils/paths.py` (16 lines)
-
-| Line | Function | Meaning |
-|---|---|---|
-| [4-9](../utils/paths.py#L4-L9) | `resolve_path(base, path)` | Absolute → `.resolve()`; relative → `base.resolve() / path`. ⚠️ The relative branch doesn't `.resolve()` the joined result, so `../../etc/passwd` is **not normalised or checked**. No workspace sandboxing yet. |
-| [11-17](../utils/paths.py#L11-L17) | `is_binary_file(path)` | Read the first 8 KB; a NUL byte means binary (the same heuristic git uses). ✅ It now checks `b"\x00"`. It used to compare the `str` `"\x00"` against `bytes`, which raised `TypeError` (Bug 4). |
-
----
-
-## `ui/tui.py` (593 lines): the terminal UI
-
-Most of this file is 💤 prepared for tools that don't exist yet. **Used today:**
-`get_console`, `TUI.__init__`, `begin_assistant`, `stream_assistant_delta`, `end_assistant`.
-
-| Line | Symbol | Meaning |
-|---|---|---|
-| [21-46](../ui/tui.py#L21-L46) | `AGENT_THEME` | Named styles (`"error"`, `"tool.read"`, …). Code says `style="error"` and the theme decides the colour. `tool.<kind>` names match `ToolKind` values, so `f"tool.{tool_kind}"` picks the border colour. |
-| [48-56](../ui/tui.py#L48-L56) | `_console` + `get_console()` | **Module-level singleton** via `global`. |
-| [60-71](../ui/tui.py#L60-L71) | `TUI.__init__` | Uses `getattr(config, "cwd", Path.cwd())` so any object with attributes (or `None`) works: duck typing. |
-| [86-97](../ui/tui.py#L86-L97) | `begin/stream/end_assistant` | Rule header, then `print(content, end="", markup=False)` per delta, then a newline. |
-| [99-124](../ui/tui.py#L99-L124) | `_ordered_args` | Show important args first (`path` before `content`); the remaining keys come from a set difference on `dict.keys()`, so their order is arbitrary. |
-| [126-143](../ui/tui.py#L126-L143) | `_render_args_table` | Long content args become a summary like `<12 lines • 340 bytes>`, so a file write doesn't flood the screen. |
-| [145-186](../ui/tui.py#L145-L186) | `tool_call_start` | "Running" panel; remembers args by `call_id` for the completion panel. |
-| [188-212](../ui/tui.py#L188-L212) | `_extract_read_file_code` | Regex-parses `"   12\|code"` lines back into `(start_line, code)` for syntax highlighting. |
-| [214-245](../ui/tui.py#L214-L245) | `_guess_language` | Extension → Pygments lexer name (a dict lookup with a default). |
-| [260-528](../ui/tui.py#L260-L528) | `tool_call_complete` | One big `if/elif` per tool name, each building `blocks` for a `Panel(Group(*blocks))`. ⚠️ Line 293 unpacks a function that can return `None`, which would raise `TypeError`. |
-| [530-566](../ui/tui.py#L530-L566) | `handle_confirmation` | Approval panel + `Prompt.ask(choices=[...], default="n")`. It reads `confirmation.command` and `.diff`, which `ToolConfirmation` doesn't define yet. |
-| [568-594](../ui/tui.py#L568-L594) | `show_help` | Lists planned slash commands (`/clear`, `/model`, `/checkpoint`, …): a roadmap. |
-
-**Refactor idea to mention:** `tool_call_complete` is a long `if/elif` chain keyed on tool
-name. A cleaner design is a dict of renderer functions (`RENDERERS = {"shell": render_shell, ...}`),
-or a `render_result()` method on each `Tool` class (polymorphism).
-
----
-
-## `tests/test_llm_client.py` (52 lines)
-
-| Line | Symbol | Meaning |
-|---|---|---|
-| [9-22](../tests/test_llm_client.py#L9-L22) | `FakeStream` | Implements `__aiter__`, returning an inner async generator, so `async for chunk in FakeStream()` works. It yields one usage-only chunk with `choices=[]`. |
-| [25-27](../tests/test_llm_client.py#L25-L27) | `FakeCompletions.create` | Async method returning the fake stream. Same shape as `client.chat.completions.create`. |
-| [32-34](../tests/test_llm_client.py#L32-L34) | `SimpleNamespace(chat=SimpleNamespace(completions=...))` | Builds a fake object graph with dot access, without a mocking library. |
-| [37-40](../tests/test_llm_client.py#L37-L40) | `[event async for event in ...]` | **Async list comprehension.** |
-| [42](../tests/test_llm_client.py#L42) | `asyncio.run(...)` | Runs the coroutine from a synchronous unittest method. |
-
-✅ Line 6 imports `StreamEventType`. It used to import the old name `EventType`, so the test
-couldn't even load (Bug 10). Run it from the repo root with `python -m unittest tests.test_llm_client`.
-
----
-
-## `.gitignore`
-
-`.env` and `__pycache__`. But `__pycache__/config.cpython-314.pyc` was committed in
-`a5ac6cd` *before* the ignore rule existed, so git still tracks it. Remove it with
-`git rm --cached -r __pycache__`.
+| Question | File |
+|---|---|
+| Where is the list of built-in tools? | `tools/builtin/__init__.py` |
+| Where is the 80% rule? | [`context/manager.py:116`](../context/manager.py#L116) |
+| Where does the loop stop? | [`agent/agent.py:104`](../agent/agent.py#L104) |
+| Where are tool schemas built? | [`tools/base.py:163`](../tools/base.py#L163) |
+| Where are secrets removed from the shell's environment? | [`tools/builtin/shell.py:143`](../tools/builtin/shell.py#L143) |
+| Where is `AGENT.MD` read? | [`config/loader.py:63`](../config/loader.py#L63) |
+| Where is the memory file name set? | [`tools/builtin/memory.py:28`](../tools/builtin/memory.py#L28) and [`agent/session.py:56`](../agent/session.py#L56) |

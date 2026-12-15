@@ -425,7 +425,7 @@ def _parse_args(raw: str) -> dict | None:
 
 **Step 7: render tool events** (`main.py`, inside `_process_message`)
 
-First fix a TUI bug that only shows up now: `_render_args_table` ([ui/tui.py:138-139](../ui/tui.py#L138-L139))
+First fix a TUI bug that only shows up now: `_render_args_table` ([ui/tui.py:138-139](https://github.com/mo171/CodingAgent/blob/9190ba2/ui/tui.py#L138-L139))
 converts only `bool` to `str`, so an int argument like `"limit": 2` raises
 `rich.errors.NotRenderableError: unable to render int`. Change it to
 `if not isinstance(value, str): value = str(value)`.
@@ -461,7 +461,7 @@ elif event.type == AgentEventType.TOOL_CALL_COMPLETE:
 
 ### Exercise 4 (25 min): add a `list_dir` tool
 The TUI already has a `list_dir` renderer reading `metadata["path"]` and `metadata["entries"]`
-([ui/tui.py:360-381](../ui/tui.py#L360-L381)), so your tool must produce those keys.
+([ui/tui.py:360-381](https://github.com/mo171/CodingAgent/blob/9190ba2/ui/tui.py#L360-L381)), so your tool must produce those keys.
 
 ```python
 # tools/builtin/list_dir.py
@@ -596,10 +596,10 @@ This test would have caught Bug 1 (crash) and Bug 2 (wrong role) instantly. Both
    (read-only tools), and a focused system prompt. It runs that agent's loop and returns only its
    final text as the `ToolResult`. Benefits: the parent's context stays small, and exploration
    can run in parallel (`asyncio.gather`). The system prompt already separates `subagent_*` tools
-   ([prompts/system.py:228-249](../prompts/system.py#L228-L249)).
+   ([prompts/system.py:228-249](https://github.com/mo171/CodingAgent/blob/9190ba2/prompts/system.py#L228-L249)).
 2. **"How would you add MCP servers?"** An MCP client lists remote tools (each comes with a JSON
    schema). Wrap each in a `Tool` subclass with `kind = ToolKind.MCP` and `schema` = the raw dict.
-   `to_openai_schema()` already handles dict schemas ([tools/base.py:136-144](../tools/base.py#L136-L144)).
+   `to_openai_schema()` already handles dict schemas ([tools/base.py:136-144](https://github.com/mo171/CodingAgent/blob/9190ba2/tools/base.py#L136-L144)).
    `execute` forwards the call over MCP.
 3. **"How would you save and resume sessions?"** Serialise `ContextManager._messages` (dataclasses →
    `asdict` → JSON) plus the model and cwd to `~/.agent/sessions/<id>.json`; `/resume <id>` loads

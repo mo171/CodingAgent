@@ -119,6 +119,7 @@ class Tool(abc.ABC):
     def __init__(self, config: Config) -> None:
         self.config = config
 
+
     @property
     def schema(self) -> dict[str, Any] | type["BaseModel"]:
         raise NotImplementedError("Tool must define schema property or class attribute")

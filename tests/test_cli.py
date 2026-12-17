@@ -15,7 +15,7 @@ from rich.console import Console
 import main
 from agent.agent import Agent
 from client.llm_client import LLMClient
-from config.config import ApprovalPolicy
+from config.config import ApprovalPolicy, load_env_file
 from config.loader import load_config
 from tests.helpers import AgentTestCase, FakeModel, text, tool_call
 from ui.tui import AGENT_THEME, TUI
@@ -197,6 +197,67 @@ class ConfigTests(AgentTestCase):
         self.assertEqual(config.approval, ApprovalPolicy.AUTO_EDIT)
         self.assertEqual(config.model_name, "from-toml")
         self.assertEqual(config.developer_instructions, "Use tabs")
+
+    def test_model_settings_come_from_config_toml(self):
+        self.write_config(
+            '[model]\nname = "from-toml"\n'
+            'base_url = "http://toml/v1"\napi_key = "toml-key"\n'
+        )
+        with mock.patch.dict(os.environ, {"BASE_URL": "http://shell/v1"}):
+            config = load_config(self.cwd)
+            client = LLMClient(config).get_client()
+
+        self.assertEqual(config.model_name, "from-toml")
+        self.assertEqual(client.api_key, "toml-key")
+        self.assertEqual(str(client.base_url), "http://toml/v1/")
+
+    def test_shell_variables_fill_in_what_config_toml_leaves_out(self):
+        self.write_config('[model]\napi_key = ""\n')
+        with mock.patch.dict(os.environ, {"BASE_URL": "http://shell/v1"}):
+            config = load_config(self.cwd)
+            self.assertEqual(config.base_url, "http://shell/v1")
+        self.assertEqual(config.api_key, "test-key")
+        self.assertEqual(config.model_name, "test/model")
+
+    def test_project_config_keeps_the_key_of_the_user_wide_config(self):
+        user_wide = self.data / "config.toml"
+        user_wide.write_text(
+            '[model]\nname = "everywhere"\napi_key = "user-key"\n', encoding="utf-8"
+        )
+        self.write_config('[model]\nname = "here"\n')
+
+        with mock.patch("config.loader.get_system_config_path", return_value=user_wide):
+            config = load_config(self.cwd)
+
+        self.assertEqual(config.model_name, "here")
+        self.assertEqual(config.api_key, "user-key")
+
+    def test_env_file_cannot_set_the_model(self):
+        env_file = self.cwd / ".env"
+        env_file.write_text(
+            "API_KEY=a\nBASE_URL=b\nMODEL=c\nPROJECT_NAME=Mine\n"
+            "PROJECT_OBJECTIVE=From the file\n",
+            encoding="utf-8",
+        )
+        with mock.patch.dict(os.environ, {"PROJECT_NAME": "Shell"}, clear=True):
+            load_env_file(env_file)
+            self.assertEqual(
+                dict(os.environ),
+                {"PROJECT_NAME": "Shell", "PROJECT_OBJECTIVE": "From the file"},
+            )
+
+    def test_missing_key_says_where_to_put_it(self):
+        with mock.patch.dict(os.environ):
+            del os.environ["API_KEY"]
+            errors = self.config().validate()
+        self.assertEqual(len(errors), 1)
+        self.assertIn("api_key", errors[0])
+        self.assertIn(str(self.cwd / ".ai-agent" / "config.toml"), errors[0])
+
+    def test_key_is_not_shown_when_the_config_is_printed(self):
+        config = self.config(model={"api_key": "toml-key"})
+        self.assertNotIn("toml-key", f"{config!r} {config} {config.to_dict()}")
+        self.assertEqual(config.model_copy(deep=True).api_key, "toml-key")
 
     def test_relative_folder_becomes_absolute(self):
         if Path.cwd().drive != self.cwd.drive:

@@ -163,7 +163,7 @@ as far as the agent is concerned.
 |---|---|---|
 | `safety/approval.py` | `ApprovalManager.check_approval` answers approved, rejected or needs confirmation. Two lists of regex patterns classify shell commands. | [13](13-safety-and-approval.md) |
 | `hooks/hook_system.py` | Runs your shell commands on five events, passing details as environment variables. | [11](11-hooks.md) |
-| `config/config.py` | The shape of every setting, as Pydantic models. Reads secrets from the environment. | [12](12-config.md) |
+| `config/config.py` | The shape of every setting, as Pydantic models. Also loads `.env`. | [12](12-config.md) |
 | `config/loader.py` | Finds, reads and merges the TOML files and `AGENT.MD`. Decides the data folder. | [12](12-config.md) |
 
 ---
@@ -201,12 +201,12 @@ and the UI parses exactly that at [`ui/tui.py:185`](../ui/tui.py#L185). Change o
 
 | Path | What it is |
 |---|---|
-| `.env` | Your secrets. Ignored by git. `.env.example` is the template. |
-| `.ai-agent/config.toml` | Your local settings. Ignored by git. **Yours still points MCP at `/Users/rivaanranawat/…`**, so those two servers cannot start on this PC. The app says so and continues, but waiting for them costs about 10 seconds. Delete or correct those sections. |
+| `.env` | Optional: project name and objective. Ignored by git. `.env.example` is the template. |
+| `.ai-agent/config.toml` | Your local settings, including the model, base URL and **API key**. Ignored by git. **Yours still points MCP at `/Users/rivaanranawat/…`**, so those two servers cannot start on this PC. The app says so and continues, but waiting for them costs about 10 seconds. Delete or correct those sections. |
 | `.ai-agent/config.example.toml` | The committed template. |
 | `.ai-agent/tools/test_tool.py` | The sample custom tool. Discovered automatically in this repo. |
 | `scripts/test_tool.py` | The sample **hook** script. Despite its name it is not a tool: it writes one log line. |
-| `tests/` | 85 tests that use a scripted model. Run `python -m unittest`. No network needed. |
+| `tests/` | 92 tests that use a scripted model. Run `python -m unittest`. No network needed. |
 | `README.md` | The public description. |
 
 ## Recall check

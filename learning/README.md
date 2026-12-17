@@ -20,7 +20,7 @@ then walks your code line by line, then shows you how to change it.
 ```powershell
 .venv\Scripts\python.exe -m unittest
 ```
-The second command runs the 85 tests. Run it after every change you make while learning.
+The second command runs the 92 tests. Run it after every change you make while learning.
 
 ---
 
@@ -80,7 +80,7 @@ Learn this table by heart. It is the fastest way to look like you own the repo.
 | Change what needs permission | `safety/approval.py` | `tools/registry.py` (builds the context), the tool's `get_confirmation` |
 | Add a slash command | `main.py`, `_handle_command` | `ui/tui.py`, `show_help` |
 | Show something new on screen | `agent/events.py` (event) | `agent/agent.py` (yield), `main.py` (route), `ui/tui.py` (draw) |
-| Switch model or provider | `.env`: `MODEL`, `BASE_URL`, `API_KEY` | nothing |
+| Switch model or provider | `.ai-agent/config.toml`, `[model]`: `name`, `base_url`, `api_key` | nothing |
 
 ---
 

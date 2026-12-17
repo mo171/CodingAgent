@@ -123,7 +123,7 @@ def temperature(self, value):
 ```
 `@x.setter` means "copy property `x`, replace its setter". Here it copied **`model_name`**, so the
 result had `model_name`'s getter, and `config.temperature` returned the model's name. One wrong word, and
-Python has no reason to complain. The fixed line is [`config/config.py:163`](../config/config.py#L163) (B14).
+Python has no reason to complain. The fixed line is [`config/config.py:176`](../config/config.py#L176) (B14).
 
 ### Operator overloading
 `TokenUsage.__add__` ([`client/response.py:37`](../client/response.py#L37)) is what makes `self.total_usage += usage` work at
@@ -146,12 +146,12 @@ Python has no reason to complain. The fixed line is [`config/config.py:163`](../
 ### Pydantic features used here
 - `Field(..., description=...)`: `...` means required. The description is **read by the model**.
 - `Field(120, ge=1, le=600)` ([`tools/builtin/shell.py:52`](../tools/builtin/shell.py#L52)): default plus limits.
-- `default_factory=lambda: os.environ.get("MODEL") or DEFAULT_MODEL` ([`config/config.py:18`](../config/config.py#L18)): worked
-  out each time an object is created, not once when the file is imported.
-- `@model_validator(mode="after")` ([`config/config.py:52`](../config/config.py#L52)): checks that involve several fields, such
+- `default_factory=lambda: os.environ.get("MODEL") or DEFAULT_MODEL` ([`config/config.py:28`](../config/config.py#L28)): worked
+  out each time an object is created, not once when the file is imported. Only used when `config.toml` gives no name.
+- `@model_validator(mode="after")` ([`config/config.py:65`](../config/config.py#L65)): checks that involve several fields, such
   as "an MCP server has a command or a URL, not both".
 - `model_json_schema(...)` ([`tools/base.py:173`](../tools/base.py#L173)): writes the schema the model receives.
-- `model_dump(mode="json")` ([`config/config.py:179`](../config/config.py#L179)): turns paths and enums into plain values. The
+- `model_dump(mode="json")` ([`config/config.py:198`](../config/config.py#L198)): turns paths and enums into plain values. The
   subagent uses it to copy the config.
 
 ### `field(default_factory=dict)`
@@ -162,12 +162,12 @@ by every instance, so dataclasses refuse it.
 
 ## 5. Enums that are also strings
 
-`class ApprovalPolicy(str, Enum)` ([`config/config.py:70`](../config/config.py#L70)). Because each member *is* a string:
+`class ApprovalPolicy(str, Enum)` ([`config/config.py:83`](../config/config.py#L83)). Because each member *is* a string:
 - TOML text like `"on-request"` converts straight into a member.
 - `ApprovalPolicy("yolo")` looks one up by value ([`main.py:246`](../main.py#L246)).
 - It can be written to JSON.
 
-The weakness: the value is just text, so nobody notices a typo. `AUTO_EDIT` ([`config/config.py:74`](../config/config.py#L74)) was
+The weakness: the value is just text, so nobody notices a typo. `AUTO_EDIT` ([`config/config.py:87`](../config/config.py#L87)) was
 once spelled `"auto-edut"`, and a correct `approval = "auto-edit"` was **rejected** as invalid (B28).
 
 ---

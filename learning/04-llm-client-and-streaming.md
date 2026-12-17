@@ -140,7 +140,7 @@ call, and then a `MESSAGE_COMPLETE` with the text attached.
 
 | I want to… | Do this |
 |---|---|
-| Use another provider | `.env`: `BASE_URL`, `API_KEY`, `MODEL`. No code. |
+| Use another provider | `[model]` `name`, `base_url`, `api_key` in `config.toml`. No code. |
 | Limit reply length | Add `"max_tokens": 4096` to `kwargs` at [`client/llm_client.py:84`](../client/llm_client.py#L84) |
 | Choose a temperature | `[model]` `temperature = 0` in `config.toml`. No code. |
 | Retry server errors too | Add `InternalServerError` to the imports and an `except` before `APIError` |

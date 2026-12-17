@@ -1,10 +1,10 @@
 # ── Secrets ───────────────────────────────────────────────
-# Real keys live in .env and never leave your machine.
+# Never committed. The API key lives in .ai-agent/config.toml, below.
 .env
 .env.*
 !.env.example
 
-# ── Local agent config (machine-specific paths, MCP servers) ──
+# ── Local agent config (API key, machine-specific paths, MCP servers) ──
 .ai-agent/config.toml
 .ai-agent/data/
 

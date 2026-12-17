@@ -255,7 +255,8 @@ the repo. Copy their style.
 **How:** checks a blocked list, removes secrets from the environment, runs through `cmd.exe` or `bash`,
 enforces the timeout, returns output, errors and exit code.
 **Secrets:** any variable matching `*KEY*`, `*TOKEN*` or `*SECRET*` is dropped
-([`tools/builtin/shell.py:161-178`](../tools/builtin/shell.py#L161-L178)). Verified: `API_KEY` is not visible to commands.
+([`tools/builtin/shell.py:161-178`](../tools/builtin/shell.py#L161-L178)). Verified: an exported `API_KEY` is not
+visible to commands. A key in `config.toml` is never in the environment at all.
 **Cap:** 100 KB.
 **Timeout and Ctrl+C** stop the whole process tree ([`utils/process.py:7`](../utils/process.py#L7)). Stopping only the shell would leave the
 real command running.

@@ -173,8 +173,9 @@ sandbox so that fewer things need asking.
 **How would you build a sandbox?** Run the shell tool in a container with only the project folder mounted
 and no network by default. Outside it, ask.
 
-**Is reading harmless?** No. Reading `.env` puts secrets into the context, and they are sent to the model's
-provider. `read_file` has no such protection today.
+**Is reading harmless?** No. Reading `.ai-agent/config.toml` puts your API key into the context, and it is sent to
+the model's provider. `grep` skips that file when it searches a folder, but `read_file` has no such protection
+today. The hook in [11](11-hooks.md) that blocks `.env` can block `config.toml` in the same way.
 
 ## Recall check
 1. Who describes, who decides, who asks?

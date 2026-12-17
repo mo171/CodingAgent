@@ -25,7 +25,7 @@ approve, run, hook) → results to history → repeat. No tool call means done. 
 | `grep` / `glob` limits | 500 files searched / 1,000 results |
 | Loop detector | last 20 actions, 3 repeats, cycles of 2 or 3 |
 | `grep` output | 500 matches, 500 characters per line |
-| Tests | 85 |
+| Tests | 92 |
 | Hook / MCP start time limit | 30 s / 10 s |
 | System prompt / tool schemas | about 3,100 / 1,900 tokens |
 
@@ -61,7 +61,7 @@ approve, run, hook) → results to history → repeat. No tool call means done. 
 | Model | File | Fields |
 |---|---|---|
 | `Config` | `config/config.py` | model, cwd, shell_environment, hooks_enabled, hooks, approval, max_turns, data_dir, mcp_servers, allowed_tools, developer_instructions, user_instructions, debug |
-| `ModelConfig` | `config/config.py` | name, temperature, context_window |
+| `ModelConfig` | `config/config.py` | name, base_url, api_key, temperature, context_window |
 | `ShellEnvironmentPolicy` | `config/config.py` | ignore_default_excludes, exclude_patterns, set_vars |
 | `MCPServerConfig` | `config/config.py` | enabled, startup_timeout_sec, command, args, env, cwd, url, transport |
 | `HookConfig` | `config/config.py` | name, trigger, command, script, timeout_sec, enabled |
@@ -112,7 +112,7 @@ approve, run, hook) → results to history → repeat. No tool call means done. 
 | `MCPServerStatus` | disconnected, connecting, connected, error |
 
 ### The language model
-Set by `MODEL`. The built-in default is `mistralai/devstral-2512:free`. Any OpenAI-compatible API works.
+Set by `name` under `[model]` in `config.toml`, next to `base_url` and `api_key`. The built-in default is `mistralai/devstral-2512:free`. Any OpenAI-compatible API works.
 
 ## 5. The classes that do the work
 
@@ -137,7 +137,7 @@ Set by `MODEL`. The built-in default is `mistralai/devstral-2512:free`. Any Open
 
 ## 6. Sequences to recite
 
-**Start:** `.env` → TOML merge → `Config` → `Session` services → MCP connect → MCP tools → custom tools →
+**Start:** `.env` (name, objective) → TOML merge (model, URL, key, the rest) → `Config` → `Session` services → MCP connect → MCP tools → custom tools →
 memory → system prompt.
 
 **Turn:** make room → think → remember → finished? → act → observe → look after.
@@ -197,7 +197,7 @@ memory → system prompt.
 | Using a vector database? | No. A JSON file |
 | Using a framework? | No. `openai` for the API and `fastmcp` for MCP |
 | Sandboxed? | No |
-| Tested? | Yes, 85 tests with a scripted model. No evaluation with a real one |
+| Tested? | Yes, 92 tests with a scripted model. No evaluation with a real one |
 
 ## 10. Bugs worth telling
 
@@ -216,6 +216,7 @@ Each has a symptom, a cause, a proof, a fix and a test. That is a complete inter
 |---|---|
 | add a tool | new file in `tools/builtin/` + `__init__.py` (import and list) |
 | add a subagent | `tools/subagents.py` (definition and list) |
+| change model, provider or key | `.ai-agent/config.toml`, `[model]` |
 | add an MCP server or a hook | `.ai-agent/config.toml` |
 | add a setting | `config/config.py` + the code that uses it |
 | add a command | `main.py`, `_handle_command` + `show_help` |

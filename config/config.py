@@ -3,19 +3,32 @@ from enum import Enum
 import os
 from pathlib import Path
 from typing import Any, Literal
-from dotenv import load_dotenv
+from dotenv import dotenv_values
 from pydantic import BaseModel, Field, field_validator, model_validator
-
-# Load secrets and settings from .env once, on import. Real environment
-# variables always win over values in the file (override=False).
-load_dotenv(override=False)
 
 DEFAULT_PROJECT_NAME = "Get It Done"
 DEFAULT_MODEL = "mistralai/devstral-2512:free"
 
+# These belong in config.toml under [model]. Variables exported in the shell
+# are a fallback, but .env cannot set them: one file to look in, not two.
+MODEL_VARIABLES = {"API_KEY", "BASE_URL", "MODEL"}
+
+
+def load_env_file(path: Path | None = None) -> None:
+    """Load .env (project name and objective). Real variables always win."""
+    for name, value in dotenv_values(path).items():
+        if name not in MODEL_VARIABLES and value is not None:
+            os.environ.setdefault(name, value)
+
+
+load_env_file()
+
 
 class ModelConfig(BaseModel):
     name: str = Field(default_factory=lambda: os.environ.get("MODEL") or DEFAULT_MODEL)
+    base_url: str | None = None
+    # Never part of a printed or dumped config.
+    api_key: str | None = Field(None, repr=False, exclude=True)
     temperature: float = Field(default=1, ge=0.0, le=2.0)
     context_window: int = 256_000
 
@@ -134,11 +147,11 @@ class Config(BaseModel):
 
     @property
     def api_key(self) -> str | None:
-        return os.environ.get("API_KEY")
+        return self.model.api_key or os.environ.get("API_KEY")
 
     @property
     def base_url(self) -> str | None:
-        return os.environ.get("BASE_URL")
+        return self.model.base_url or os.environ.get("BASE_URL")
 
     @property
     def project_name(self) -> str:
@@ -168,7 +181,13 @@ class Config(BaseModel):
         errors: list[str] = []
 
         if not self.api_key:
-            errors.append("No API key found. Set API_KEY environment variable")
+            from config.loader import get_system_config_path
+
+            errors.append(
+                "No API key found. Add it under [model] as api_key = \"...\" in "
+                f"{self.cwd / '.ai-agent' / 'config.toml'} (this project) or "
+                f"{get_system_config_path()} (every project)"
+            )
 
         if not self.cwd.exists():
             errors.append(f"Working directory does not exist: {self.cwd}")

@@ -56,7 +56,7 @@ command = "ruff format ."     # or script = """ ... """ with several lines
 timeout_sec = 30
 ```
 `[[hooks]]` with double brackets means "add an item to a list". Give `command` or `script`
-([`config/config.py:95-99`](../config/config.py#L95-L99)).
+([`config/config.py:108-112`](../config/config.py#L108-L112)).
 
 ### Running one
 `hooks/hook_system.py`:
@@ -82,8 +82,8 @@ every tool call.
 ## Part 3: Weak points
 
 1. **A hook cannot block.** Its exit code and output are thrown away. Part 4 changes that.
-2. **Secrets are shared.** Hooks receive your full environment, including `API_KEY`. They are your own scripts, but
-   remember it before you copy one from the internet.
+2. **Secrets are shared.** Hooks receive your full environment, including an exported `API_KEY`. A key in `config.toml`
+   is not passed on, but a hook can still read the file. Remember it before you copy one from the internet.
 3. **There is no filter by tool.** An `after_tool` formatter runs after every `read_file` as well.
 4. **`python3` on Windows** may be only a link to the Microsoft Store. Your `config.toml` uses it. Use `python`.
 

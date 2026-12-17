@@ -90,6 +90,18 @@ class SearchToolTests(AgentTestCase):
         self.assertIn("stopped after 500 matches", many.output)
         self.assertLess(len(long_line.output), 700)
 
+    async def test_grep_does_not_show_the_api_key(self):
+        folder = self.cwd / ".ai-agent"
+        folder.mkdir()
+        (folder / "config.toml").write_text('api_key = "k-123"', encoding="utf-8")
+        (self.cwd / "config.toml").write_text("api_key = 1", encoding="utf-8")
+
+        for path in (".", ".ai-agent"):
+            result = await self.invoke("grep", {"pattern": "api_key", "path": path})
+            self.assertNotIn("k-123", result.output)
+        result = await self.invoke("grep", {"pattern": "api_key"})
+        self.assertIn("1:api_key = 1", result.output)
+
     async def test_glob_skips_generated_folders_unless_asked(self):
         for folder in ("src", "node_modules"):
             (self.cwd / folder).mkdir()

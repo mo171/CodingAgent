@@ -105,7 +105,7 @@ startup_timeout_sec = 30        # npx may need to download first
 url = "http://localhost:8000/mcp"    # a URL ending in /sse uses the older transport
 # transport = "sse"                  # or say it yourself: "http" or "sse"
 ```
-Give `command` **or** `url`, never both. A validator enforces it ([`config/config.py:52-67`](../config/config.py#L52-L67)).
+Give `command` **or** `url`, never both. A validator enforces it ([`config/config.py:65-80`](../config/config.py#L65-L80)).
 Check the result with `/mcp`.
 
 ---
@@ -114,8 +114,8 @@ Check the result with `/mcp`.
 
 1. **No permission question.** MCP tools count as mutating, yet nothing makes the approval manager ask. Any
    tool on any server runs at once. Recipe in [13](13-safety-and-approval.md).
-2. **The server inherits your environment**, so it may use variables such as `GITHUB_TOKEN`. Only `API_KEY`, the
-   key for the language model, is removed ([`tools/mcp/client.py:57`](../tools/mcp/client.py#L57)).
+2. **The server inherits your environment**, so it may use variables such as `GITHUB_TOKEN`. An exported
+   `API_KEY`, the key for the language model, is removed ([`tools/mcp/client.py:57`](../tools/mcp/client.py#L57)).
 3. **No reconnection** if a server dies during a session.
 4. **Your `config.toml`** points at another person's Mac folders. Those servers cannot work on this PC.
 

@@ -12,7 +12,7 @@ five jobs:
 4. Feeds the results back (the loop).
 5. Shows a human what is going on (events and UI).
 
-This repo is a harness. The model is rented from an API and can be swapped with one line in `.env`.
+This repo is a harness. The model is rented from an API and can be swapped in `config.toml`, under `[model]`.
 
 ## 2. The parts
 
@@ -56,7 +56,7 @@ Order matters here, and "why this order?" is a common follow-up question.
 | # | Where | What happens |
 |---|---|---|
 | 1 | [`main.py:377`](../main.py#L377) | The last line calls `main()`. Click parses `prompt` and `--cwd`. |
-| 2 | [`config/config.py:11`](../config/config.py#L11) | Already done by the import: `.env` is loaded into the environment. |
+| 2 | [`config/config.py:17`](../config/config.py#L17) | Already done by the import: `.env` is loaded, for the project name and objective. |
 | 3 | [`main.py:352`](../main.py#L352) | `load_config` merges the TOML files and builds one `Config`. |
 | 4 | [`main.py:357`](../main.py#L357) | `config.validate()` checks for an API key and a real folder. |
 | 5 | [`main.py:368-373`](../main.py#L368-L373) | With a prompt: `run_single`. Without: `run_interactive`. `asyncio.run` starts the event loop. |
@@ -133,7 +133,7 @@ The agent translates the first into the second. That is why changing provider ne
 
 | State | Lives in | Dies when |
 |---|---|---|
-| API key, base URL | environment | the process ends |
+| Model, base URL, API key | `[model]` in `config.toml`, copied into `Config` | you edit the file |
 | Settings | `Config` object | the process ends |
 | Conversation | `ContextManager._messages` | the session ends, unless you `/save` |
 | System prompt | `ContextManager._system_prompt` | fixed when the session starts |

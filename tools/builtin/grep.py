@@ -132,6 +132,10 @@ class GrepTool(Tool):
                 if filename.startswith("."):
                     continue
 
+                # Holds the API key, which must not reach the model.
+                if filename == "config.toml" and Path(root).name == ".ai-agent":
+                    continue
+
                 file_path = Path(root) / filename
                 if not is_binary_file(file_path):
                     files.append(file_path)

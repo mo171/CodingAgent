@@ -1,6 +1,7 @@
 # Project-level config for Get It Done.
-# Copy to .ai-agent/config.toml (git-ignored) and adjust for your machine.
-# Secrets do NOT go here: keep API keys in .env.
+# Copy to .ai-agent/config.toml, then fill in api_key under [model].
+# The copy is git-ignored, so your key stays on your machine. This template is
+# committed: never put a real key in it.
 
 hooks_enabled = false
 approval = "on-request"
@@ -12,7 +13,10 @@ max_turns = 100
 # data_dir = "~/my-agent-data"
 
 [model]
-# name = "mistralai/devstral-2512:free"   # overrides MODEL from .env
+# Any OpenAI-compatible API: OpenRouter, OpenAI, Groq, Ollama, vLLM...
+name = "mistralai/devstral-2512:free"
+base_url = "https://openrouter.ai/api/v1"
+api_key = ""                          # paste your key between the quotes
 temperature = 0                       # leave out to use the provider's default
 
 [[hooks]]

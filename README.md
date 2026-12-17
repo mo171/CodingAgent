@@ -43,7 +43,7 @@ readable: the agent loop, the tool system, context compaction, the safety layer.
 | | Capability | What that means for you |
 |---|---|---|
 | 🧰 | **11 built-in tools** | Read, write and edit files, `grep`, `glob`, list directories, run shell commands, search and fetch the web, keep todos and memory |
-| 🧠 | **Any model, any provider** | Talks to any OpenAI-compatible API: OpenRouter, OpenAI, Groq, Ollama, vLLM. Change one line in `.env` to switch |
+| 🧠 | **Any model, any provider** | Talks to any OpenAI-compatible API: OpenRouter, OpenAI, Groq, Ollama, vLLM. Switch in `config.toml`, no code |
 | 🌊 | **Streaming, live tool view** | Watch the answer stream in, and see every tool call render as it happens |
 | 🗜️ | **Smart context management** | Counts tokens, prunes old tool output and compacts history automatically, so long sessions don't hit the context limit |
 | 🛡️ | **Safety first** | Approval policies, dangerous-command detection, path checks, and secrets stripped from the shell environment |
@@ -68,8 +68,9 @@ python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 
-# 3. Add your secrets
-cp .env.example .env               # then open .env and set API_KEY
+# 3. Create your config
+cp .ai-agent/config.example.toml .ai-agent/config.toml
+# then open .ai-agent/config.toml and paste your key into api_key = ""
 
 # 4. Get it done
 python main.py
@@ -109,27 +110,62 @@ to show them. That one design choice keeps the brain and the UI fully decoupled.
 
 ## 🔧 Configuration
 
-### 1. Secrets & identity → `.env`
+### 1. Model, provider and API key → `config.toml`
 
-Everything sensitive lives in environment variables. `.env` is git-ignored, and
-[`.env.example`](.env.example) is the committed template.
+Everything you need to get going is in one file, `.ai-agent/config.toml`. Copy it from
+[`config.example.toml`](.ai-agent/config.example.toml) and fill in three lines:
 
-| Variable | Required | What it does |
+```toml
+[model]
+name = "mistralai/devstral-2512:free"
+base_url = "https://openrouter.ai/api/v1"
+api_key = "your-key"
+```
+
+| Setting | Required | What it does |
 |---|:---:|---|
-| `API_KEY` | ✅ | Your provider API key. Never commit it |
-| `BASE_URL` | ✅ | API endpoint, e.g. `https://openrouter.ai/api/v1` |
-| `MODEL` | | Model to use (default: `mistralai/devstral-2512:free`) |
-| `PROJECT_NAME` | | Name shown in the welcome banner (default: `Get It Done`) |
-| `PROJECT_OBJECTIVE` | | One-line mission shown under the banner title |
-| `HOOK_LOG_PATH` | | Where the example hook script logs (default: `.ai-agent/hook.log`) |
+| `api_key` | ✅ | Your provider API key. The file is git-ignored, never commit it |
+| `base_url` | ✅ | API endpoint of any OpenAI-compatible provider (left out: OpenAI) |
+| `name` | | Model to use (default: `mistralai/devstral-2512:free`) |
 
-Real environment variables always take precedence over `.env`.
+**Other ways to set them**, strongest first:
 
-### 2. Behaviour → `config.toml`
+| Way | Good for |
+|---|---|
+| `/model <name>` while the agent runs | Trying another model in this session |
+| `.ai-agent/config.toml` in the working directory | **The normal way** |
+| `config.toml` in your OS config dir | One key for every folder, for example with `--cwd` |
+| `MODEL`, `BASE_URL`, `API_KEY` exported in your shell | CI and servers. Used only for what the files leave out |
+
+```bash
+export API_KEY="your-key"            # PowerShell: $env:API_KEY = "your-key"
+python main.py
+```
+
+With `--cwd ../other-project`, the agent reads `.ai-agent/config.toml` from *that* folder. To use your key
+everywhere, put the same `[model]` section in the OS config file:
+
+| OS | File |
+|---|---|
+| Windows | `%LOCALAPPDATA%\ai-agent\ai-agent\config.toml` |
+| macOS | `~/Library/Application Support/ai-agent/config.toml` |
+| Linux | `~/.config/ai-agent/config.toml` |
+
+### 2. Project name and objective → `.env` (optional)
+
+Copy [`.env.example`](.env.example) to `.env` to change them. The model, base URL and API key are **not** read from `.env`.
+
+| Variable | What it does |
+|---|---|
+| `PROJECT_NAME` | Name shown in the welcome banner (default: `Get It Done`) |
+| `PROJECT_OBJECTIVE` | One-line mission shown under the banner title |
+| `HOOK_LOG_PATH` | Where the example hook script logs (default: `.ai-agent/hook.log`) |
+
+### 3. Behaviour → `config.toml`
 
 Settings are merged in this order, last wins:
 
-1. **System config:** your OS config dir, e.g. `~/.config/ai-agent/config.toml`
+1. **System config:** `config.toml` in your OS config dir (see the table above)
 2. **Project config:** `.ai-agent/config.toml` in the working directory (git-ignored,
    start from [`config.example.toml`](.ai-agent/config.example.toml))
 3. **`AGENT.MD`** or **`AGENTS.md`** in the working directory is loaded as developer instructions
@@ -207,8 +243,10 @@ The language model is replaced by a script, so the tests are fast, free and need
 
 ## 🔐 Security notes
 
-- API keys come **only** from environment variables or `.env`. None are hardcoded.
-- `.env`, `.env.*` and the local `.ai-agent/config.toml` are git-ignored.
+- Your API key comes from `config.toml`, or from an exported `API_KEY`. None are hardcoded.
+- The local `.ai-agent/config.toml`, `.env` and `.env.*` are git-ignored.
+- The agent's `grep` skips `.ai-agent/config.toml`, but `read_file` or a shell command can still open it.
+- A project's `config.toml` can run hooks and choose where your key is sent. Only use `--cwd` on folders you trust.
 - The shell tool strips variables matching `*KEY*`, `*TOKEN*` and `*SECRET*` before it runs a command.
 - By default (`approval = "on-request"`) the agent asks before it runs an unknown shell command, overwrites a
   file, or writes outside the working directory. New files and edits inside it are applied directly and shown as a diff.

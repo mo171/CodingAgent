@@ -150,7 +150,7 @@ call, and then a `MESSAGE_COMPLETE` with the text attached.
 ---
 
 ## Part 4: Interview questions
-
+\
 **Why stream if the agent needs the full message anyway?** For the person watching. The loop collects
 text and shows it at the same time.
 

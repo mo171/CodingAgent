@@ -1,3 +1,4 @@
+from tools.builtin.code_search import CodeOutlineTool, SearchCodeTool
 from tools.builtin.edit_file import EditTool
 from tools.builtin.glob import GlobTool
 from tools.builtin.grep import GrepTool
@@ -18,6 +19,8 @@ __all__ = [
     "ListDirTool",
     "GrepTool",
     "GlobTool",
+    "SearchCodeTool",
+    "CodeOutlineTool",
     "WebSearchTool",
     "WebFetchTool",
     "TodosTool",
@@ -34,6 +37,8 @@ def get_all_builtin_tools() -> list[type]:
         ListDirTool,
         GrepTool,
         GlobTool,
+        SearchCodeTool,
+        CodeOutlineTool,
         WebSearchTool,
         WebFetchTool,
         TodosTool,

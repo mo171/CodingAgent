@@ -6,10 +6,12 @@ from hooks.hook_system import HookSystem
 from safety.approval import ApprovalContext, ApprovalDecision, ApprovalManager
 from tools.base import Tool, ToolInvocation, ToolResult
 import logging
-from tools.builtin import get_all_builtin_tools
+from tools.builtin import CodeOutlineTool, SearchCodeTool, get_all_builtin_tools
 from tools.subagents import SubagentTool, get_default_subagent_definitions
 
 logger = logging.getLogger(__name__)
+
+CODE_INDEX_TOOLS = {SearchCodeTool, CodeOutlineTool}
 
 
 class ToolRegistry:
@@ -158,6 +160,8 @@ def create_default_registry(config: Config) -> ToolRegistry:
     registry = ToolRegistry(config)
 
     for tool_class in get_all_builtin_tools():
+        if tool_class in CODE_INDEX_TOOLS and not config.code_index.enabled:
+            continue
         registry.register(tool_class(config))
 
     for subagent_def in get_default_subagent_definitions():

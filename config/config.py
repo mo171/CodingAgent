@@ -112,6 +112,11 @@ class HookConfig(BaseModel):
         return self
 
 
+class CodeIndexConfig(BaseModel):
+    # Turns off search_code and code_outline. The index holds a copy of the code.
+    enabled: bool = True
+
+
 class Config(BaseModel):
     model: ModelConfig = Field(default_factory=ModelConfig)
     cwd: Path = Field(default_factory=Path.cwd, validate_default=True)
@@ -126,6 +131,7 @@ class Config(BaseModel):
         None,
         description="Folder for memory, sessions and checkpoints. Defaults to the OS user data dir.",
     )
+    code_index: CodeIndexConfig = Field(default_factory=CodeIndexConfig)
     mcp_servers: dict[str, MCPServerConfig] = Field(default_factory=dict)
 
     allowed_tools: list[str] | None = Field(

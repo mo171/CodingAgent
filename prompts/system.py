@@ -261,7 +261,17 @@ You have access to the following tools to accomplish your tasks:
    - Use `grep` to find code by content
    - Use `glob` to find files by name pattern
    - Use `list_dir` to explore directory structure
+"""
 
+    names = {tool.name for tool in tools}
+    if "code_outline" in names:
+        guidelines += "   - Use `code_outline` to see what a file or folder contains before reading it\n"
+    if "search_code" in names:
+        guidelines += (
+            "   - Use `search_code` when you know what the code does, but not what it is called\n"
+        )
+
+    guidelines += """
 3. **Shell Commands**:
    - Use `shell` for running commands, tests, builds
    - Prefer read-only commands when just gathering information

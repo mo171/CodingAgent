@@ -9,3 +9,16 @@ python-dotenv
 rich
 tiktoken
 tomli
+tree-sitter-c
+tree-sitter-c-sharp
+tree-sitter-cpp
+tree-sitter-go
+tree-sitter-java
+tree-sitter-javascript
+tree-sitter-kotlin
+tree-sitter-php
+tree-sitter-python
+tree-sitter-ruby
+tree-sitter-rust
+tree-sitter-typescript
+tree-sitter>=0.25

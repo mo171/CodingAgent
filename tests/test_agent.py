@@ -294,7 +294,7 @@ class SubagentTests(AgentTestCase):
         self.assertEqual(len(child["messages"]), 2)
         self.assertEqual(
             {tool["function"]["name"] for tool in child["tools"]},
-            {"read_file", "grep", "glob", "list_dir"},
+            {"read_file", "grep", "glob", "list_dir", "search_code", "code_outline"},
         )
         self.assertIn("Found it", messages[3]["content"])
 

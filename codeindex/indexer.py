@@ -6,9 +6,7 @@ import hashlib
 import logging
 import os
 from pathlib import Path
-import shutil
 import sqlite3
-import subprocess
 import threading
 from typing import TypeVar
 
@@ -18,7 +16,7 @@ from codeindex.search import SearchResult, search
 from codeindex.store import Store, add_file, read_symbols, remove_file, transaction
 from config.config import Config
 from config.loader import get_data_dir
-from utils.paths import IGNORED_DIRECTORIES
+from utils.files import list_files
 
 logger = logging.getLogger(__name__)
 
@@ -145,51 +143,12 @@ class CodeIndex:
         return path, stat, file_hash, parse_code(path, source)
 
     def _list_files(self) -> list[str]:
-        files = [path for path in self._list_all_files() if is_code_file(path)]
+        files = [path for path in list_files(self.root) if is_code_file(path)]
         if len(files) > MAX_FILES:
             logger.warning(
                 f"Only {MAX_FILES} of {len(files)} code files in {self.root} are indexed"
             )
         return sorted(files)[:MAX_FILES]
-
-    def _list_all_files(self) -> list[str]:
-        # An empty answer also means: this whole folder is ignored by a repository
-        # around it. The user chose to work here, so look at it anyway.
-        return self._ask_git() or self._walk()
-
-    def _ask_git(self) -> list[str]:
-        git = shutil.which("git")
-        if git is None:
-            return []
-        try:
-            listed = subprocess.run(
-                # A project may name a program as its "fsmonitor". Do not run it.
-                [git, "-c", "core.fsmonitor=false", "ls-files"]
-                + ["--cached", "--others", "--exclude-standard", "-z"],
-                cwd=self.root,
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                timeout=60,
-            )
-        except (OSError, subprocess.TimeoutExpired):
-            return []
-        if listed.returncode != 0:  # not a repository
-            return []
-        names = listed.stdout.decode("utf-8", errors="replace").split("\0")
-        # A file with a merge conflict is listed several times.
-        return list(dict.fromkeys(name for name in names if name))
-
-    def _walk(self) -> list[str]:
-        found = []
-        for folder, folders, names in os.walk(self.root):
-            folders[:] = [
-                name
-                for name in folders
-                if name not in IGNORED_DIRECTORIES and not name.startswith(".")
-            ]
-            relative = Path(folder).relative_to(self.root)
-            found += [(relative / name).as_posix() for name in names]
-        return found
 
 
 @lru_cache(maxsize=None)

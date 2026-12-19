@@ -22,7 +22,7 @@ approve, run, hook) → results to history → repeat. No tool call means done. 
 | `read_file` limits | 10 MB, 25,000 tokens |
 | `shell` limits | 120 s default, 600 s most, 30,000 characters (start and end kept) |
 | `web_fetch` limit | 100 KB |
-| `grep` / `glob` limits | 20,000 files searched / 1,000 results |
+| `grep` / `glob` limits | about 1,500 tokens, best files first / 100 names |
 | Loop detector | last 20 actions, 3 repeats, cycles of 2 or 3 |
 | `grep` output | 500 matches, 500 characters per line |
 | Tests | 92 |

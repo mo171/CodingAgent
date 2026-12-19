@@ -80,7 +80,7 @@ class SearchToolTests(AgentTestCase):
     async def test_grep_outside_the_working_directory(self):
         (self.data / "a.txt").write_text("needle", encoding="utf-8")
         result = await self.invoke("grep", {"pattern": "needle", "path": str(self.data)})
-        self.assertIn("1:needle", result.output)
+        self.assertIn("1| needle", result.output)
 
     async def test_grep_output_is_limited(self):
         (self.cwd / "a.txt").write_text("needle\n" * 2000, encoding="utf-8")
@@ -89,8 +89,9 @@ class SearchToolTests(AgentTestCase):
         many = await self.invoke("grep", {"pattern": "needle", "path": "a.txt"})
         long_line = await self.invoke("grep", {"pattern": "needle", "path": "b.txt"})
 
-        self.assertEqual(many.metadata["matches"], 500)
-        self.assertIn("stopped after 500 matches", many.output)
+        self.assertEqual(many.metadata["matches"], 2000)
+        self.assertLess(len(many.output), 700)
+        self.assertTrue(many.truncated)
         self.assertLess(len(long_line.output), 700)
 
     async def test_grep_searches_more_than_five_hundred_files(self):
@@ -119,17 +120,18 @@ class SearchToolTests(AgentTestCase):
         self.assertFalse(complete.truncated)
 
     async def test_grep_does_not_block_other_work(self):
-        find_files = GrepTool._find_files
+        run = GrepTool._run
 
         def slow(*args):
             time.sleep(0.5)
-            return find_files(*args)
+            return run(*args)
 
-        with mock.patch.object(GrepTool, "_find_files", slow):
+        with mock.patch.object(GrepTool, "_run", slow):
             search = asyncio.create_task(self.invoke("grep", {"pattern": "x"}))
             await asyncio.sleep(0.05)
             self.assertFalse(search.done(), "nothing else could run meanwhile")
-            await search
+            result = await search
+        self.assertTrue(result.success, result.error)
 
     async def test_grep_does_not_show_the_api_key(self):
         folder = self.cwd / ".ai-agent"
@@ -141,7 +143,7 @@ class SearchToolTests(AgentTestCase):
             result = await self.invoke("grep", {"pattern": "api_key", "path": path})
             self.assertNotIn("k-123", result.output)
         result = await self.invoke("grep", {"pattern": "api_key"})
-        self.assertIn("1:api_key = 1", result.output)
+        self.assertIn("1| api_key = 1", result.output)
 
     async def test_glob_skips_generated_folders_unless_asked(self):
         for folder in ("src", "node_modules"):
@@ -152,8 +154,8 @@ class SearchToolTests(AgentTestCase):
         on_purpose = await self.invoke("glob", {"pattern": "node_modules/*.js"})
         nothing = await self.invoke("glob", {"pattern": "*.zzz"})
 
-        self.assertEqual(everything.output, str(Path("src/a.js")))
-        self.assertEqual(on_purpose.output, str(Path("node_modules/a.js")))
+        self.assertEqual(everything.output, "src/a.js")
+        self.assertEqual(on_purpose.output, "node_modules/a.js")
         self.assertIn("No files found", nothing.output)
 
 

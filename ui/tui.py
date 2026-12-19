@@ -84,12 +84,12 @@ class TUI:
 
     def _ordered_args(self, tool_name: str, args: dict[str, Any]) -> list[tuple]:
         _PREFERRED_ORDER = {
-            "read_file": ["path", "offset", "limit"],
+            "read_file": ["path", "symbol", "offset", "limit"],
             "write_file": ["path", "create_directories", "content"],
             "edit": ["path", "replace_all", "old_string", "new_string"],
             "shell": ["command", "timeout", "cwd"],
             "list_dir": ["path", "include_hidden"],
-            "grep": ["path", "case_insensitive", "pattern"],
+            "grep": ["path", "glob", "output_mode", "case_insensitive", "pattern"],
             "glob": ["path", "pattern"],
             "search_code": ["path", "limit", "query"],
             "todos": ["id", "action", "content"],

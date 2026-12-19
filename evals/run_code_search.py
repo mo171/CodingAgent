@@ -11,12 +11,10 @@ score: add new ones instead.
 """
 
 import asyncio
-from collections import Counter
 from dataclasses import dataclass
 import json
 from pathlib import Path
 import re
-import subprocess
 import sys
 import time
 
@@ -47,38 +45,17 @@ class Answer:
     shown: str  # the text a model would receive
 
 
-def code_files() -> list[str]:
-    """Only code, and not this folder: the questions would find themselves."""
-    listed = subprocess.run(
-        ["git", "ls-files", "-co", "--exclude-standard", "*.py"],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.splitlines()
-    return [path for path in listed if not path.startswith("evals/")]
-
-
 async def grep_words(question: str) -> Answer:
-    """Search for every useful word at once, then rank the files.
-
-    Files with more of the different words win, then files with more matches. This
-    is kinder to grep than real use, where the model gets the matches unranked.
-    """
+    """What a model gets that searches for the useful words of the question."""
     words = [w for w in re.findall(r"\w+", question) if w.lower() not in FILLER]
     result = await GrepTool(Config(cwd=ROOT)).execute(
         ToolInvocation({"pattern": "|".join(words), "case_insensitive": True}, ROOT)
     )
-
-    ranking = []
-    for path in code_files():
-        text = (ROOT / path).read_text("utf-8").lower()
-        counts = Counter({word: text.count(word.lower()) for word in words})
-        different = sum(count > 0 for count in counts.values())
-        if different:
-            ranking.append((-different, -counts.total(), path))
-
-    return Answer([path for _, _, path in sorted(ranking)], result.output)
+    shown = re.findall(r"^(\S.*)\n  ", result.output, re.MULTILINE)
+    listed = re.findall(r"(\S+) \(\d+\)", result.output)
+    # Not this folder: the questions would find themselves.
+    files = [file for file in shown + listed if not file.startswith("evals/")]
+    return Answer(files, result.output)
 
 
 async def keywords(question: str) -> Answer:

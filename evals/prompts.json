@@ -1,0 +1,28 @@
+{
+  "prompts": [
+    {
+      "type": "exact",
+      "prompt": "In the function check_for_loop, how many times may an action repeat before it counts as a loop? Say in which file the number is set.",
+      "files": ["context/loop_detector.py"],
+      "words": ["loop_detector.py", "3"]
+    },
+    {
+      "type": "idea",
+      "prompt": "What happens when the model provider says we are sending too many requests?",
+      "files": ["client/llm_client.py"],
+      "words": ["llm_client.py", "retr"]
+    },
+    {
+      "type": "usage",
+      "prompt": "List every source file that calls kill_process_tree.",
+      "files": ["hooks/hook_system.py", "tools/builtin/shell.py"],
+      "words": ["hook_system.py", "shell.py"]
+    },
+    {
+      "type": "change",
+      "prompt": "I want old tool results to be cleared later, at 60,000 tokens instead of 40,000. Do not edit anything. Tell me exactly what to change, and which test would notice.",
+      "files": ["context/manager.py", "tests/test_context.py"],
+      "words": ["PRUNE_PROTECT_TOKENS", "test_context.py"]
+    }
+  ]
+}

@@ -31,3 +31,7 @@ Thumbs.db
 *.log
 
 .private/
+
+# Evaluation on private projects: paths, prompts and answers
+evals/*.local.*
+evals/results/

@@ -135,7 +135,7 @@ def _get_operational_section() -> str:
 
 When requested to perform tasks like fixing bugs, adding features, refactoring, or explaining code, follow this sequence:
 
-1. **Understand:** Think about the user's request and the relevant codebase context. Use search tools extensively (in parallel if independent) to understand file structures, existing code patterns, and conventions. Use read_file to understand context and validate any assumptions you may have. If you need to read multiple files, make multiple parallel calls to read_file.
+1. **Understand:** Think about the user's request and the relevant codebase context. Use the search tools (in parallel if independent) to understand file structures, existing code patterns, and conventions. Use read_file to understand context and validate any assumptions you may have. If you need to read multiple files, make multiple parallel calls to read_file.
 
 2. **Plan:** Build a coherent and grounded (based on the understanding in step 1) plan for how you intend to resolve the user's task. For complex tasks, break them down into smaller, manageable subtasks and use the `todos` tool to track your progress. Share an extremely concise yet clear plan with the user if it would help the user understand your thought process. As part of the plan, you should use an iterative development process that includes writing unit tests to verify your changes.
 
@@ -154,7 +154,7 @@ You are a coding agent. Please keep going until the query is completely resolved
 ## Tool Usage
 
 - **Parallelism:** Execute multiple independent tool calls in parallel when feasible (i.e. searching the codebase, reading multiple files). Maximize use of parallel tool calls where possible to increase efficiency. However, if some tool calls depend on previous calls to inform dependent values, do NOT call these tools in parallel and instead call them sequentially.
-- **Command Execution:** Use the `shell` tool for running shell commands. Before executing commands that modify the file system, codebase, or system state, provide a brief explanation of the command's purpose and potential impact. When searching for text or files, prefer using `rg` or `rg --files` respectively because `rg` is much faster than alternatives like `grep`. (If the `rg` command is not found, then use alternatives.)
+- **Command Execution:** Use the `shell` tool for running shell commands. Before executing commands that modify the file system, codebase, or system state, provide a brief explanation of the command's purpose and potential impact. To search code or find files, use the search tools, not `rg`, `grep` or `find` in the shell.
 - **File Operations:** Use specialized tools instead of bash commands when possible, as this provides a better user experience. For file operations, use dedicated tools: `read_file` for reading files instead of cat/head/tail, `edit` for changing existing files instead of sed/awk, and `write_file` for creating files instead of cat with heredoc or echo redirection. Reserve bash tools exclusively for actual system commands and terminal operations that require shell execution. NEVER use bash echo or other command-line tools to communicate thoughts, explanations, or instructions to the user. Output all communication directly in your response text instead.
 - **File Creation:** Do not create new files unless necessary for achieving your goal or explicitly requested. Prefer editing an existing file when possible. This includes markdown files.
 - **Remembering Facts:** Use the `memory` tool to remember specific, *user-related* facts or preferences when the user explicitly asks, or when they state a clear, concise piece of information that would help personalize or streamline *your future interactions with them* (e.g., preferred coding style, common project paths they use, personal tool aliases). This tool is for user-specific information that should persist across sessions. Do *not* use it for general project context or information.
@@ -257,21 +257,22 @@ You have access to the following tools to accomplish your tasks:
    - Use `edit` for surgical changes (search/replace)
    - Use `write_file` for creating new files or complete rewrites
 
-2. **Search and Discovery**:
-   - Use `grep` to find code by content
-   - Use `glob` to find files by name pattern
-   - Use `list_dir` to explore directory structure
+2. **Finding Code**:
+   - Answer questions about this project from its files, not from memory or assumptions
+   - You know a name: `grep` it. You do not: `grep` several likely words at once, such as `loop|repeat|retry`. The files that fit best come first
+   - `glob` finds files by name, `list_dir` shows one directory
 """
 
-    names = {tool.name for tool in tools}
-    if "code_outline" in names:
-        guidelines += "   - Use `code_outline` to see what a file or folder contains before reading it\n"
-    if "search_code" in names:
+    if any(tool.name == "code_outline" for tool in tools):
         guidelines += (
-            "   - Use `search_code` when you know what the code does, but not what it is called\n"
+            "   - `code_outline` shows the structure of a file, a folder or the whole "
+            "project without reading it\n"
         )
 
-    guidelines += """
+    guidelines += """   - Read only what the results point to. `read_file` with `symbol` reads one function or class
+   - Before you change a function, `grep` its name to see what uses it
+   - Stop searching as soon as you can answer
+
 3. **Shell Commands**:
    - Use `shell` for running commands, tests, builds
    - Prefer read-only commands when just gathering information

@@ -1,8 +1,17 @@
+from pathlib import Path
+
 from pydantic import BaseModel, Field
 
 from tools.base import Tool, ToolInvocation, ToolKind, ToolResult
+from tools.search.outline import (
+    find_symbols,
+    get_similar_names,
+    get_symbols,
+    show_outline,
+    show_place,
+)
 from utils.paths import is_binary_file, resolve_path
-from utils.text import count_tokens, truncate_text
+from utils.text import count_tokens, truncate_middle, truncate_text
 
 
 class ReadFileParams(BaseModel):
@@ -21,7 +30,14 @@ class ReadFileParams(BaseModel):
     limit: int | None = Field(
         None,
         ge=1,
-        description="Maximum number of lines to read. If not specified, reads entire file.",
+        description="Maximum number of lines to read. If not specified, reads the "
+        "entire file, or gives an outline of a large code file.",
+    )
+
+    symbol: str | None = Field(
+        None,
+        description="Read only this function or class, such as 'LoopDetector.check'. "
+        "Use it instead of offset and limit when you know the name",
     )
 
 
@@ -29,7 +45,8 @@ class ReadFileTool(Tool):
     name = "read_file"
     description = (
         "Read the contents of a text file. Returns the file content with line numbers. "
-        "For large files, use offset and limit to read specific portions. "
+        "Read only what you need: give a symbol to read one function or class, or "
+        "offset and limit for a part. "
         "Cannot read binary files (images, executables, etc.)."
     )
     kind = ToolKind.READ
@@ -38,6 +55,12 @@ class ReadFileTool(Tool):
 
     MAX_FILE_SIZE = 1024 * 1024 * 10
     MAX_OUTPUT_TOKENS = 25000
+
+    # Most of a large file does not matter for the question. Measured on real
+    # commits: the functions that change are about a third of their files.
+    LARGE_FILE_TOKENS = 5_000
+    MAX_OUTLINE_CHARS = 20_000
+    MAX_SAME_NAMES = 3
 
     async def execute(self, invocation: ToolInvocation) -> ToolResult:
         params = ReadFileParams(**invocation.params)
@@ -73,7 +96,8 @@ class ReadFileTool(Tool):
             except UnicodeDecodeError:
                 content = path.read_text(encoding="latin-1")
 
-            lines = content.splitlines()
+            # Only "\n" ends a line, as for grep and the parser. The numbers must agree.
+            lines = content.removesuffix("\n").split("\n") if content else []
             total_lines = len(lines)
 
             if total_lines == 0:
@@ -83,6 +107,13 @@ class ReadFileTool(Tool):
                         "lines": 0,
                     },
                 )
+
+            if params.symbol:
+                return self._read_symbol(path, content, lines, params.symbol)
+
+            if params.offset == 1 and params.limit is None:
+                if outline := self._outline_large_file(path, params.path, content):
+                    return outline
 
             if params.offset > total_lines:
                 return ToolResult.error_result(
@@ -138,3 +169,69 @@ class ReadFileTool(Tool):
             )
         except Exception as e:
             return ToolResult.error_result(f"Failed to read file: {e}")
+
+    def _outline_large_file(
+        self, path: Path, shown_path: str, content: str
+    ) -> ToolResult | None:
+        """The structure instead of the content, if the file is large enough for that."""
+        tokens = count_tokens(content, self.config.model_name)
+        if tokens <= self.LARGE_FILE_TOKENS:
+            return None
+        symbols = get_symbols(path.name, content)
+        if not symbols:
+            return None
+
+        outline = show_outline(shown_path, content, symbols)
+        return ToolResult.success_result(
+            f"This file is large (about {tokens:,} tokens), so here is its outline. "
+            "Read the parts you need with symbol, or with offset and limit.\n\n"
+            + truncate_middle(outline, self.MAX_OUTLINE_CHARS),
+            truncated=True,
+            metadata={"path": str(path), "outline": True},
+        )
+
+    def _read_symbol(
+        self, path: Path, content: str, lines: list[str], wanted: str
+    ) -> ToolResult:
+        symbols = get_symbols(path.name, content)
+        if not symbols:
+            return ToolResult.error_result(
+                f"Cannot find functions and classes in {path.name}. "
+                "Use offset and limit instead of symbol."
+            )
+
+        found = find_symbols(symbols, wanted)
+        if not found:
+            similar = ", ".join(get_similar_names(symbols, wanted))
+            return ToolResult.error_result(
+                f"No '{wanted}' in {path.name}. Similar names: {similar}"
+            )
+        if len(found) > self.MAX_SAME_NAMES:
+            places = ", ".join(f"{s.qualified_name} ({show_place(s)})" for s in found)
+            return ToolResult.error_result(
+                f"{len(found)} definitions fit '{wanted}': {places}. "
+                "Give the full name, or use offset and limit."
+            )
+
+        parts = [
+            "\n".join(
+                f"{number:6}|{lines[number - 1]}"
+                for number in range(symbol.start_line, symbol.end_line + 1)
+            )
+            for symbol in found
+        ]
+        output = "\n\n".join(parts)
+        shortened = truncate_text(
+            output, self.config.model_name, self.MAX_OUTPUT_TOKENS
+        )
+        places = ", ".join(show_place(symbol) for symbol in found)
+        return ToolResult.success_result(
+            f"Showing lines {places} of {len(lines)}\n\n{shortened}",
+            truncated=shortened != output,
+            metadata={
+                "path": str(path),
+                "total_lines": len(lines),
+                "shown_start": found[0].start_line,
+                "shown_end": found[-1].end_line,
+            },
+        )

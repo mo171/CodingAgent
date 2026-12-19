@@ -266,15 +266,18 @@ real command running.
 **Params:** `path`, `include_hidden`. Folders first with a trailing `/`, then files. No size limit.
 
 ### `grep` (`tools/builtin/grep.py`)
-**Params:** `pattern` (a regular expression), `path`, `case_insensitive`.
-**How:** walks up to 20,000 text files and says so if there were more, skipping `node_modules`, `.git`, `__pycache__` and virtual
-environments. Groups matches under `=== file ===` headings with line numbers.
-**Limits:** 500 matches, and 500 characters per line, each with a note when something is cut. Before these, one
-broad search returned about 79,000 tokens (B18).
+**Params:** `pattern` (a regular expression), `path`, `glob`, `case_insensitive`, `output_mode`, `context`, `offset`.
+**How:** searches every file that belongs to the project, as git sees it ([`utils/files.py`](../utils/files.py)).
+Then it ranks the files: rare words, paths and definitions count more, tests and documentation less
+([`tools/search/ranking.py`](../tools/search/ranking.py)). Matches are shown with the function around them.
+**Limits:** few matches are shown completely. Otherwise only the files that are almost as good as the best one,
+and all others by name or number ([`tools/search/report.py`](../tools/search/report.py)). Complete lists come in
+pages: `output_mode="files_with_matches"` or `"content"`.
+**Safety:** of files such as `.env`, only the number of matches is shown.
 
 ### `glob` (`tools/builtin/glob.py`)
-**Params:** `pattern`, `path`. Uses `Path.glob`, files only, at most 1,000 results.
-Like `grep`, it skips generated folders such as `node_modules`, unless the pattern names one.
+**Params:** `pattern`, `path`. Files only, code first, at most 100 names, the rest counted by folder. Files that git
+ignores are left out, unless the pattern starts with their folder.
 
 ### `web_search` (`tools/builtin/web_search.py`)
 **Params:** `query`, `max_results`. Uses DuckDuckGo, limited to the past year. Returns titles, links and

@@ -155,7 +155,9 @@ CODEBASE_INVESTIGATOR = SubagentDefinition(
     description="Investigates the codebase to answer questions about code structure, patterns, and implementations",
     goal_prompt="""You are a codebase investigation specialist.
 Your job is to explore and understand code to answer questions.
-Use search_code, code_outline, read_file, grep, glob, and list_dir to investigate.
+Use grep with several likely words at once, glob and code_outline to find the right code.
+Then read only the functions that matter, with read_file and symbol.
+Name files with line numbers in your answer.
 Do NOT modify any files.""",
     allowed_tools=[
         "read_file",
@@ -173,7 +175,8 @@ CODE_REVIEWER = SubagentDefinition(
     goal_prompt="""You are a code review specialist.
 Your job is to review code and provide constructive feedback.
 Look for bugs, code smells, security issues, and improvement opportunities.
-Use search_code, code_outline, read_file, list_dir and grep to examine the code.
+Use grep, code_outline and list_dir to find the code, and read_file to examine it.
+Grep the name of a changed function to see what else uses it.
 Do NOT modify any files.""",
     allowed_tools=["read_file", "grep", "list_dir", "search_code", "code_outline"],
     max_turns=10,

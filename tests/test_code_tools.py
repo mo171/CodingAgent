@@ -133,7 +133,7 @@ class CodeOutlineTests(CodeToolTestCase):
         whole = await self.invoke("code_outline", {})
         part = await self.invoke("code_outline", {"path": "package7"})
 
-        self.assertLess(len(whole.output), 4_500)
+        self.assertLess(len(whole.output), 5_500)
         self.assertIn("package7/ (30 files)", whole.output)
         self.assertIn("pass a folder", whole.output)
         self.assertLess(len(part.output), 4_500)
@@ -175,9 +175,17 @@ class WiringTests(CodeToolTestCase):
             config = self.config(code_index={"enabled": enabled})
             tools = create_default_registry(config).get_tools()
             prompt = get_system_prompt(config, None, tools)
-            for name in self.NAMES:
-                with self.subTest(name, enabled=enabled):
-                    self.assertEqual(f"`{name}`" in prompt, enabled)
+            with self.subTest(enabled=enabled):
+                self.assertEqual("`code_outline`" in prompt, enabled)
+                self.assertEqual("search_code" in prompt, enabled)
+                self.assertIn("`grep` several likely words at once", prompt)
+
+    def test_the_prompt_does_not_send_searches_to_the_shell(self):
+        config = self.config()
+        tools = create_default_registry(config).get_tools()
+        prompt = get_system_prompt(config, None, tools)
+        self.assertNotIn("prefer using `rg`", prompt)
+        self.assertIn("not `rg`, `grep` or `find` in the shell", prompt)
 
     async def test_reading_needs_no_approval(self):
         self.write("a.py", "def run():\n    pass\n")

@@ -6,6 +6,7 @@ import sqlite3
 
 from codeindex.store import in_folder
 from codeindex.text import query_words, split_name
+from utils.files import FileKind, classify
 
 MAX_QUERY_WORDS = 30
 CANDIDATES = 100
@@ -14,7 +15,6 @@ CANDIDATES = 100
 COLUMN_WEIGHTS = "5.0, 3.0, 1.0, 1.0"
 
 # Tests repeat the words of the code they test, and more often.
-TEST_PATH = re.compile(r"(^|/)(tests?|__tests__|spec)/|(^|/)test_|[._-](test|spec)s?\.")
 TEST_FACTOR = 0.5
 NAME_FACTOR = 3.0
 
@@ -66,7 +66,7 @@ def search(
         score = -score  # SQLite gives better matches a lower number
         if _plain(result.symbol.rpartition(".")[2]) in wanted_names:
             score *= NAME_FACTOR
-        if not wants_tests and TEST_PATH.search(result.path):
+        if not wants_tests and classify(result.path) is FileKind.TEST:
             score *= TEST_FACTOR
         ranked.append((score, result))
 

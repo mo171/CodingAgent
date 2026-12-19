@@ -2,6 +2,7 @@ import asyncio
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
+import re
 import sqlite3
 import textwrap
 from typing import TYPE_CHECKING, Any
@@ -9,6 +10,9 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel, Field
 
 from tools.base import Tool, ToolInvocation, ToolKind, ToolResult
+from tools.search.outline import get_symbols, show_outline
+from tools.search.report import count, count_by_folder
+from utils.files import FileKind, classify, list_files
 from utils.paths import is_binary_file, resolve_path
 from utils.text import truncate_middle
 
@@ -52,7 +56,7 @@ def _get_index_path(cwd: Path, path: str) -> str:
 class SearchCodeParams(BaseModel):
     query: str = Field(
         ...,
-        description="What the code does, or names it may contain, such as 'retry after a failed request'",
+        description="What the code does, such as 'stop repeating the same action'",
     )
     path: str = Field(
         ".", description="Only search in this file or folder (default: everything)"
@@ -63,9 +67,9 @@ class SearchCodeParams(BaseModel):
 class SearchCodeTool(Tool):
     name = "search_code"
     description = (
-        "Find code by what it does when you do not know the exact text. Returns the "
-        "functions and classes that fit best, with file and line numbers. "
-        "For exact text or a complete list of matches, use grep."
+        "Find functions and classes by a description in plain words, best first. It "
+        "also finds other forms of a word, such as 'repeated' for 'repeating'. "
+        "For names, patterns and complete lists, use grep."
     )
     kind = ToolKind.READ
     schema = SearchCodeParams
@@ -158,6 +162,8 @@ class CodeOutlineTool(Tool):
     MAX_FILE_CHARS = 30_000
     MAX_FILE_BYTES = 10_000_000
     NAMES_PER_FILE = 4
+    MOST_USED_FILES = 8
+    OTHER_FILES = 40
 
     async def execute(self, invocation: ToolInvocation) -> ToolResult:
         params = CodeOutlineParams(**invocation.params)
@@ -174,42 +180,22 @@ class CodeOutlineTool(Tool):
         return await _run_with_index(lambda: self._outline_folder(path))
 
     def _outline_file(self, file: Path, cwd: Path) -> ToolResult:
-        from codeindex.languages import LANGUAGES, language_of
-        from codeindex.parser import parse_code
-
-        if language_of(file.name) is None:
-            return ToolResult.error_result(
-                f"No outline for {file.name}: only {', '.join(LANGUAGES)} are "
-                "supported. Use read_file or grep."
-            )
         if file.stat().st_size > self.MAX_FILE_BYTES or is_binary_file(file):
             return ToolResult.error_result(f"{file} is too large or not a text file")
 
-        source = file.read_bytes()
-        symbols = parse_code(file.name, source).symbols
+        text = file.read_bytes().decode("utf-8", errors="replace")
+        symbols = get_symbols(file.name, text)
+        if symbols is None:
+            return ToolResult.error_result(
+                f"No outline for {file.name}: its language is not supported. "
+                "Use read_file or grep."
+            )
         try:
             name = file.relative_to(Path(cwd).resolve()).as_posix()
         except ValueError:
             name = str(file)
 
-        lines = [f"{name} ({len(source.splitlines())} lines)"]
-        open_until: list[int] = []  # the last lines of the symbols around this one
-        for symbol in symbols:
-            while open_until and symbol.start_line > open_until[-1]:
-                open_until.pop()
-            indent = "  " * (len(open_until) + 1)
-            # A one-line symbol may share its line with the one around it.
-            place = (
-                f"{symbol.start_line}-{symbol.end_line}"
-                if symbol.end_line > symbol.start_line
-                else str(symbol.start_line)
-            )
-            lines.append(f"{indent}{place}  {symbol.signature}")
-            open_until.append(symbol.end_line)
-
-        if not symbols:
-            lines.append("  no functions or classes")
-        output = "\n".join(lines)
+        output = show_outline(name, text, symbols)
         return ToolResult.success_result(
             truncate_middle(output, self.MAX_FILE_CHARS),
             truncated=len(output) > self.MAX_FILE_CHARS,
@@ -221,8 +207,12 @@ class CodeOutlineTool(Tool):
 
         files = get_code_index(self.config).list_symbols(path)
         metadata: dict[str, Any] = {"path": path, "files": len(files)}
+        folder = Path(self.config.cwd).resolve() / path
+        others = self._show_other_files(folder, len(files))
         if not files:
-            return ToolResult.success_result(f"No code files in {path}", metadata=metadata)
+            return ToolResult.success_result(
+                f"No code files in {path}\n\n{others}".rstrip(), metadata=metadata
+            )
 
         names = {file: self._get_main_names(symbols) for file, symbols in files.items()}
         few = {
@@ -237,16 +227,75 @@ class CodeOutlineTool(Tool):
             (self._list_files(names), ""),
             (self._list_files(few), hint),
             (list(files), hint),
-            (self._count_files(files, path), hint),
+            # Folders three levels deep, or two, or at least one.
+            *((self._count_files(files, path, levels), hint) for levels in (3, 2, 1)),
         ):
             output = "\n".join(lines) + note
             if len(output) <= self.MAX_FOLDER_CHARS:
                 break
 
+        parts = [truncate_middle(output, self.MAX_FOLDER_CHARS)]
+        if note:
+            parts.append(self._show_most_used(files))
+        parts.append(others)
         return ToolResult.success_result(
-            truncate_middle(output, self.MAX_FOLDER_CHARS),
+            "\n\n".join(part for part in parts if part),
             truncated=bool(note),
             metadata=metadata,
+        )
+
+    def _show_other_files(self, folder: Path, code_files: int) -> str:
+        """Documentation and settings: all of them where there is little code."""
+        kinds = {FileKind.DOCS, FileKind.CONFIG, FileKind.SECRET}
+        names = [
+            name
+            for name in list_files(folder)
+            if classify(name) in kinds and not PurePosixPath(name).name.startswith(".")
+        ]
+        if code_files >= len(names):
+            names = [name for name in names if "/" not in name]
+        if not names:
+            return ""
+
+        names.sort(key=lambda name: (name.count("/"), name))
+        shown = names[: self.OTHER_FILES]
+        text = f"Other files: {', '.join(shown)}"
+        if rest := names[self.OTHER_FILES :]:
+            text += f", and more in {count_by_folder(rest)}"
+        return text
+
+    def _show_most_used(self, files: "dict[str, list[Symbol]]") -> str:
+        """The files whose names appear in most others: the core of a project."""
+        owners: dict[str, str | None] = {}
+        for file, symbols in files.items():
+            if classify(file) is not FileKind.TEST:
+                for name in self._get_main_names(symbols):
+                    # Words such as "submit" also appear without meaning this one.
+                    if re.search(r"[A-Z_]", name.strip("_")):
+                        # Defined in several files: it stands for none of them.
+                        owners[name] = None if name in owners else file
+
+        uses: Counter[str] = Counter()
+        for file in files:
+            path = Path(self.config.cwd).resolve() / file
+            try:
+                words = set(re.findall(r"\w+", path.read_text("utf-8", "replace")))
+            except OSError:
+                continue
+            uses.update(
+                name for name in words & owners.keys() if owners[name] not in {None, file}
+            )
+
+        names_of: dict[str, list[str]] = {}
+        for name, _ in uses.most_common():
+            names_of.setdefault(str(owners[name]), []).append(name)
+        totals = {file: sum(uses[n] for n in names) for file, names in names_of.items()}
+        best = sorted(totals, key=lambda file: (-totals[file], file))
+        if not best:
+            return ""
+        return "Most used: " + ", ".join(
+            f"{file} ({', '.join(names_of[file][: self.NAMES_PER_FILE])})"
+            for file in best[: self.MOST_USED_FILES]
         )
 
     @staticmethod
@@ -262,15 +311,13 @@ class CodeOutlineTool(Tool):
         ]
 
     @staticmethod
-    def _count_files(files: dict[str, Any], path: str) -> list[str]:
-        """The folders directly below, with how many files each of them holds."""
-        depth = len(PurePosixPath(path).parts)
-        counts: Counter[str] = Counter()
-        for file in files:
-            parts = PurePosixPath(file).parts
-            is_direct = len(parts) == depth + 1
-            counts[file if is_direct else "/".join(parts[: depth + 1]) + "/"] += 1
+    def _count_files(files: dict[str, Any], path: str, levels: int) -> list[str]:
+        """The folders below, with how many files each of them holds."""
+        depth = len(PurePosixPath(path).parts) + levels
+        counts = Counter(
+            "/".join(PurePosixPath(file).parent.parts[:depth]) + "/" for file in files
+        )
         return [
-            f"{name} ({count} files)" if name.endswith("/") else name
-            for name, count in counts.items()
+            f"{'./' if folder == '/' else folder} ({count(number, 'file')})"
+            for folder, number in counts.items()
         ]

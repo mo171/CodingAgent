@@ -117,7 +117,7 @@ again: the file is still on disk. The model keeps the record *that* it read the 
 content.
 
 **The rules:**
-1. Fewer than two user messages: do nothing ([`context/manager.py:243`](../context/manager.py#L243)). Protects the first task.
+1. Results after the last assistant message are never cleared: the model asked for them and has not read them yet.
 2. Walk **backwards**, newest first, adding up tool tokens.
 3. The newest **40,000** are protected (`PRUNE_PROTECT_TOKENS`, [`context/manager.py:40`](../context/manager.py#L40)).
 4. Anything older is a candidate.

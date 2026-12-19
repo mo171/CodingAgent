@@ -1,6 +1,6 @@
 import asyncio
 from typing import Any
-from config.config import Config
+from config.config import Config, MCPServerConfig
 from tools.base import Tool, ToolInvocation, ToolResult
 from dataclasses import dataclass
 from pydantic import BaseModel, Field
@@ -52,6 +52,20 @@ class SubagentTool(Tool):
 
         return [name for name in own_tools if name in parent_tools]
 
+    def _get_mcp_servers(
+        self, allowed_tools: list[str] | None
+    ) -> dict[str, MCPServerConfig]:
+        """Starting a server takes time, so leave out those it may not use."""
+        servers = self.config.mcp_servers
+        if allowed_tools is None:
+            return servers
+
+        return {
+            name: server
+            for name, server in servers.items()
+            if any(tool.startswith(f"{name}__") for tool in allowed_tools)
+        }
+
     async def execute(self, invocation: ToolInvocation) -> ToolResult:
         from agent.agent import Agent
         from agent.events import AgentEventType
@@ -70,6 +84,7 @@ class SubagentTool(Tool):
         subagent_config = self.config.model_copy(deep=True)
         subagent_config.max_turns = self.definition.max_turns
         subagent_config.allowed_tools = allowed_tools
+        subagent_config.mcp_servers = self._get_mcp_servers(allowed_tools)
 
         prompt = f"""You are a specialized sub-agent with a specific task to complete.
 

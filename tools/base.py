@@ -8,6 +8,11 @@ from dataclasses import dataclass, field
 from pydantic.json_schema import model_json_schema
 
 from config.config import Config
+from utils.text import truncate_middle
+
+# The most text one tool result may add to the context. Tools set lower limits of
+# their own. This one also covers MCP and custom tools, which may have none.
+MAX_MODEL_OUTPUT_CHARS = 150_000
 
 
 class ToolKind(str, Enum):
@@ -85,9 +90,11 @@ class ToolResult:
         if self.success:
             # Many commands print nothing. Say so: an empty message would look
             # like a missing answer.
-            return self.output if self.output.strip() else "(no output)"
+            shown = self.output if self.output.strip() else "(no output)"
+        else:
+            shown = f"Error: {self.error}\n\nOutput:\n{self.output}"
 
-        return f"Error: {self.error}\n\nOutput:\n{self.output}"
+        return truncate_middle(shown, MAX_MODEL_OUTPUT_CHARS)
 
 
 @dataclass

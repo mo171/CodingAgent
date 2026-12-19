@@ -29,3 +29,5 @@ Thumbs.db
 # Hook logs
 .ai-agent/hook.log
 *.log
+
+.private/

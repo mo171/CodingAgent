@@ -40,11 +40,34 @@ class ContextTests(AgentTestCase):
         manager.add_user_message("two")
         for number in range(8):
             manager.add_tool_result(str(number), "word " * 10_000)
+        manager.add_assistant_message("I have read them")
 
         self.assertEqual(manager.prune_tool_outputs(), 5)
-        pruned = [m.pruned_at is not None for m in manager._messages[2:]]
+        pruned = [m.pruned_at is not None for m in manager._messages[2:-1]]
         self.assertEqual(pruned, [True] * 5 + [False] * 3)
         self.assertEqual(manager.prune_tool_outputs(), 0)
+
+    def test_one_long_task_is_pruned_too(self):
+        manager = self.manager()
+        manager.add_user_message("the only message")
+        for number in range(8):
+            manager.add_tool_result(str(number), "word " * 10_000)
+        manager.add_assistant_message("I have read them")
+
+        self.assertEqual(manager.prune_tool_outputs(), 5)
+
+    def test_results_the_model_has_not_seen_are_never_pruned(self):
+        manager = self.manager()
+        manager.add_user_message("one")
+        manager.add_user_message("two")
+        manager.add_tool_result("old", "word " * 30_000)
+        manager.add_assistant_message("Now I read three more")
+        for number in range(3):
+            manager.add_tool_result(str(number), "word " * 25_000)
+
+        self.assertEqual(manager.prune_tool_outputs(), 1)
+        pruned = [m.tool_call_id for m in manager._messages if m.pruned_at]
+        self.assertEqual(pruned, ["old"])
 
     def test_open_tool_calls_are_closed_even_when_ids_repeat(self):
         manager = self.manager()

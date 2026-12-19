@@ -1,3 +1,4 @@
+import asyncio
 import os
 from pathlib import Path
 import re
@@ -29,7 +30,7 @@ class GrepTool(Tool):
     kind = ToolKind.READ
     schema = GrepParams
 
-    MAX_FILES = 500
+    MAX_FILES = 20_000
     MAX_MATCHES = 500
     MAX_LINE_LENGTH = 500
 
@@ -47,8 +48,17 @@ class GrepTool(Tool):
         except re.error as e:
             return ToolResult.error_result(f"Invalid regex pattern: {e}")
 
+        # Reading thousands of files takes a while. Do not hold up everything else.
+        return await asyncio.to_thread(
+            self._search, params, pattern, search_path, invocation.cwd
+        )
+
+    def _search(
+        self, params: GrepParams, pattern: re.Pattern, search_path: Path, cwd: Path
+    ) -> ToolResult:
+        files_left_out = False
         if search_path.is_dir():
-            files = self._find_files(search_path)
+            files, files_left_out = self._find_files(search_path)
         else:
             files = [search_path]
 
@@ -75,9 +85,7 @@ class GrepTool(Tool):
                 if pattern.search(line):
                     matches += 1
                     if not file_matches:
-                        rel_path = display_path_rel_to_cwd(
-                            str(file_path), invocation.cwd
-                        )
+                        rel_path = display_path_rel_to_cwd(str(file_path), cwd)
                         output_lines.append(f"=== {rel_path} ===")
                         file_matches = True
 
@@ -99,18 +107,18 @@ class GrepTool(Tool):
                 break
 
         if not output_lines:
-            return ToolResult.success_result(
-                f"No matches found for pattern '{params.pattern}'",
-                metadata={
-                    "path": str(search_path),
-                    "matches": 0,
-                    "files_searched": len(files),
-                },
+            output_lines.append(f"No matches found for pattern '{params.pattern}'")
+
+        # Otherwise "no matches" would sound like "it does not exist".
+        if files_left_out:
+            output_lines.append(
+                f"... [only the first {self.MAX_FILES} files were searched, "
+                "use a more specific path]"
             )
 
         return ToolResult.success_result(
             "\n".join(output_lines),
-            truncated=matches >= self.MAX_MATCHES,
+            truncated=files_left_out or matches >= self.MAX_MATCHES,
             metadata={
                 "path": str(search_path),
                 "matches": matches,
@@ -118,7 +126,8 @@ class GrepTool(Tool):
             },
         )
 
-    def _find_files(self, search_path: Path) -> list[Path]:
+    def _find_files(self, search_path: Path) -> tuple[list[Path], bool]:
+        """The files to search, and whether there were too many to list all."""
         files = []
 
         for root, dirs, filenames in os.walk(search_path):
@@ -138,8 +147,8 @@ class GrepTool(Tool):
 
                 file_path = Path(root) / filename
                 if not is_binary_file(file_path):
-                    files.append(file_path)
                     if len(files) >= self.MAX_FILES:
-                        return files
+                        return files, True
+                    files.append(file_path)
 
-        return files
+        return files, False

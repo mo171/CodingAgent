@@ -257,7 +257,7 @@ enforces the timeout, returns output, errors and exit code.
 **Secrets:** any variable matching `*KEY*`, `*TOKEN*` or `*SECRET*` is dropped
 ([`tools/builtin/shell.py:161-178`](../tools/builtin/shell.py#L161-L178)). Verified: an exported `API_KEY` is not
 visible to commands. A key in `config.toml` is never in the environment at all.
-**Cap:** 100 KB.
+**Cap:** 30,000 characters. The middle is cut, because the error or test result usually comes last.
 **Timeout and Ctrl+C** stop the whole process tree ([`utils/process.py:7`](../utils/process.py#L7)). Stopping only the shell would leave the
 real command running.
 **Input:** commands get none. One that waits for an answer ends instead of hanging.
@@ -267,7 +267,7 @@ real command running.
 
 ### `grep` (`tools/builtin/grep.py`)
 **Params:** `pattern` (a regular expression), `path`, `case_insensitive`.
-**How:** walks up to 500 text files, skipping `node_modules`, `.git`, `__pycache__` and virtual
+**How:** walks up to 20,000 text files and says so if there were more, skipping `node_modules`, `.git`, `__pycache__` and virtual
 environments. Groups matches under `=== file ===` headings with line numbers.
 **Limits:** 500 matches, and 500 characters per line, each with a note when something is cut. Before these, one
 broad search returned about 79,000 tokens (B18).

@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 import fnmatch
 
 from utils.process import kill_process_tree
+from utils.text import truncate_middle
 
 BLOCKED_COMMANDS = {
     "rm -rf /",
@@ -61,6 +62,8 @@ class ShellTool(Tool):
     description = "Execute a shell command. Use this for running system commands, scripts and CLI tools."
 
     schema = ShellParams
+
+    MAX_OUTPUT_CHARS = 30_000
 
     async def get_confirmation(
         self, invocation: ToolInvocation
@@ -148,13 +151,14 @@ class ShellTool(Tool):
         if exit_code != 0:
             output += f"\nExit code: {exit_code}"
 
-        if len(output) > 100 * 1024:
-            output = output[: 100 * 1024] + "\n... [output truncated]"
-
         return ToolResult(
             success=exit_code == 0,
-            output=output,
-            error=stderr if exit_code != 0 else None,
+            output=truncate_middle(output, self.MAX_OUTPUT_CHARS),
+            # stderr is part of the output. Here it would be sent a second time.
+            error=(
+                f"Command failed with exit code {exit_code}" if exit_code != 0 else None
+            ),
+            truncated=len(output) > self.MAX_OUTPUT_CHARS,
             exit_code=exit_code,
         )
 

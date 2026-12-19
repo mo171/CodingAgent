@@ -238,16 +238,17 @@ I'll continue with the REMAINING tasks only, starting from where we left off."""
         self._messages.append(continue_item)
 
     def prune_tool_outputs(self) -> int:
-        user_message_count = sum(1 for msg in self._messages if msg.role == "user")
-
-        if user_message_count < 2:
-            return 0
-
         total_tokens = 0
         pruned_tokens = 0
         to_prune: list[MessageItem] = []
+        # Results after the last assistant message are new: the model asked for
+        # them and has not read them yet.
+        seen_by_model = False
 
         for msg in reversed(self._messages):
+            if msg.role == "assistant":
+                seen_by_model = True
+
             if msg.role == "tool" and msg.tool_call_id:
                 if msg.pruned_at:
                     break
@@ -255,7 +256,7 @@ I'll continue with the REMAINING tasks only, starting from where we left off."""
                 tokens = msg.token_count or count_tokens(msg.content, self._model_name)
                 total_tokens += tokens
 
-                if total_tokens > self.PRUNE_PROTECT_TOKENS:
+                if seen_by_model and total_tokens > self.PRUNE_PROTECT_TOKENS:
                     pruned_tokens += tokens
                     to_prune.append(msg)
 

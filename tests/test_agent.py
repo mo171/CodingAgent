@@ -321,6 +321,51 @@ class SubagentTests(AgentTestCase):
         self.assertEqual(names, ["read_file"])
         self.assertEqual(config.max_turns, 100)
 
+    async def mcp_servers_started_by_child(self, **definition) -> list[str]:
+        from tools import subagents
+
+        started = []
+
+        class FakeServer:
+            def __init__(self, name, config, cwd):
+                self.name, self.config, self.tools = name, config, []
+                self.status = None
+
+            async def connect(self):
+                started.append(self.name)
+
+            async def disconnect(self):
+                pass
+
+        server = {"command": "unused"}
+        config = self.config(mcp_servers={"docs": server, "web": server})
+        tool = subagents.SubagentTool(
+            config, subagents.SubagentDefinition("child", "", "", **definition)
+        )
+        model = FakeModel([[text("Done")]])
+
+        with (
+            mock.patch("tools.mcp.mcp_manager.MCPClient", FakeServer),
+            mock.patch.object(LLMClient, "get_client", lambda client: model),
+        ):
+            await tool.execute(subagents.ToolInvocation({"goal": "x"}, self.cwd))
+
+        self.assertEqual(set(config.mcp_servers), {"docs", "web"})
+        return sorted(started)
+
+    async def test_child_starts_only_the_mcp_servers_it_may_use(self):
+        cases = {
+            "none": (["read_file", "grep"], []),
+            "one": (["read_file", "docs__search"], ["docs"]),
+            "no limit": (None, ["docs", "web"]),
+        }
+        for name, (allowed_tools, expected) in cases.items():
+            with self.subTest(name):
+                started = await self.mcp_servers_started_by_child(
+                    allowed_tools=allowed_tools
+                )
+                self.assertEqual(started, expected)
+
     async def test_a_child_that_hangs_is_stopped(self):
         from tools import subagents
 

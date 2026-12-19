@@ -1,5 +1,6 @@
 import asyncio
 from pathlib import Path
+import re
 import sys
 import time
 from unittest import mock
@@ -9,7 +10,9 @@ from pydantic import BaseModel
 from agent.agent import Agent
 from agent.session import Session
 from tests.helpers import AgentTestCase, text
-from tools.base import Tool
+from tools.base import Tool, ToolResult
+from tools.builtin.grep import GrepTool
+from utils.text import truncate_middle
 
 PYTHON = f'"{sys.executable}"'
 
@@ -90,6 +93,44 @@ class SearchToolTests(AgentTestCase):
         self.assertIn("stopped after 500 matches", many.output)
         self.assertLess(len(long_line.output), 700)
 
+    async def test_grep_searches_more_than_five_hundred_files(self):
+        for number in range(600):
+            (self.cwd / f"{number:03}.txt").write_text("hay", encoding="utf-8")
+        (self.cwd / "zzz.txt").write_text("needle", encoding="utf-8")
+
+        result = await self.invoke("grep", {"pattern": "needle"})
+
+        self.assertIn("zzz.txt", result.output)
+
+    async def test_grep_says_when_it_did_not_search_every_file(self):
+        for number in range(5):
+            (self.cwd / f"{number}.txt").write_text("hay", encoding="utf-8")
+
+        with mock.patch.object(GrepTool, "MAX_FILES", 3):
+            for pattern in ("needle", "hay"):
+                with self.subTest(pattern):
+                    result = await self.invoke("grep", {"pattern": pattern})
+                    self.assertIn("only the first 3 files were searched", result.output)
+                    self.assertTrue(result.truncated)
+        with mock.patch.object(GrepTool, "MAX_FILES", 5):
+            complete = await self.invoke("grep", {"pattern": "needle"})
+
+        self.assertNotIn("only the first", complete.output)
+        self.assertFalse(complete.truncated)
+
+    async def test_grep_does_not_block_other_work(self):
+        find_files = GrepTool._find_files
+
+        def slow(*args):
+            time.sleep(0.5)
+            return find_files(*args)
+
+        with mock.patch.object(GrepTool, "_find_files", slow):
+            search = asyncio.create_task(self.invoke("grep", {"pattern": "x"}))
+            await asyncio.sleep(0.05)
+            self.assertFalse(search.done(), "nothing else could run meanwhile")
+            await search
+
     async def test_grep_does_not_show_the_api_key(self):
         folder = self.cwd / ".ai-agent"
         folder.mkdir()
@@ -126,6 +167,32 @@ class ShellToolTests(AgentTestCase):
         result = await self.invoke("shell", {"command": command})
         self.assertNotIn("test-key", result.output)
 
+    async def test_long_output_keeps_the_start_and_the_end(self):
+        (self.cwd / "noisy.py").write_text(
+            "print('FIRST')\nfor _ in range(5000): print('x' * 80)\nprint('FAILED')",
+            encoding="utf-8",
+        )
+        result = await self.invoke("shell", {"command": f"{PYTHON} noisy.py"})
+
+        self.assertTrue(result.output.startswith("FIRST"))
+        self.assertTrue(result.output.endswith("FAILED"))
+        self.assertIn("characters left out", result.output)
+        self.assertTrue(result.truncated)
+        self.assertLess(len(result.output), 31_000)
+
+    async def test_errors_of_a_failed_command_are_sent_once_and_limited(self):
+        (self.cwd / "fail.py").write_text(
+            "import sys\nsys.stderr.write('e' * 500_000 + '\\nREASON')\nsys.exit(3)",
+            encoding="utf-8",
+        )
+        result = await self.invoke("shell", {"command": f"{PYTHON} fail.py"})
+        shown = result.to_model_output()
+
+        self.assertFalse(result.success)
+        self.assertEqual(result.error, "Command failed with exit code 3")
+        self.assertEqual(shown.count("REASON"), 1)
+        self.assertLess(len(shown), 31_000)
+
     async def test_timeout_stops_the_whole_process_tree(self):
         marker = self.cwd / "marker.txt"
         script = self.cwd / "slow.py"
@@ -153,6 +220,45 @@ class ShellToolTests(AgentTestCase):
 
         self.assertEqual(allowed.output, "ok")
         self.assertIn("blocked", blocked.error)
+
+
+class OutputLimitTests(AgentTestCase):
+    def test_no_tool_can_flood_the_context(self):
+        flood = "START" + "x" * 1_000_000 + "END"
+        for result in (
+            ToolResult.success_result(flood),
+            ToolResult.error_result(flood, output=flood),
+        ):
+            with self.subTest(result.success):
+                shown = result.to_model_output()
+                self.assertLess(len(shown), 151_000)
+                self.assertIn("START", shown)
+                self.assertTrue(shown.endswith("END"))
+
+    def test_the_middle_is_cut_at_line_breaks(self):
+        lines = [f"line {number}" for number in range(1000)]
+        shortened = truncate_middle("\n".join(lines), 500)
+        kept = [line for line in shortened.split("\n") if "left out" not in line]
+
+        self.assertTrue(set(kept) <= set(lines), "a line was cut in half")
+        self.assertEqual((kept[0], kept[-1]), ("line 0", "line 999"))
+
+    def test_the_note_counts_what_is_missing(self):
+        text = "\n".join(f"line {number}" for number in range(1000))
+        start, count, end = re.split(
+            r"\n\.\.\. \[([\d,]+) characters left out\] \.\.\.\n",
+            truncate_middle(text, 500),
+        )
+        missing = len(text) - len(start) - len(end)
+        self.assertEqual(int(count.replace(",", "")), missing)
+
+    def test_short_text_is_not_changed(self):
+        self.assertEqual(truncate_middle("a\nb", 3), "a\nb")
+
+    def test_one_endless_line_still_keeps_both_ends(self):
+        shortened = truncate_middle("a" * 1000 + "b" * 1000, 100)
+        self.assertTrue(shortened.startswith("a" * 50 + "\n"))
+        self.assertTrue(shortened.endswith("\n" + "b" * 50))
 
 
 class OtherToolTests(AgentTestCase):

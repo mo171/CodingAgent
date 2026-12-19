@@ -55,6 +55,26 @@ def truncate_text(
         return _truncate_by_chars(text, target_tokens, suffix, model)
 
 
+def truncate_middle(text: str, max_chars: int) -> str:
+    """Keep the start and the end: errors and test results come last."""
+    if len(text) <= max_chars:
+        return text
+
+    half = max_chars // 2
+    head, tail = text[:half], text[-half:]
+
+    # Cut between lines, unless that would throw away most of what was kept.
+    head_end = head.rfind("\n")
+    if head_end >= half // 2:
+        head = head[:head_end]
+    tail_start = tail.find("\n")
+    if 0 <= tail_start < half // 2:
+        tail = tail[tail_start + 1 :]
+
+    left_out = len(text) - len(head) - len(tail)
+    return f"{head}\n... [{left_out:,} characters left out] ...\n{tail}"
+
+
 def _truncate_by_lines(text: str, target_tokens: int, suffix: str, model: str) -> str:
     lines = text.split("\n")
     result_lines: list[str] = []

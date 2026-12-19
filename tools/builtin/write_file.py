@@ -8,6 +8,7 @@ from tools.base import (
 )
 from pydantic import BaseModel, Field
 
+from tools.search.usages import describe_usages
 from utils.paths import (
     detect_newline,
     ensure_parent_directory,
@@ -101,8 +102,11 @@ class WriteFileTool(Tool):
             action = "Created" if is_new_file else "Updated"
             line_count = len(params.content.splitlines())
 
+            usages = await describe_usages(
+                invocation.cwd, path, old_content, params.content
+            )
             return ToolResult.success_result(
-                f"{action} {path} {line_count} lines",
+                f"{action} {path} {line_count} lines{usages}",
                 diff=FileDiff(
                     path=path,
                     old_content=old_content,

@@ -4,11 +4,8 @@ This folder teaches you two things at once: **how coding agents work in general*
 how this repo builds one**. Every file is a small course on its own. Each one starts with the idea,
 then walks your code line by line, then shows you how to change it.
 
-> Written on 15 Dec 2026, after a bug-fixing round. Behaviour described as "measured" or "verified" comes from
+> Written on 15 Dec 2026, after a bug-fixing round. Course 18 and the changes it describes are from 19 Dec. Behaviour described as "measured" or "verified" comes from
 > running this code with a scripted model. Recipes marked "tested" were run on a copy of the repo.
->
-> The first version of these notes (for the much smaller December 8 codebase) is in [v1/](v1/README.md).
-> Its line numbers no longer match the code.
 
 ---
 
@@ -20,7 +17,7 @@ then walks your code line by line, then shows you how to change it.
 ```powershell
 .venv\Scripts\python.exe -m unittest
 ```
-The second command runs the 92 tests. Run it after every change you make while learning.
+The second command runs the 230 tests. Run it after every change you make while learning.
 
 ---
 
@@ -45,8 +42,9 @@ The second command runs the 92 tests. Run it after every change you make while l
 | 15 | [Bugs and gaps](15-bugs-and-gaps.md) | What was broken, how was it proven, how was it fixed, what is still open? |
 | 16 | [Interview drills](16-interview-drills.md) | Can I locate, predict, build and defend it? |
 | 17 | [Revision sheet](17-revision.md) | Everything on one page the night before |
+| 18 | [Code search](18-code-search.md) | How does it find the right files, and how do we know? |
 
-**Reading order:** 01, then 05, 06, 07 (the heart), then 14. After that, go in any order. Finish
+**Reading order:** 01, then 05, 06, 07 (the heart), then 14 and 18. After that, go in any order. Finish
 with 15 and 16. Keep 17 for revision.
 
 **How to make it stick:** read one section, close it, open the real source file, and explain the
@@ -72,6 +70,8 @@ Learn this table by heart. It is the fastest way to look like you own the repo.
 | Change how it is summarised | `prompts/system.py`, `get_compression_prompt` | `context/compaction.py` |
 | Change what is remembered across sessions | `tools/builtin/memory.py` (write) | `agent/session.py`, `_load_memory` (read) |
 | Change what is saved by `/save` | `agent/persistence.py`, `SessionSnapshot` | `main.py` (`/save`, `/checkpoint`, `/resume`, `/restore`) |
+| Change which files a search shows first | `tools/search/ranking.py` | check with `evals/run_commits.py` |
+| Add a programming language | `codeindex/languages.py` | `requirements.txt`, `tests/test_codeindex.py` |
 | Add a subagent | `tools/subagents.py`: a definition and the list | nothing |
 | Connect an MCP server | `.ai-agent/config.toml`, `[mcp_servers.<name>]` | nothing |
 | Run a script on an event | `.ai-agent/config.toml`, `[[hooks]]` | nothing |

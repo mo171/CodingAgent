@@ -111,7 +111,7 @@ The key is declared with `Field(None, repr=False, exclude=True)` ([`config/confi
 `print(config)` nor `config.to_dict()` **contains the key**, and both can be logged without leaking. A subagent still
 gets it, because `model_copy` copies every field. This is a small, thoughtful decision. Mention it.
 
-`config.api_key` and `config.base_url` are `@property` methods ([`config/config.py:148-154`](../config/config.py#L148-L154)): the TOML value
+`config.api_key` and `config.base_url` are `@property` methods ([`config/config.py:154-160`](../config/config.py#L154-L160)): the TOML value
 first, then the exported variable. The rest of the code never needs to know which one it was.
 
 The file itself is protected in two ways: git ignores it, and `grep` skips it when the agent searches a folder.
@@ -133,7 +133,7 @@ The file itself is protected in two ways: git ignores it, and `grep` skips it wh
 | B28 | `AUTO_EDIT` was spelled `auto-edut`, so the correct spelling was rejected |
 | B29 | A TOML error printed `Invalid TOML in {path}: {e}` literally: the `f` was missing |
 | B30 | After a configuration error, the program crashed a second time |
-| B45 | A relative `--cwd` confused the safety check. `cwd` is now always absolute ([`config/config.py:143`](../config/config.py#L143)) |
+| B45 | A relative `--cwd` confused the safety check. `cwd` is now always absolute ([`config/config.py:149`](../config/config.py#L149)) |
 
 ---
 
@@ -141,7 +141,7 @@ The file itself is protected in two ways: git ignores it, and `grep` skips it wh
 
 ### Add a setting, from start to finish
 Example: make the limit of `grep` (now fixed at 500 matches) adjustable.
-1. **Declare it** in `Config` ([`config/config.py:115`](../config/config.py#L115)):
+1. **Declare it** in `Config` ([`config/config.py:120`](../config/config.py#L120)):
    ```python
    max_grep_lines: int = Field(500, ge=1, description="Most lines grep may return")
    ```

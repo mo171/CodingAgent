@@ -46,7 +46,7 @@ await asyncio.gather(*connection_tasks, return_exceptions=True)
   Verified: a server with a nonsense command ended as `error` while the good one connected.
 
 ### Subprocesses without blocking
-`asyncio.create_subprocess_exec` ([`tools/builtin/shell.py:119`](../tools/builtin/shell.py#L119)) and `create_subprocess_shell`
+`asyncio.create_subprocess_exec` ([`tools/builtin/shell.py:122`](../tools/builtin/shell.py#L122)) and `create_subprocess_shell`
 ([`hooks/hook_system.py:57`](../hooks/hook_system.py#L57)). The first takes a list of arguments. The second takes one string and
 lets the operating system's shell parse it. That difference caused a real Windows bug here: a list gets its double quotes
 escaped in a style `cmd.exe` cannot read. So `shell` now uses the second form on Windows (B21).
@@ -89,7 +89,7 @@ separate methods, so a normal `async with` block cannot span them.
 ## 3. Classes
 
 ### Abstract base class
-`class Tool(abc.ABC)` with `@abc.abstractmethod async def execute` ([`tools/base.py:114-128`](../tools/base.py#L114-L128)).
+`class Tool(abc.ABC)` with `@abc.abstractmethod async def execute` ([`tools/base.py:121-136`](../tools/base.py#L121-L136)).
 Python refuses to create a tool that forgot `execute`, so mistakes appear at start-up, not in the
 middle of a conversation.
 
@@ -99,7 +99,7 @@ This is the cleverest use of Python in the repo. `base.py` declares `name`, `des
 
 | Tool family | How | Where |
 |---|---|---|
-| Built-in | class attribute: `name = "grep"` | [`tools/builtin/grep.py:27`](../tools/builtin/grep.py#L27) |
+| Built-in | class attribute: `name = "grep"` | [`tools/builtin/grep.py:50`](../tools/builtin/grep.py#L50) |
 | Subagent | `@property` computed from its definition | [`tools/subagents.py:30-36`](../tools/subagents.py#L30-L36) |
 | MCP | instance attribute set in `__init__`, and a `schema` property | [`tools/mcp/mcp_tool.py:19-29`](../tools/mcp/mcp_tool.py#L19-L29) |
 
@@ -107,7 +107,7 @@ This is the cleverest use of Python in the repo. `base.py` declares `name`, `des
 tool it has.
 
 ### `@classmethod` factories
-`ToolResult.error_result(...)` and `ToolResult.success_result(...)` ([`tools/base.py:66-82`](../tools/base.py#L66-L82)). They
+`ToolResult.error_result(...)` and `ToolResult.success_result(...)` ([`tools/base.py:71-87`](../tools/base.py#L71-L87)). They
 name the intent, and they make it impossible to build a "successful" result that has an error.
 
 ### Properties with setters, and a bug to learn from
@@ -123,7 +123,7 @@ def temperature(self, value):
 ```
 `@x.setter` means "copy property `x`, replace its setter". Here it copied **`model_name`**, so the
 result had `model_name`'s getter, and `config.temperature` returned the model's name. One wrong word, and
-Python has no reason to complain. The fixed line is [`config/config.py:176`](../config/config.py#L176) (B14).
+Python has no reason to complain. The fixed line is [`config/config.py:182`](../config/config.py#L182) (B14).
 
 ### Operator overloading
 `TokenUsage.__add__` ([`client/response.py:37`](../client/response.py#L37)) is what makes `self.total_usage += usage` work at
@@ -145,17 +145,17 @@ Python has no reason to complain. The fixed line is [`config/config.py:176`](../
 
 ### Pydantic features used here
 - `Field(..., description=...)`: `...` means required. The description is **read by the model**.
-- `Field(120, ge=1, le=600)` ([`tools/builtin/shell.py:52`](../tools/builtin/shell.py#L52)): default plus limits.
+- `Field(120, ge=1, le=600)` ([`tools/builtin/shell.py:53`](../tools/builtin/shell.py#L53)): default plus limits.
 - `default_factory=lambda: os.environ.get("MODEL") or DEFAULT_MODEL` ([`config/config.py:28`](../config/config.py#L28)): worked
   out each time an object is created, not once when the file is imported. Only used when `config.toml` gives no name.
 - `@model_validator(mode="after")` ([`config/config.py:65`](../config/config.py#L65)): checks that involve several fields, such
   as "an MCP server has a command or a URL, not both".
-- `model_json_schema(...)` ([`tools/base.py:173`](../tools/base.py#L173)): writes the schema the model receives.
-- `model_dump(mode="json")` ([`config/config.py:198`](../config/config.py#L198)): turns paths and enums into plain values. The
+- `model_json_schema(...)` ([`tools/base.py:181`](../tools/base.py#L181)): writes the schema the model receives.
+- `model_dump(mode="json")` ([`config/config.py:204`](../config/config.py#L204)): turns paths and enums into plain values. The
   subagent uses it to copy the config.
 
 ### `field(default_factory=dict)`
-`metadata: dict = field(default_factory=dict)` ([`tools/base.py:60`](../tools/base.py#L60)). A plain `= {}` would be shared
+`metadata: dict = field(default_factory=dict)` ([`tools/base.py:65`](../tools/base.py#L65)). A plain `= {}` would be shared
 by every instance, so dataclasses refuse it.
 
 ---
@@ -200,13 +200,13 @@ now has an empty `__init__.py`, which makes it a regular package, so ours is fou
 | `*([x, ""] if x else [])` | [`main.py:45`](../main.py#L45) | Adds items to a list only if there is something to add |
 | `deque(maxlen=20)` | [`context/loop_detector.py:9`](../context/loop_detector.py#L9) | A list that forgets its oldest item by itself |
 | `recent[:n] == recent[n:]` | [`context/loop_detector.py:43`](../context/loop_detector.py#L43) | Are the two halves equal? That is a cycle |
-| `dirs[:] = [...]` | [`tools/builtin/grep.py:125`](../tools/builtin/grep.py#L125) | Changes the list **in place**, so `os.walk` skips those folders. `dirs = [...]` would do nothing |
+| `folders[:] = kept` | [`utils/files.py:80`](../utils/files.py#L80) | Changes the list **in place**, so `os.walk` skips those folders. `folders = kept` would do nothing |
 | `key=lambda p: (not p.is_dir(), p.name.lower())` | [`tools/builtin/list_dir.py:33`](../tools/builtin/list_dir.py#L33) | Folders first, because `False` sorts before `True` |
 | `raise X(...) from e` | [`config/loader.py:45`](../config/loader.py#L45) | Keeps the original error attached |
-| `fnmatch(k.upper(), pattern.upper())` | [`tools/builtin/shell.py:169`](../tools/builtin/shell.py#L169) | Wildcard match, ignoring case |
-| `{"a", b}` against `{"a": b}` | [`tools/registry.py:150`](../tools/registry.py#L150) | A comma where a colon belongs makes a **set**, not a dictionary. Once a real slip here (B34) |
+| `fnmatch(k.upper(), pattern.upper())` | [`tools/builtin/shell.py:173`](../tools/builtin/shell.py#L173) | Wildcard match, ignoring case |
+| `{"a", b}` against `{"a": b}` | [`tools/registry.py:152`](../tools/registry.py#L152) | A comma where a colon belongs makes a **set**, not a dictionary. Once a real slip here (B34) |
 | f-string without the `f` | [`config/loader.py:45`](../config/loader.py#L45) | Prints the braces literally. Once real as well (B29) |
-| binary search on length | [`utils/text.py:81-86`](../utils/text.py#L81-L86) | Finds the longest text that fits a token budget in few steps |
+| binary search on length | [`utils/text.py:101-106`](../utils/text.py#L101-L106) | Finds the longest text that fits a token budget in few steps |
 | `@lru_cache` | [`utils/text.py:6`](../utils/text.py#L6) | Remembers results, so each tokenizer is looked up once |
 | `functools.partial` | [`utils/text.py:19`](../utils/text.py#L19) | Makes a function with some arguments already filled in |
 
@@ -218,7 +218,7 @@ now has an empty `__init__.py`, which makes it a regular package, so ours is fou
 |---|---|
 | `Callable[[ToolConfirmation], bool] \| None` ([`agent/agent.py:16`](../agent/agent.py#L16)) | A function taking a confirmation and returning true or false, or nothing |
 | `AsyncGenerator[AgentEvent, None]` ([`agent/agent.py:39`](../agent/agent.py#L39)) | Yields events; nothing can be sent into it |
-| `dict[str, Any] \| type["BaseModel"]` ([`tools/base.py:123`](../tools/base.py#L123)) | A dictionary, or a Pydantic **class**, not an instance |
+| `dict[str, Any] \| type["BaseModel"]` ([`tools/base.py:131`](../tools/base.py#L131)) | A dictionary, or a Pydantic **class**, not an instance |
 | `tuple[str \| None, TokenUsage \| None]` ([`context/compaction.py:59`](../context/compaction.py#L59)) | A pair, where either may be missing |
 
 `from __future__ import annotations` ([`agent/agent.py:1`](../agent/agent.py#L1)) lets a class mention itself in its own

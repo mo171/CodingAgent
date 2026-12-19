@@ -9,6 +9,7 @@ from tools.base import (
 )
 from pydantic import BaseModel, Field
 
+from tools.search.usages import describe_usages
 from utils.paths import (
     detect_newline,
     ensure_parent_directory,
@@ -173,8 +174,9 @@ class EditTool(Tool):
         elif line_diff < 0:
             diff_msg = f" ({line_diff} lines)"
 
+        usages = await describe_usages(invocation.cwd, path, old_content, new_content)
         return ToolResult.success_result(
-            f"Edited {path}: replaced {replace_count} occurrence(s){diff_msg}",
+            f"Edited {path}: replaced {replace_count} occurrence(s){diff_msg}{usages}",
             diff=FileDiff(path=path, old_content=old_content, new_content=new_content),
             metadata={
                 "path": str(path),

@@ -42,9 +42,9 @@ Serious products add a sandbox: a container, or operating system limits on files
 | Part | Role |
 |---|---|
 | The tool (`get_confirmation`) | **Describes** the action: which files, which command, is it dangerous |
-| [`tools/registry.py:110-142`](../tools/registry.py#L110-L142) | **Carries** that description to the manager and obeys the answer |
+| [`tools/registry.py:112-144`](../tools/registry.py#L112-L144) | **Carries** that description to the manager and obeys the answer |
 | `safety/approval.py` | **Decides**: approved, rejected, or ask |
-| [`ui/tui.py:557`](../ui/tui.py#L557) | **Asks**, with "no" as the default |
+| [`ui/tui.py:558`](../ui/tui.py#L558) | **Asks**, with "no" as the default |
 
 The tool does not decide, and the manager knows nothing about tools. Remember this: **the manager only
 knows what the tool tells it.**
@@ -77,7 +77,7 @@ otherwise ───────────────────────�
 
 ### Two lists for commands
 `DANGEROUS_PATTERNS` and `SAFE_PATTERNS` ([`safety/approval.py:31-76`](../safety/approval.py#L31-L76)) are regular expressions. The shell
-tool has a second, separate `BLOCKED_COMMANDS` list ([`tools/builtin/shell.py:12`](../tools/builtin/shell.py#L12)), checked when it runs.
+tool has a second, separate `BLOCKED_COMMANDS` list ([`tools/builtin/shell.py:13`](../tools/builtin/shell.py#L13)), checked when it runs.
 Verified: even in `yolo`, `shutdown` is blocked by that one.
 
 ---
@@ -138,7 +138,7 @@ wall. Only a sandbox is a wall.
 Today they run without a question, because asking before every web search would be tiring. If you prefer to be
 asked:
 1. `safety/approval.py`: give `ApprovalContext` a field, `kind: str | None = None`.
-2. [`tools/registry.py:120`](../tools/registry.py#L120): pass `kind=tool.kind.value`.
+2. [`tools/registry.py:122`](../tools/registry.py#L122): pass `kind=tool.kind.value`.
 3. In `check_approval`, before the `is_dangerous` check:
    ```python
    if context.kind in {"mcp", "network"} and self.approval_policy in {
@@ -174,8 +174,8 @@ sandbox so that fewer things need asking.
 and no network by default. Outside it, ask.
 
 **Is reading harmless?** No. Reading `.ai-agent/config.toml` puts your API key into the context, and it is sent to
-the model's provider. `grep` skips that file when it searches a folder, but `read_file` has no such protection
-today. The hook in [11](11-hooks.md) that blocks `.env` can block `config.toml` in the same way.
+the model's provider. `grep` names that file and other places for secrets, such as `.env`, but never shows their lines. `read_file` has no such
+protection today. The hook in [11](11-hooks.md) that blocks `.env` can block `config.toml` in the same way.
 
 ## Recall check
 1. Who describes, who decides, who asks?

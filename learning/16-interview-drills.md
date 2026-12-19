@@ -17,18 +17,18 @@ Cover the answer, say yours aloud, then check. Four skills: **locate, predict, b
 | 7 | Where is the final message list built? | [`context/manager.py:144`](../context/manager.py#L144) |
 | 8 | Where is the 80% threshold? | [`context/manager.py:165`](../context/manager.py#L165) |
 | 9 | Where are old tool results cleared? | [`context/manager.py:240`](../context/manager.py#L240) |
-| 10 | Where is the summary template? | [`prompts/system.py:290`](../prompts/system.py#L290) |
+| 10 | Where is the summary template? | [`prompts/system.py:301`](../prompts/system.py#L301) |
 | 11 | Where is the order of prompt sections? | [`prompts/system.py:7`](../prompts/system.py#L7) |
-| 12 | Where is a tool's schema generated? | [`tools/base.py:168`](../tools/base.py#L168) |
-| 13 | Where do validation, hooks and approval happen? | [`tools/registry.py:64`](../tools/registry.py#L64) |
-| 14 | Where is the list of built-in tools? | [`tools/builtin/__init__.py:28`](../tools/builtin/__init__.py#L28) |
+| 12 | Where is a tool's schema generated? | [`tools/base.py:176`](../tools/base.py#L176) |
+| 13 | Where do validation, hooks and approval happen? | [`tools/registry.py:66`](../tools/registry.py#L66) |
+| 14 | Where is the list of built-in tools? | [`tools/builtin/__init__.py:31`](../tools/builtin/__init__.py#L31) |
 | 15 | Where are custom tools loaded? | [`tools/discovery.py:48`](../tools/discovery.py#L48) |
-| 16 | Where does a subagent start? | [`tools/subagents.py:96`](../tools/subagents.py#L96) |
+| 16 | Where does a subagent start? | [`tools/subagents.py:111`](../tools/subagents.py#L111) |
 | 17 | Where are MCP tools renamed? | [`tools/mcp/mcp_manager.py:71`](../tools/mcp/mcp_manager.py#L71) |
 | 18 | Where is the MCP transport chosen? | [`tools/mcp/client.py:50`](../tools/mcp/client.py#L50) |
 | 19 | Where is "approved or not" decided? | [`safety/approval.py:153`](../safety/approval.py#L153) |
-| 20 | Where is the person asked? | [`ui/tui.py:557`](../ui/tui.py#L557) |
-| 21 | Where are secrets removed for the shell? | [`tools/builtin/shell.py:161`](../tools/builtin/shell.py#L161) |
+| 20 | Where is the person asked? | [`ui/tui.py:558`](../ui/tui.py#L558) |
+| 21 | Where are secrets removed for the shell? | [`tools/builtin/shell.py:165`](../tools/builtin/shell.py#L165) |
 | 22 | Where are hooks run? | [`hooks/hook_system.py:50`](../hooks/hook_system.py#L50) |
 | 23 | Where are the TOML files merged? | [`config/loader.py:75`](../config/loader.py#L75) |
 | 24 | Where is the data folder chosen? | [`config/loader.py:22`](../config/loader.py#L22) |
@@ -130,7 +130,7 @@ class AgentTests(unittest.TestCase):
         self.assertEqual([m["role"] for m in requests[1]["messages"]], ["system", "user", "assistant", "tool"])
         self.assertIn("hello", requests[1]["messages"][-1]["content"])
 ```
-The repo now contains a fuller version of this idea: `tests/helpers.py` and 92 tests. Still, learn to write this
+The repo now contains a fuller version of this idea: `tests/helpers.py` and 230 tests. Still, learn to write this
 small one from memory.
 
 **Say:** *"The model is the only unpredictable part, so I replace it with a script. Then the loop is
@@ -175,9 +175,9 @@ and the accumulator kept only the first because of an indentation mistake. We re
 stream, then fixed it." Before you tell this story, do Exercise 2, so that you can answer every follow-up question.
 
 **How do you know it works?**
-"There are 92 tests with a scripted model, so they are fast and need no network. They were also run against the old
-code, where more than 50 failed, so they really detect the bugs. What is missing is an evaluation set that
-measures success rate, turns and cost with a real model."
+"There are 230 tests with a scripted model, so they need no network. The first 92 were also run against the old
+code, where more than 50 failed, so they really detect the bugs. Search is scored separately, on real
+commits. What is missing is an evaluation that measures success rate, turns and cost with a real model."
 
 **How would it scale to many users?**
 "The loop waits most of the time, so one process can serve many sessions. Each already has its own

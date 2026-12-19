@@ -4,7 +4,7 @@ This is the course to know best. Tools are what turn a model into an agent, and 
 system is its strongest piece of design.
 
 **You will learn:** what a tool is to a model, why `base.py`, `registry.py` and `discovery.py` each
-exist, how one tool call travels through every layer, what all 11 tools do, and how to add your own.
+exist, how one tool call travels through every layer, what all 13 tools do, and how to add your own.
 
 ---
 
@@ -26,8 +26,8 @@ use the tool and how to fill it in. So the description is not documentation. **I
 3. **Output that fits the window.** Limits, paging, and a note when something was cut.
 4. **Errors that teach.** "Not found" is weak. "old_string found 3 times: add context or set
    replace_all" tells the model its next move.
-5. **No overlap.** More tools is not better. Every schema costs tokens on every call. The 13 schemas
-   here measure about 1,900 tokens.
+5. **No overlap.** More tools is not better. Every schema costs tokens on every call. The 15 schemas
+   here (13 tools, 2 subagents) measure about 2,600 tokens.
 
 ---
 
@@ -40,7 +40,7 @@ Imagine an airport.
 | `tools/base.py` | The passport standard | *What is a tool?* | Every tool has a different shape, and the loop needs special cases |
 | `tools/builtin/*.py` | The passengers | *What can it do?* | Nothing to run |
 | `tools/builtin/__init__.py` | The passenger list | *Which ones ship with the app?* | The registry would have to know every file |
-| `tools/registry.py` | Check-in and security | *Find it, check it, run it* | Validation, hooks and approval copied into 11 tools |
+| `tools/registry.py` | Check-in and security | *Find it, check it, run it* | Validation, hooks and approval copied into 13 tools |
 | `tools/discovery.py` | Visa on arrival | *Are there tools from outside?* | Users would have to edit this repo to add one |
 | `tools/mcp/mcp_tool.py` | An interpreter | *Is it from another program?* | Remote tools would need their own loop |
 | `tools/subagents.py` | A travel agency | *Is it really another agent?* | Delegation would need special handling |
@@ -52,7 +52,7 @@ so `agent.py` never needs to know what any tool does.
 
 ## Part 3: `base.py`, the contract
 
-### The `Tool` class ([`tools/base.py:114-202`](../tools/base.py#L114-L202))
+### The `Tool` class ([`tools/base.py:121-210`](../tools/base.py#L121-L210))
 
 | Member | Who provides it | Who uses it |
 |---|---|---|
@@ -72,10 +72,10 @@ A new tool provides five things and inherits four. That is why tools are so shor
 
 | Class | Direction | Holds |
 |---|---|---|
-| `ToolInvocation` ([`tools/base.py:94`](../tools/base.py#L94)) | into the tool | `params` and `cwd` |
-| `ToolResult` ([`tools/base.py:56`](../tools/base.py#L56)) | out of the tool | `success`, `output`, `error`, `metadata`, `truncated`, `diff`, `exit_code` |
-| `ToolConfirmation` ([`tools/base.py:103`](../tools/base.py#L103)) | tool to human | what is about to happen, with a diff or command |
-| `FileDiff` ([`tools/base.py:23`](../tools/base.py#L23)) | inside the other two | old and new text; `to_diff()` makes a unified diff |
+| `ToolInvocation` ([`tools/base.py:101`](../tools/base.py#L101)) | into the tool | `params` and `cwd` |
+| `ToolResult` ([`tools/base.py:61`](../tools/base.py#L61)) | out of the tool | `success`, `output`, `error`, `metadata`, `truncated`, `diff`, `exit_code` |
+| `ToolConfirmation` ([`tools/base.py:110`](../tools/base.py#L110)) | tool to human | what is about to happen, with a diff or command |
+| `FileDiff` ([`tools/base.py:28`](../tools/base.py#L28)) | inside the other two | old and new text; `to_diff()` makes a unified diff |
 
 **A result has two audiences.** Understand this and you understand the design:
 
@@ -84,16 +84,16 @@ ToolResult ─┬─ to_model_output() ──▶ the MODEL   output, or "Error: 
             └─ metadata, diff, exit_code, truncated ──▶ the HUMAN, through the UI
 ```
 The model gets text worth its tokens. The person gets a coloured diff. `to_model_output` is
-[`tools/base.py:84-90`](../tools/base.py#L84-L90).
+[`tools/base.py:89-97`](../tools/base.py#L89-L97).
 
 ### One schema, two jobs
-A tool writes this once ([`tools/builtin/shell.py:50-55`](../tools/builtin/shell.py#L50-L55)):
+A tool writes this once ([`tools/builtin/shell.py:51-56`](../tools/builtin/shell.py#L51-L56)):
 ```python
 class ShellParams(BaseModel):
     command: str = Field(..., description="The shell command to execute")
     timeout: int = Field(120, ge=1, le=600, description="Timeout in seconds (default: 120)")
 ```
-**Job 1: tell the model.** `to_openai_schema` ([`tools/base.py:168`](../tools/base.py#L168)) turns it into JSON:
+**Job 1: tell the model.** `to_openai_schema` ([`tools/base.py:176`](../tools/base.py#L176)) turns it into JSON:
 ```json
 {"name": "shell", "description": "Execute a shell command. ...",
  "parameters": {"type": "object",
@@ -101,7 +101,7 @@ class ShellParams(BaseModel):
                   "timeout": {"type": "integer", "default": 120, "minimum": 1, "maximum": 600}},
    "required": ["command"]}}
 ```
-**Job 2: check the model.** `validate_params` ([`tools/base.py:130`](../tools/base.py#L130)) builds `schema(**params)` and turns
+**Job 2: check the model.** `validate_params` ([`tools/base.py:138`](../tools/base.py#L138)) builds `schema(**params)` and turns
 each problem into a sentence: `Parameter 'command': Field required`.
 
 Because both come from one class, what you promise and what you check **can never disagree**.
@@ -109,12 +109,12 @@ Because both come from one class, what you promise and what you check **can neve
 If a params class contains another Pydantic model, its description travels along in `$defs`. Still, keep
 parameters flat where you can: models fill in simple shapes more reliably.
 
-`schema` may also be a plain dictionary ([`tools/base.py:189-200`](../tools/base.py#L189-L200)). That path is for MCP tools, which
+`schema` may also be a plain dictionary ([`tools/base.py:197-208`](../tools/base.py#L197-L208)). That path is for MCP tools, which
 arrive with JSON schemas already made. Dictionary schemas are not validated here: `validate_params`
 returns no errors for them, and the remote server does the checking.
 
 ### Is this tool risky?
-`is_mutating` ([`tools/base.py:148`](../tools/base.py#L148)) says yes for write, shell, network and memory. It receives `params`
+`is_mutating` ([`tools/base.py:156`](../tools/base.py#L156)) says yes for write, shell, network and memory. It receives `params`
 so that a tool could answer differently per call, though none does yet. Subagents and MCP tools
 override it to always say yes, because nobody can be sure what they will do.
 
@@ -123,20 +123,20 @@ override it to always say yes, because nobody can be sure what they will do.
 ## Part 4: `registry.py`, the gatekeeper
 
 ### Two dictionaries
-`_tools` and `_mcp_tools` ([`tools/registry.py:17-18`](../tools/registry.py#L17-L18)). `get` looks in `_tools` first, so a local tool
+`_tools` and `_mcp_tools` ([`tools/registry.py:19-20`](../tools/registry.py#L19-L20)). `get` looks in `_tools` first, so a local tool
 beats an MCP tool with the same name.
 
-Registering a name twice replaces the first and logs a warning ([`tools/registry.py:22`](../tools/registry.py#L22)). That is a
+Registering a name twice replaces the first and logs a warning ([`tools/registry.py:24`](../tools/registry.py#L24)). That is a
 feature: a custom tool named `grep` overrides the built-in one.
 
 ### What the model is allowed to see
-`get_tools` ([`tools/registry.py:47-56`](../tools/registry.py#L47-L56)) joins both dictionaries and applies `allowed_tools`, if set.
-`get_schemas` converts them. This is how a subagent gets only four tools.
+`get_tools` ([`tools/registry.py:49-58`](../tools/registry.py#L49-L58)) joins both dictionaries and applies `allowed_tools`, if set.
+`get_schemas` converts them. This is how a subagent gets only six tools.
 
 **Hiding is not forbidding.** A model can still ask for a tool it was not shown. So `invoke` checks the same
-rule again ([`tools/registry.py:74`](../tools/registry.py#L74)). It did not always: once, a "read-only" subagent could write files (B7).
+rule again ([`tools/registry.py:76`](../tools/registry.py#L76)). It did not always: once, a "read-only" subagent could write files (B7).
 
-### `invoke`: the only door ([`tools/registry.py:64-154`](../tools/registry.py#L64-L154))
+### `invoke`: the only door ([`tools/registry.py:66-156`](../tools/registry.py#L66-L156))
 
 ```
 name, params
@@ -159,7 +159,7 @@ Every failure becomes a `ToolResult` the model can read. One place for validatio
 error handling means a new tool gets all four for free.
 
 ### Building the default set
-`create_default_registry` ([`tools/registry.py:157`](../tools/registry.py#L157)): one instance of each built-in class, then one
+`create_default_registry` ([`tools/registry.py:159`](../tools/registry.py#L159)): one instance of each built-in class, then one
 `SubagentTool` per definition.
 
 ---
@@ -190,11 +190,11 @@ Follow `grep(pattern="TODO")` from birth to result.
 | # | What | Where |
 |---|---|---|
 | **At start-up** | | |
-| 1 | `GrepTool` is listed | [`tools/builtin/__init__.py:35`](../tools/builtin/__init__.py#L35) |
-| 2 | An instance is registered under `"grep"` | [`tools/registry.py:161`](../tools/registry.py#L161) |
+| 1 | `GrepTool` is listed | [`tools/builtin/__init__.py:38`](../tools/builtin/__init__.py#L38) |
+| 2 | An instance is registered under `"grep"` | [`tools/registry.py:165`](../tools/registry.py#L165) |
 | 3 | Its name and first 100 characters of description go into the system prompt | [`prompts/system.py:238-242`](../prompts/system.py#L238-L242) |
 | **Each turn** | | |
-| 4 | Its full schema is produced | [`agent/agent.py:56`](../agent/agent.py#L56), [`tools/base.py:168`](../tools/base.py#L168) |
+| 4 | Its full schema is produced | [`agent/agent.py:56`](../agent/agent.py#L56), [`tools/base.py:176`](../tools/base.py#L176) |
 | 5 | The client wraps it as a `function` | [`client/llm_client.py:57`](../client/llm_client.py#L57) |
 | 6 | It is sent with the conversation | [`client/llm_client.py:100`](../client/llm_client.py#L100) |
 | **The model decides** | | |
@@ -204,10 +204,10 @@ Follow `grep(pattern="TODO")` from birth to result.
 | **It runs** | | |
 | 10 | The UI shows "running" | [`main.py:189`](../main.py#L189) |
 | 11 | The registry checks and executes | [`agent/agent.py:140`](../agent/agent.py#L140) |
-| 12 | `GrepParams(**invocation.params)` gives typed values | [`tools/builtin/grep.py:37`](../tools/builtin/grep.py#L37) |
-| 13 | `ToolResult.success_result(text, metadata=…)` | [`tools/builtin/grep.py:111`](../tools/builtin/grep.py#L111) |
+| 12 | `GrepParams(**invocation.params)` gives typed values | [`tools/builtin/grep.py:68`](../tools/builtin/grep.py#L68) |
+| 13 | `ToolResult.success_result(text, metadata=…)` | [`tools/builtin/grep.py:107`](../tools/builtin/grep.py#L107) |
 | **It comes back** | | |
-| 14 | Human: panel with match count | [`main.py:198`](../main.py#L198), [`ui/tui.py:385`](../ui/tui.py#L385) |
+| 14 | Human: panel with match count | [`main.py:198`](../main.py#L198), [`ui/tui.py:386`](../ui/tui.py#L386) |
 | 15 | Model: `to_model_output()` becomes a `tool` message | [`agent/agent.py:157`](../agent/agent.py#L157), [`agent/agent.py:163`](../agent/agent.py#L163) |
 | 16 | The next model call includes it | [`agent/agent.py:62`](../agent/agent.py#L62) |
 
@@ -216,22 +216,23 @@ through the `tools` field (4 to 6). The full one is what it uses to fill in argu
 
 ---
 
-## Part 7: The 11 built-in tools
+## Part 7: The 13 built-in tools
 
 Each file has the same shape: a `Params` class, then a `Tool` class with five members.
 
 ### `read_file` (`tools/builtin/read_file.py`)
-**Params:** `path`, `offset` (first line, from 1), `limit`.
+**Params:** `path`, `offset` (first line, from 1), `limit`, `symbol` (read just one function or class).
 **How:** checks it exists, is a file, is under 10 MB and is not binary. Reads UTF-8, falling back to
 Latin-1. Takes the slice, adds line numbers, caps at 25,000 tokens.
 **Why line numbers?** The model can cite them, and ask for `offset=200` next.
+**Large code files** (over 5,000 tokens) return their outline first, unless a part was asked for.
 **Nice touch:** `Showing lines 1-50 of 900` tells the model there is more.
 Asking for lines past the end gives an error that says how long the file is.
 
 ### `write_file` (`tools/builtin/write_file.py`)
 **Params:** `path`, `content`, `create_directories` (default true).
 **How:** remembers the old text, writes the new, returns a diff.
-**Safety:** overwriting sets `is_dangerous=True` ([`tools/builtin/write_file.py:71`](../tools/builtin/write_file.py#L71)), so you are asked.
+**Safety:** overwriting sets `is_dangerous=True` ([`tools/builtin/write_file.py:72`](../tools/builtin/write_file.py#L72)), so you are asked.
 Creating a new file does not.
 
 ### `edit` (`tools/builtin/edit_file.py`)
@@ -240,7 +241,7 @@ Creating a new file does not.
 
 | Situation | Response |
 |---|---|
-| Text not found | Error listing up to three **similar lines** with numbers ([`tools/builtin/edit_file.py:186`](../tools/builtin/edit_file.py#L186)) |
+| Text not found | Error listing up to three **similar lines** with numbers ([`tools/builtin/edit_file.py:188`](../tools/builtin/edit_file.py#L188)) |
 | Found more than once | Error asking for more context, or `replace_all` |
 | Empty `old_string` on an existing file | Error pointing to `write_file` |
 
@@ -250,12 +251,15 @@ the repo. Copy their style.
 **Line endings:** the file keeps the ones it had. Otherwise git would show every line as changed. The helpers are
 [`utils/paths.py:48`](../utils/paths.py#L48) and [`utils/paths.py:59`](../utils/paths.py#L59).
 
+**Who uses this?** When a signature changes or a name disappears, the result lists the likely callers
+([`tools/search/usages.py`](../tools/search/usages.py)). `write_file` does the same. See [18](18-code-search.md), Part 6.
+
 ### `shell` (`tools/builtin/shell.py`)
 **Params:** `command`, `timeout` (1 to 600, default 120), `cwd`.
 **How:** checks a blocked list, removes secrets from the environment, runs through `cmd.exe` or `bash`,
 enforces the timeout, returns output, errors and exit code.
 **Secrets:** any variable matching `*KEY*`, `*TOKEN*` or `*SECRET*` is dropped
-([`tools/builtin/shell.py:161-178`](../tools/builtin/shell.py#L161-L178)). Verified: an exported `API_KEY` is not
+([`tools/builtin/shell.py:165-182`](../tools/builtin/shell.py#L165-L182)). Verified: an exported `API_KEY` is not
 visible to commands. A key in `config.toml` is never in the environment at all.
 **Cap:** 30,000 characters. The middle is cut, because the error or test result usually comes last.
 **Timeout and Ctrl+C** stop the whole process tree ([`utils/process.py:7`](../utils/process.py#L7)). Stopping only the shell would leave the
@@ -278,6 +282,15 @@ pages: `output_mode="files_with_matches"` or `"content"`.
 ### `glob` (`tools/builtin/glob.py`)
 **Params:** `pattern`, `path`. Files only, code first, at most 100 names, the rest counted by folder. Files that git
 ignores are left out, unless the pattern starts with their folder.
+
+### `search_code` (`tools/builtin/code_search.py`)
+**Params:** `query` (plain words), `path`, `limit`. Finds functions and classes through the index in `codeindex/`. Also
+finds other forms of a word. Whether it stays depends on a test with a real model: see [18](18-code-search.md).
+
+### `code_outline` (`tools/builtin/code_search.py`)
+**Params:** `path`. For a file: its classes and functions with line numbers. For a folder: its files with their main names,
+shortened to about 1,000 tokens, plus the files that others use most.
+Both tools disappear with `[code_index] enabled = false`.
 
 ### `web_search` (`tools/builtin/web_search.py`)
 **Params:** `query`, `max_results`. Uses DuckDuckGo, limited to the past year. Returns titles, links and
@@ -302,7 +315,7 @@ repeated back, which keeps long tasks on track.
 
 | Tool | Kind | Mutating | Asks you, by default |
 |---|---|---|---|
-| `read_file`, `list_dir`, `grep`, `glob` | read | no | never |
+| `read_file`, `list_dir`, `grep`, `glob`, `search_code`, `code_outline` | read | no | never |
 | `write_file` | write | yes | when overwriting, or outside the folder |
 | `edit` | write | yes | only outside the folder |
 | `shell` | shell | yes | for every command not on the safe list |
@@ -377,7 +390,7 @@ class FileInfoTool(Tool):
         )
 ```
 2. In `tools/builtin/__init__.py`: import it, and add `FileInfoTool` to the list returned at
-   [`tools/builtin/__init__.py:28-41`](../tools/builtin/__init__.py#L28-L41).
+   [`tools/builtin/__init__.py:31-46`](../tools/builtin/__init__.py#L31-L46).
 
 Done. Schema, validation, hooks, approval and a screen panel all work. Tested output:
 `a.txt: 17 bytes, 3 lines, modified 2026-12-15T17:27:45`.
@@ -400,7 +413,7 @@ Done. Schema, validation, hooks, approval and a screen panel all work. Tested ou
 |---|---|
 | Remove a tool for everyone | Delete it from the list in `tools/builtin/__init__.py` |
 | Limit tools for one project | `allowed_tools = ["read_file", "grep"]` in `config.toml`, above any `[section]` |
-| Give a tool its own screen panel | A new `elif name == …` in [`ui/tui.py:244`](../ui/tui.py#L244) |
+| Give a tool its own screen panel | A new `elif name == …` in [`ui/tui.py:245`](../ui/tui.py#L245) |
 | Give a tool access to settings | Already there: `self.config` |
 | Let a tool remember things during a session | Keep state on `self`, as `TodosTool` does at [`tools/builtin/todo.py:21`](../tools/builtin/todo.py#L21) |
 

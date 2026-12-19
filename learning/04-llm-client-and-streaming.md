@@ -104,7 +104,7 @@ level of indentation** (B2). Tell it as: *a bug that depended on who you talked 
 ### Parsing arguments defensively
 [`client/response.py:85-97`](../client/response.py#L85-L97). Empty text becomes `{}`. Broken JSON, or JSON that is not an object, becomes
 `{"raw_arguments": "..."}` rather than an exception. The registry looks for that key
-([`tools/registry.py:82`](../tools/registry.py#L82)) and answers *"Arguments must be a JSON object"*. The model reads that and can try
+([`tools/registry.py:84`](../tools/registry.py#L84)) and answers *"Arguments must be a JSON object"*. The model reads that and can try
 again. **A model mistake should become a message to the model, not a crash.**
 
 ### Retries

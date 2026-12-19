@@ -1,6 +1,6 @@
 # 15 · Bugs and gaps
 
-**Everything in sections A to E was fixed on 15 Dec 2026, unless it says *open*.** Each bug was first reproduced by
+**Everything in sections A to E was fixed, unless it says *open*:** on 15 Dec 2026, and B53 to B60 on 19 Dec. Each bug was first reproduced by
 running the real code, then fixed, then covered by a test. The proof that the tests are worth something: more
 than 50 of their checks fail on the old code, and none on the new.
 
@@ -196,6 +196,22 @@ worse, although every test passed:
 **The lesson:** passing tests prove only what they test. After a big change, run the same actions on the old and
 the new version, and explain every difference.
 
+### Found while building code search (19 Dec 2026)
+Links would not help here: the code is gone. `git show 5f0231f` and `git show 768277e` contain the fixes.
+
+| Bug | Problem | Fix |
+|---|---|---|
+| **B53** | `grep` read only the first 500 files, and "no matches" sounded like "it does not exist" | All files of the project, and a note if there are too many |
+| **B54** | `grep` stopped after 500 matches. In a project with two halves, the second one never appeared | Search everything, then show the best |
+| **B55** | `grep` ignored `.gitignore`. One search returned 28,000 tokens, mostly built files | One list of files, from git ([`utils/files.py`](../utils/files.py)) |
+| **B56** | `grep` sent lines of `.env` files to the model | Only the number of matches is shown |
+| **B57** | Long shell output was cut at the end, where the error is. Errors were sent twice | Cut the middle, send once |
+| **B58** | MCP and custom tools could fill the whole context | At most 150,000 characters for any tool |
+| **B59** | Nothing was pruned during the first request, however long. Without that rule, results could be cleared *before* the model had read them | Prune always, but never what comes after the last answer |
+| **B60** | Subagents started MCP servers that they were not allowed to use | Only the allowed ones |
+
+**B59 is the one to tell:** the first plan for fixing it would have been worse than the bug. That was caught by asking who has read a message, not how old it is.
+
 ## E. Small things
 
 | Bug | Where | Problem |
@@ -223,7 +239,7 @@ the new version, and explain every difference.
 | Parallel tools | Slower than it could be | Recipe in [05](05-agent-and-react-loop.md) |
 | Spending limit | `max_turns = 100` can be expensive | `total_usage` in the loop |
 | Autosave | Closing loses the conversation | `run_interactive` |
-| Evaluation | No way to know if a change helped | A set of tasks with automatic checks |
+| Evaluation with a real model | Search is scored on commits, but not how well a model uses it | `evals/run_tool_choice.py` is ready. It needs about 100 requests |
 | Logging | Errors inside tools are hard to see | Write each event to a JSONL file |
 | Asking before MCP tools | They run without a question | Recipe in [13](13-safety-and-approval.md) |
 | Tests on macOS | The suite passes on Windows (Python 3.14) and Linux (3.10 and 3.13). Nobody has run it on a Mac | Run `python -m unittest` there once |

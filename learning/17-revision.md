@@ -12,7 +12,7 @@ approve, run, hook) → results to history → repeat. No tool call means done. 
 
 | | |
 |---|---|
-| Built-in tools / subagents | 11 / 2 |
+| Built-in tools / subagents | 13 / 2 |
 | `max_turns` | 100. Investigator 20, reviewer 10 |
 | Subagent time limit | 600 s / 300 s |
 | Context window default | 256,000 tokens |
@@ -24,10 +24,9 @@ approve, run, hook) → results to history → repeat. No tool call means done. 
 | `web_fetch` limit | 100 KB |
 | `grep` / `glob` limits | about 1,500 tokens, best files first / 100 names |
 | Loop detector | last 20 actions, 3 repeats, cycles of 2 or 3 |
-| `grep` output | 500 matches, 500 characters per line |
-| Tests | 92 |
+| Tests | 230 |
 | Hook / MCP start time limit | 30 s / 10 s |
-| System prompt / tool schemas | about 3,100 / 1,900 tokens |
+| System prompt / tool schemas | about 3,200 / 2,600 tokens |
 
 ## 3. Files, one line each
 
@@ -48,6 +47,9 @@ approve, run, hook) → results to history → repeat. No tool call means done. 
 | `tools/registry.py` | find, check, run |
 | `tools/discovery.py` | tools from outside |
 | `tools/subagents.py` | an agent as a tool |
+| `tools/search/*` | rank, report, outline, who uses this |
+| `codeindex/*` | syntax trees and the SQLite index |
+| `utils/files.py` | which files belong to a project |
 | `tools/mcp/*` | connect, manage, adapt |
 | `safety/approval.py` | may it run? |
 | `hooks/hook_system.py` | your scripts on events |
@@ -194,10 +196,10 @@ memory → system prompt.
 | Cyclic or acyclic? | Cyclic loop, append-only history |
 | Multi-threaded? | No. One thread, one event loop |
 | Running tools in parallel? | No. One after another |
-| Using a vector database? | No. A JSON file |
+| Using a vector database? | No. Memory is a JSON file, code search is BM25. Vectors were tested and added too little |
 | Using a framework? | No. `openai` for the API and `fastmcp` for MCP |
 | Sandboxed? | No |
-| Tested? | Yes, 92 tests with a scripted model. No evaluation with a real one |
+| Tested? | Yes, 230 tests with a scripted model. Search is scored on real commits. A real model has only seen 7 prompts, before the new `grep` |
 
 ## 10. Bugs worth telling
 
@@ -223,5 +225,6 @@ Each has a symptom, a cause, a proof, a fix and a test. That is a complete inter
 | add an event | `agent/events.py` → `agent/agent.py` → `main.py` → `ui/tui.py` |
 | change behaviour | `prompts/system.py` |
 | change context rules | `context/manager.py` |
+| change search results | `tools/search/ranking.py`, then `evals/run_commits.py` |
 | change permissions | `safety/approval.py` |
 | change the loop | `agent/agent.py` |

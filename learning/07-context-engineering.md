@@ -46,11 +46,11 @@ Tool schemas travel beside it in the `tools` field and cost tokens too.
 
 | Piece | Measured size | Changes? |
 |---|---|---|
-| System prompt | about 3,100 tokens | Fixed for the session |
-| Tool schemas (13 tools) | about 1,900 tokens | Fixed, unless tools are added |
+| System prompt | about 3,200 tokens | Fixed for the session |
+| Tool schemas (13 tools, 2 subagents) | about 2,600 tokens | Fixed, unless tools are added |
 | Conversation | grows | Added to every turn |
 
-So about 5,000 tokens are used before you type anything.
+So about 5,800 tokens are used before you type anything.
 
 ### How the system prompt is assembled
 `get_system_prompt` ([`prompts/system.py:7-39`](../prompts/system.py#L7-L39)), in this order:
@@ -110,7 +110,7 @@ tokens in use
 
 ## Part 4: Pruning, line by line
 
-`prune_tool_outputs` ([`context/manager.py:240-273`](../context/manager.py#L240-L273)). Runs at the end of every turn. No model call.
+`prune_tool_outputs` ([`context/manager.py:240-274`](../context/manager.py#L240-L274)). Runs at the end of every turn. No model call.
 
 **Why tool results?** They are the bulkiest messages and the first to go stale. And they can be fetched
 again: the file is still on disk. The model keeps the record *that* it read the file, and loses only the
@@ -134,7 +134,7 @@ the line.
 request and charge much less for it. Changing an old message breaks the cache from that point on. So
 prune rarely and in bulk, not a little every turn.
 
-**Why stop at an already pruned message ([`context/manager.py:252`](../context/manager.py#L252))?** Everything older was handled last
+**Why stop at an already pruned message ([`context/manager.py:253`](../context/manager.py#L253))?** Everything older was handled last
 time.
 
 ---
@@ -153,7 +153,7 @@ results of the coming turn. And the number is from the *previous* call, so it is
 2. Ask the model for a summary using a strict template, without streaming or tools.
 3. On any failure, return nothing, and carry on with the full history.
 
-**The template** ([`prompts/system.py:290`](../prompts/system.py#L290)) has seven headings: original goal, completed actions, current
+**The template** ([`prompts/system.py:301`](../prompts/system.py#L301)) has seven headings: original goal, completed actions, current
 state, work in progress, remaining tasks, next step, key context. Each prevents a known failure:
 
 | Without it the agent would… | Heading |
@@ -207,8 +207,8 @@ uses binary search to find the longest prefix that does.
 | Prune sooner or later | `PRUNE_PROTECT_TOKENS`, `PRUNE_MINIMUM_TOKENS` at [`context/manager.py:40-41`](../context/manager.py#L40-L41) |
 | Summarise at 70% | `0.8` at [`context/manager.py:165`](../context/manager.py#L165) |
 | Match a smaller model | `[model]` `context_window = 32000` in `config.toml`. **Do this whenever you change model** |
-| Change what a summary keeps | `get_compression_prompt`, [`prompts/system.py:290`](../prompts/system.py#L290) |
-| Never prune one tool's results | Store the tool name on `MessageItem` and skip it at [`context/manager.py:251`](../context/manager.py#L251) |
+| Change what a summary keeps | `get_compression_prompt`, [`prompts/system.py:301`](../prompts/system.py#L301) |
+| Never prune one tool's results | Store the tool name on `MessageItem` and skip it at [`context/manager.py:252`](../context/manager.py#L252) |
 | Add a section to the system prompt | Write `_get_x_section()` in `prompts/system.py` and append it in `get_system_prompt` |
 | Add something to every request | `get_messages`, [`context/manager.py:144`](../context/manager.py#L144) |
 

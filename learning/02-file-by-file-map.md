@@ -90,7 +90,7 @@ turns the model's JSON string into a dictionary.
 
 ## `context/` and `prompts/`: what the model sees
 
-### `context/manager.py` (277 lines)
+### `context/manager.py` (278 lines)
 **Job:** owns the message list. Course: [07](07-context-engineering.md).
 
 | Where | Symbol | Notes |
@@ -108,51 +108,60 @@ turns the model's JSON string into a dictionary.
 ### `context/loop_detector.py` (49 lines)
 **Job:** remembers the last 20 actions and reports three identical ones, or a repeating cycle.
 
-### `prompts/system.py` (333 lines)
+### `prompts/system.py` (344 lines)
 **Job:** every word of instruction. `get_system_prompt` ([`prompts/system.py:7`](../prompts/system.py#L7)) joins up to nine
-sections. Also holds the compaction prompt ([`prompts/system.py:290`](../prompts/system.py#L290)) and the loop-breaker prompt
-([`prompts/system.py:319`](../prompts/system.py#L319)).
+sections. Also holds the compaction prompt ([`prompts/system.py:301`](../prompts/system.py#L301)) and the loop-breaker prompt
+([`prompts/system.py:330`](../prompts/system.py#L330)).
 **Change it when:** you want different behaviour. No other file gives so much effect per character.
 
 ---
 
 ## `tools/`: what the agent can do
 
-### `tools/base.py` (202 lines)
+### `tools/base.py` (210 lines)
 **Job:** the contract. `Tool` is the parent of every tool, and `ToolInvocation`, `ToolResult`,
 `ToolConfirmation` and `FileDiff` are what goes in and comes out. Course: [06](06-tools.md).
 
-### `tools/registry.py` (166 lines)
+### `tools/registry.py` (170 lines)
 **Job:** the phone book and the gatekeeper. It maps names to tools, and `invoke`
-([`tools/registry.py:64`](../tools/registry.py#L64)) is the only door to running one.
+([`tools/registry.py:66`](../tools/registry.py#L66)) is the only door to running one.
 
 ### `tools/discovery.py` (74 lines)
 **Job:** loads Python files from `.ai-agent/tools/` and registers any `Tool` classes inside.
 
-### `tools/subagents.py` (166 lines)
+### `tools/subagents.py` (191 lines)
 **Job:** a tool whose `execute` runs a whole new `Agent`. Course: [09](09-subagents.md).
 
 ### `tools/mcp/` (three files)
 **Job:** `client.py` holds one connection, `mcp_manager.py` holds all of them, `mcp_tool.py` makes a
 remote tool look like a local one. Course: [10](10-mcp.md).
 
-### `tools/builtin/` (11 tools)
+### `tools/search/` (five files)
+**Job:** what `grep`, `read_file` and `edit` share: ranking files, writing results, outlines, and who uses a function. Course:
+[18](18-code-search.md).
+
+### `codeindex/` (six files)
+**Job:** turns source files into symbols and keeps them in an SQLite file. Used by `search_code` and `code_outline`, and its parser also by
+`tools/search/`. Nothing else depends on it: without its packages, the agent still works. Course: [18](18-code-search.md).
+
+### `tools/builtin/` (13 tools)
 
 | File | Tool name | Kind | One line |
 |---|---|---|---|
-| `read_file.py` | `read_file` | read | Numbered lines, with paging and a token cap |
+| `read_file.py` | `read_file` | read | Numbered lines, one function, or the outline of a large file |
 | `write_file.py` | `write_file` | write | Create or overwrite a whole file |
-| `edit_file.py` | `edit` | write | Replace an exact, unique piece of text |
+| `edit_file.py` | `edit` | write | Replace an exact, unique piece of text, and name who uses what changed |
 | `shell.py` | `shell` | shell | Run a command with a timeout and a cleaned environment |
 | `list_dir.py` | `list_dir` | read | Folders first, then files |
-| `grep.py` | `grep` | read | Regex search in file contents |
+| `grep.py` | `grep` | read | Regex search in file contents, best files first |
 | `glob.py` | `glob` | read | Find files by name pattern |
+| `code_search.py` | `search_code`, `code_outline` | read | Search by description, show structure |
 | `web_search.py` | `web_search` | network | DuckDuckGo search |
 | `web_fetch.py` | `web_fetch` | network | Download a page as text |
 | `todo.py` | `todos` | memory | Task list, for this session only |
 | `memory.py` | `memory` | memory | Key and value notes, kept on disk |
 
-[`tools/builtin/__init__.py:28`](../tools/builtin/__init__.py#L28) returns this list. **A tool that is not in that list does not exist**
+[`tools/builtin/__init__.py:31`](../tools/builtin/__init__.py#L31) returns this list. **A tool that is not in that list does not exist**
 as far as the agent is concerned.
 
 ---
@@ -170,7 +179,7 @@ as far as the agent is concerned.
 
 ## `ui/` and `utils/`
 
-### `ui/tui.py` (621 lines)
+### `ui/tui.py` (622 lines)
 **Job:** everything drawn on screen, using Rich.
 
 | Where | Symbol | Notes |
@@ -178,19 +187,20 @@ as far as the agent is concerned.
 | [`ui/tui.py:21`](../ui/tui.py#L21) | `AGENT_THEME` | Names such as `tool.write` mapped to colours. |
 | [`ui/tui.py:51`](../ui/tui.py#L51) | `get_console` | One shared console for the whole program. |
 | [`ui/tui.py:82`](../ui/tui.py#L82) | `stream_assistant_delta` | Prints text as it arrives. `markup=False` stops model text being read as styling. |
-| [`ui/tui.py:129`](../ui/tui.py#L129) | `tool_call_start` | The "running" panel. |
-| [`ui/tui.py:172`](../ui/tui.py#L172) | `_extract_read_file_code` | Reads `read_file`'s numbered lines back with a regex. |
-| [`ui/tui.py:244`](../ui/tui.py#L244) | `tool_call_complete` | One branch per tool name. New tools use the final `else`, so they work without changes here. |
-| [`ui/tui.py:557`](../ui/tui.py#L557) | `handle_confirmation` | The approval question. Default answer: no. |
+| [`ui/tui.py:130`](../ui/tui.py#L130) | `tool_call_start` | The "running" panel. |
+| [`ui/tui.py:173`](../ui/tui.py#L173) | `_extract_read_file_code` | Reads `read_file`'s numbered lines back with a regex. |
+| [`ui/tui.py:245`](../ui/tui.py#L245) | `tool_call_complete` | One branch per tool name. New tools use the final `else`, so they work without changes here. |
+| [`ui/tui.py:558`](../ui/tui.py#L558) | `handle_confirmation` | The approval question. Default answer: no. |
 
-**Hidden contract:** `read_file` writes lines as `f"{i:6}|{line}"` ([`tools/builtin/read_file.py:104`](../tools/builtin/read_file.py#L104))
-and the UI parses exactly that at [`ui/tui.py:185`](../ui/tui.py#L185). Change one and you must change the other.
+**Hidden contract:** `read_file` writes lines as `f"{i:6}|{line}"` ([`tools/builtin/read_file.py:135`](../tools/builtin/read_file.py#L135))
+and the UI parses exactly that at [`ui/tui.py:186`](../ui/tui.py#L186). Change one and you must change the other.
 
 ### `utils/`
 
 | File | What is in it |
 |---|---|
-| `utils/text.py` | `count_tokens`, `truncate_text`. Used by context, tools and UI. |
+| `utils/files.py` | `list_files`, `classify`, `glob_to_regex`: which files belong to a project, and what they are. |
+| `utils/text.py` | `count_tokens`, `truncate_text`, `truncate_middle`. Used by context, tools and UI. |
 | `utils/paths.py` | `resolve_path`, `is_binary_file`, `ensure_parent_directory`, `display_path_rel_to_cwd`, `detect_newline`, `write_text_file`. |
 | `utils/process.py` | `kill_process_tree`: stops a command *and* everything it started. Used by `shell` and hooks. |
 | `utils/errors.py` | `AgentError` and `ConfigError`, which carry extra details with the message. |
@@ -206,7 +216,8 @@ and the UI parses exactly that at [`ui/tui.py:185`](../ui/tui.py#L185). Change o
 | `.ai-agent/config.example.toml` | The committed template. |
 | `.ai-agent/tools/test_tool.py` | The sample custom tool. Discovered automatically in this repo. |
 | `scripts/test_tool.py` | The sample **hook** script. Despite its name it is not a tool: it writes one log line. |
-| `tests/` | 92 tests that use a scripted model. Run `python -m unittest`. No network needed. |
+| `evals/` | Scores for code search. See [18](18-code-search.md), Part 8. |
+| `tests/` | 230 tests that use a scripted model. Run `python -m unittest`. No network needed. |
 | `README.md` | The public description. |
 
 ## Recall check
@@ -217,7 +228,7 @@ Cover the right side and name the file:
 | Where is the list of built-in tools? | `tools/builtin/__init__.py` |
 | Where is the 80% rule? | [`context/manager.py:165`](../context/manager.py#L165) |
 | Where does the loop stop? | [`agent/agent.py:117`](../agent/agent.py#L117) |
-| Where are tool schemas built? | [`tools/base.py:168`](../tools/base.py#L168) |
-| Where are secrets removed from the shell's environment? | [`tools/builtin/shell.py:161`](../tools/builtin/shell.py#L161) |
+| Where are tool schemas built? | [`tools/base.py:176`](../tools/base.py#L176) |
+| Where are secrets removed from the shell's environment? | [`tools/builtin/shell.py:165`](../tools/builtin/shell.py#L165) |
 | Where is `AGENT.MD` read? | [`config/loader.py:64`](../config/loader.py#L64) |
 | Where is the memory file name set? | `tools/builtin/memory.py`, `MEMORY_FILE_NAME` |

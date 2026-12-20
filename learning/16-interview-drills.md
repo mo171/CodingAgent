@@ -10,9 +10,9 @@ Cover the answer, say yours aloud, then check. Four skills: **locate, predict, b
 |---|---|---|
 | 1 | Where is the agent loop? | [`agent/agent.py:39`](../agent/agent.py#L39) |
 | 2 | Where does it decide to stop? | [`agent/agent.py:117`](../agent/agent.py#L117) |
-| 3 | Where is the HTTP request sent? | [`client/llm_client.py:171`](../client/llm_client.py#L171) |
-| 4 | Where are tool fragments collected? | [`client/llm_client.py:197`](../client/llm_client.py#L197) |
-| 5 | Where is the retry delay? | [`client/llm_client.py:117`](../client/llm_client.py#L117) |
+| 3 | Where is the HTTP request sent? | [`client/llm_client.py:200`](../client/llm_client.py#L200) |
+| 4 | Where are tool fragments collected? | [`client/llm_client.py:226`](../client/llm_client.py#L226) |
+| 5 | Where is the retry delay? | [`client/llm_client.py:146`](../client/llm_client.py#L146) |
 | 6 | Where does JSON text become a dictionary? | [`client/response.py:85`](../client/response.py#L85) |
 | 7 | Where is the final message list built? | [`context/manager.py:144`](../context/manager.py#L144) |
 | 8 | Where is the 80% threshold? | [`context/manager.py:165`](../context/manager.py#L165) |
@@ -20,14 +20,14 @@ Cover the answer, say yours aloud, then check. Four skills: **locate, predict, b
 | 10 | Where is the summary template? | [`prompts/system.py:301`](../prompts/system.py#L301) |
 | 11 | Where is the order of prompt sections? | [`prompts/system.py:7`](../prompts/system.py#L7) |
 | 12 | Where is a tool's schema generated? | [`tools/base.py:176`](../tools/base.py#L176) |
-| 13 | Where do validation, hooks and approval happen? | [`tools/registry.py:66`](../tools/registry.py#L66) |
-| 14 | Where is the list of built-in tools? | [`tools/builtin/__init__.py:31`](../tools/builtin/__init__.py#L31) |
+| 13 | Where do validation, hooks and approval happen? | [`tools/registry.py:64`](../tools/registry.py#L64) |
+| 14 | Where is the list of built-in tools? | [`tools/builtin/__init__.py:30`](../tools/builtin/__init__.py#L30) |
 | 15 | Where are custom tools loaded? | [`tools/discovery.py:48`](../tools/discovery.py#L48) |
 | 16 | Where does a subagent start? | [`tools/subagents.py:111`](../tools/subagents.py#L111) |
 | 17 | Where are MCP tools renamed? | [`tools/mcp/mcp_manager.py:71`](../tools/mcp/mcp_manager.py#L71) |
 | 18 | Where is the MCP transport chosen? | [`tools/mcp/client.py:50`](../tools/mcp/client.py#L50) |
 | 19 | Where is "approved or not" decided? | [`safety/approval.py:153`](../safety/approval.py#L153) |
-| 20 | Where is the person asked? | [`ui/tui.py:558`](../ui/tui.py#L558) |
+| 20 | Where is the person asked? | [`ui/tui.py:557`](../ui/tui.py#L557) |
 | 21 | Where are secrets removed for the shell? | [`tools/builtin/shell.py:165`](../tools/builtin/shell.py#L165) |
 | 22 | Where are hooks run? | [`hooks/hook_system.py:50`](../hooks/hook_system.py#L50) |
 | 23 | Where are the TOML files merged? | [`config/loader.py:75`](../config/loader.py#L75) |
@@ -130,14 +130,14 @@ class AgentTests(unittest.TestCase):
         self.assertEqual([m["role"] for m in requests[1]["messages"]], ["system", "user", "assistant", "tool"])
         self.assertIn("hello", requests[1]["messages"][-1]["content"])
 ```
-The repo now contains a fuller version of this idea: `tests/helpers.py` and 230 tests. Still, learn to write this
+The repo now contains a fuller version of this idea: `tests/helpers.py` and 219 tests. Still, learn to write this
 small one from memory.
 
 **Say:** *"The model is the only unpredictable part, so I replace it with a script. Then the loop is
 ordinary code that I can test."*
 
 ### Exercise 2 (10 min) · Break it, then fix it
-Indent the block at [`client/llm_client.py:220`](../client/llm_client.py#L220) one level too far, which brings back B2. Run `python -m unittest` and
+Indent the block at [`client/llm_client.py:249`](../client/llm_client.py#L249) one level too far, which brings back B2. Run `python -m unittest` and
 see which tests fail. Explain why, then undo it. Do the same with `json.dumps` in `agent/agent.py`.
 
 ### Exercise 3 (15 min) · Add a tool
@@ -175,7 +175,7 @@ and the accumulator kept only the first because of an indentation mistake. We re
 stream, then fixed it." Before you tell this story, do Exercise 2, so that you can answer every follow-up question.
 
 **How do you know it works?**
-"There are 230 tests with a scripted model, so they need no network. The first 92 were also run against the old
+"There are 219 tests with a scripted model, so they need no network. The first 92 were also run against the old
 code, where more than 50 failed, so they really detect the bugs. Search is scored separately, on real
 commits. What is missing is an evaluation that measures success rate, turns and cost with a real model."
 

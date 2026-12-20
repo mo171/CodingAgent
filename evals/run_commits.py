@@ -16,6 +16,8 @@ named      a needed file is shown, or at least listed by name
 recall     the share of the needed files that is shown
 precision  the share of the shown files that was needed
 F0.5       recall and precision in one number, where precision counts more
+function   the share of the changed functions whose name is anywhere in the output: the
+           model can then read just that function
 
 The numbers are low compared to clear questions: messages are vague, and a commit does
 not change every file one had to read. They are for comparing two versions of grep.
@@ -34,6 +36,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from codeindex.languages import is_code_file
+from codeindex.parser import parse_code
 from config.config import Config
 from tools.base import ToolInvocation
 from tools.builtin.grep import GrepTool
@@ -73,6 +76,7 @@ class Score:
     recall: float
     precision: float
     f_half: float
+    function: float | None  # None: the commit changed no function
     files: float
     tokens: float
     seconds: float
@@ -110,6 +114,31 @@ def get_tasks(folder: Path) -> list[Task]:
     return list(tasks.values())[:MAX_COMMITS]
 
 
+def get_changed_functions(folder: Path, task: Task) -> list[tuple[str, str]]:
+    """The file and name of every function the commit changed, as it was before."""
+    changed: list[tuple[str, str]] = []
+    for path in task.changed:
+        diff = git(
+            folder, "diff", "--unified=0", f"{task.commit}~1", task.commit, "--", path
+        )  # fmt: skip
+        symbols = parse_code(path, (folder / path).read_bytes())
+        for first, length in re.findall(r"^@@ -(\d+)(?:,(\d+))?", diff, re.MULTILINE):
+            for line in range(int(first), int(first) + max(1, int(length or 1))):
+                around = [s for s in symbols if s.start_line <= line <= s.end_line]
+                if around:
+                    inner = min(around, key=lambda s: s.end_line - s.start_line)
+                    changed.append((path, inner.qualified_name))
+    return list(dict.fromkeys(changed))
+
+
+def is_named(output: str, path: str, name: str) -> bool:
+    """Whether the function is named together with its file, not just anywhere."""
+    for block in re.split(r"\n(?=\S)", output):
+        if path in block and re.search(rf"(?<![\w.]){re.escape(name)}(?![\w.])", block):
+            return True
+    return False
+
+
 async def run_task(folder: Path, task: Task) -> tuple[list[str], Score]:
     git(folder, "checkout", "--quiet", "--force", f"{task.commit}~1")
     started = time.perf_counter()
@@ -122,6 +151,8 @@ async def run_task(folder: Path, task: Task) -> tuple[list[str], Score]:
     needed = set(task.changed)
     hits = len(needed & set(shown))
     precision = hits / len(shown) if shown else 0.0
+    functions = get_changed_functions(folder, task)
+    named = [is_named(result.output, *function) for function in functions]
     recall = hits / len(needed)
     return shown, Score(
         found=float(hits > 0),
@@ -130,6 +161,7 @@ async def run_task(folder: Path, task: Task) -> tuple[list[str], Score]:
         precision=precision,
         # Counts precision twice as much as recall: wrong files cost tokens.
         f_half=1.25 * precision * recall / (0.25 * precision + recall) if hits else 0.0,
+        function=sum(named) / len(named) if named else None,
         files=len(shown),
         tokens=count_tokens(result.output),
         seconds=seconds,
@@ -141,11 +173,13 @@ def show(title: str, scores: list[Score]) -> None:
         return
 
     def mean(name: str) -> float:
-        return sum(getattr(score, name) for score in scores) / len(scores)
+        values = [getattr(score, name) for score in scores]
+        values = [value for value in values if value is not None]
+        return sum(values) / max(1, len(values))
 
     print(
         f"{title:28}{len(scores):>5}{mean('found'):>8.0%}{mean('named'):>8.0%}{mean('recall'):>8.2f}"
-        f"{mean('precision'):>11.2f}{mean('f_half'):>7.2f}{mean('files'):>7.1f}"
+        f"{mean('precision'):>11.2f}{mean('f_half'):>7.2f}{mean('function'):>10.2f}{mean('files'):>7.1f}"
         f"{mean('tokens'):>8,.0f}{max(s.tokens for s in scores):>8,.0f}"
         f"{max(s.seconds for s in scores):>8.1f}"
     )
@@ -160,7 +194,7 @@ async def main() -> None:
         sys.exit(f"Give one or more git projects, or list them in {REPOS_FILE}")
 
     print(
-        f"{'':28}{'tasks':>5}{'found':>8}{'named':>8}{'recall':>8}{'precision':>11}{'F0.5':>7}"
+        f"{'':28}{'tasks':>5}{'found':>8}{'named':>8}{'recall':>8}{'precision':>11}{'F0.5':>7}{'function':>10}"
         f"{'files':>7}{'tokens':>8}{'most':>8}{'max s':>8}"
     )
     halves: dict[str, list[Score]] = {"tuning": [], "held back": []}

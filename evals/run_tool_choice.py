@@ -1,8 +1,8 @@
 """Does the real model find the right code, and does it read little else?
 
     python evals/run_tool_choice.py               # the next prompts, up to 45 requests
-    python evals/run_tool_choice.py --grep-only   # the same without search_code
     python evals/run_tool_choice.py --report      # only show the results so far
+    python evals/run_tool_choice.py --model NAME  # another model, with its own results
 
 This uses the model and API key from your config.toml. Free models often allow only 50
 requests a day, so a run stops before that (--requests N changes it), and the next run
@@ -20,6 +20,7 @@ import asyncio
 from dataclasses import asdict, dataclass, field
 import json
 from pathlib import Path
+import re
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -32,7 +33,7 @@ from config.loader import load_config
 from utils.paths import resolve_path
 
 RESULTS = Path(__file__).with_name("results")
-TOOLS = ["read_file", "grep", "glob", "list_dir", "shell", "search_code", "code_outline"]
+TOOLS = ["read_file", "grep", "glob", "list_dir", "shell", "code_outline"]
 MAX_TURNS = 15
 DEFAULT_REQUESTS = 45
 PAUSE_SEC = 5  # free models allow only a few requests a minute
@@ -88,11 +89,13 @@ def load_prompts() -> list[Prompt]:
     return prompts
 
 
-async def ask(prompt: Prompt, tools: list[str]) -> Result:
+async def ask(prompt: Prompt, model: str | None) -> Result:
     config = load_config(ROOT)  # for the model and its key
+    if model:
+        config.model_name = model
     config.cwd = prompt.folder
     config.developer_instructions = None
-    config.allowed_tools = tools
+    config.allowed_tools = TOOLS
     config.approval = ApprovalPolicy.ON_REQUEST
     config.max_turns = MAX_TURNS
     config.mcp_servers = {}
@@ -164,18 +167,21 @@ def show_report(label: str, results: list[Result], total: int) -> None:
         f"  correct {sum(r.correct for r in results)}/{number}, "
         f"precision {sum(known) / max(1, len(known)):.0%}, "
         f"recall {sum(r.recall for r in results) / number:.0%}, "
-        f"{sum(r.tokens for r in results) / number:,.0f} tokens each, "
-        f"search_code used {sum('search_code(' in ' '.join(r.calls) for r in results)} times"
+        f"{sum(r.tokens for r in results) / number:,.0f} tokens each"
     )
 
 
 async def main() -> None:
     arguments = sys.argv[1:]
-    label = "grep-only" if "--grep-only" in arguments else "all-tools"
-    tools = [t for t in TOOLS if label == "all-tools" or t != "search_code"]
+    label = "answers"
     allowed = DEFAULT_REQUESTS
     if "--requests" in arguments:
         allowed = int(arguments[arguments.index("--requests") + 1])
+
+    model = None
+    if "--model" in arguments:
+        model = arguments[arguments.index("--model") + 1]
+        label += "." + re.sub(r"[^\w.-]+", "_", model)
 
     prompts = load_prompts()
     results = load_results(label)
@@ -191,7 +197,7 @@ async def main() -> None:
             break
         print(f"{prompt.project}: {prompt.text}", flush=True)
         try:
-            result = await ask(prompt, tools)
+            result = await ask(prompt, model)
         except RuntimeError as e:
             # For example the daily limit. It says nothing about the tools.
             print(f"Stopped, the model cannot be used: {e}")

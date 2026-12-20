@@ -204,7 +204,7 @@ now has an empty `__init__.py`, which makes it a regular package, so ours is fou
 | `key=lambda p: (not p.is_dir(), p.name.lower())` | [`tools/builtin/list_dir.py:33`](../tools/builtin/list_dir.py#L33) | Folders first, because `False` sorts before `True` |
 | `raise X(...) from e` | [`config/loader.py:45`](../config/loader.py#L45) | Keeps the original error attached |
 | `fnmatch(k.upper(), pattern.upper())` | [`tools/builtin/shell.py:173`](../tools/builtin/shell.py#L173) | Wildcard match, ignoring case |
-| `{"a", b}` against `{"a": b}` | [`tools/registry.py:152`](../tools/registry.py#L152) | A comma where a colon belongs makes a **set**, not a dictionary. Once a real slip here (B34) |
+| `{"a", b}` against `{"a": b}` | [`tools/registry.py:150`](../tools/registry.py#L150) | A comma where a colon belongs makes a **set**, not a dictionary. Once a real slip here (B34) |
 | f-string without the `f` | [`config/loader.py:45`](../config/loader.py#L45) | Prints the braces literally. Once real as well (B29) |
 | binary search on length | [`utils/text.py:101-106`](../utils/text.py#L101-L106) | Finds the longest text that fits a token budget in few steps |
 | `@lru_cache` | [`utils/text.py:6`](../utils/text.py#L6) | Remembers results, so each tokenizer is looked up once |

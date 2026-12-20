@@ -26,7 +26,7 @@ approve, run, hook) → results to history → repeat. No tool call means done. 
 | Loop detector | last 20 actions, 3 repeats, cycles of 2 or 3 |
 | Tests | 230 |
 | Hook / MCP start time limit | 30 s / 10 s |
-| System prompt / tool schemas | about 3,200 / 2,600 tokens |
+| System prompt / tool schemas | about 3,200 / 2,400 tokens |
 
 ## 3. Files, one line each
 
@@ -199,12 +199,12 @@ memory → system prompt.
 | Using a vector database? | No. Memory is a JSON file, code search is BM25. Vectors were tested and added too little |
 | Using a framework? | No. `openai` for the API and `fastmcp` for MCP |
 | Sandboxed? | No |
-| Tested? | Yes, 230 tests with a scripted model. Search is scored on real commits. A real model has only seen 7 prompts, before the new `grep` |
+| Tested? | Yes, 219 tests with a scripted model. Search is scored on real commits. A real model has answered 10 prompts with the new `grep`: 9 right, 1 misleading |
 
 ## 10. Bugs worth telling
 
 All fixed. The full stories are in [15](15-bugs-and-gaps.md).
-1. **Fragments lost** ([`client/llm_client.py:220`](../client/llm_client.py#L220)): one wrong indent. It worked on some providers only.
+1. **Fragments lost** ([`client/llm_client.py:249`](../client/llm_client.py#L249)): one wrong indent. It worked on some providers only.
 2. **Approval fell through** ([`safety/approval.py:158`](../safety/approval.py#L158)): right decision, then forgotten.
 3. **Python instead of JSON** ([`agent/agent.py:101`](../agent/agent.py#L101)): `str()` where `json.dumps()` belongs.
 4. **Emoji erased memory** ([`tools/builtin/memory.py:56`](../tools/builtin/memory.py#L56)): no encoding, not atomic.

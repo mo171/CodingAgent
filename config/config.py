@@ -113,7 +113,7 @@ class HookConfig(BaseModel):
 
 
 class CodeIndexConfig(BaseModel):
-    # Turns off search_code and code_outline. The index holds a copy of the code.
+    # Turns off code_outline. The index holds the names and signatures in the code.
     enabled: bool = True
 
 

@@ -61,7 +61,7 @@ Order matters here, and "why this order?" is a common follow-up question.
 | 4 | [`main.py:357`](../main.py#L357) | `config.validate()` checks for an API key and a real folder. |
 | 5 | [`main.py:368-373`](../main.py#L368-L373) | With a prompt: `run_single`. Without: `run_interactive`. `asyncio.run` starts the event loop. |
 | 6 | [`agent/agent.py:19`](../agent/agent.py#L19) | `Agent.__init__` creates a `Session`. |
-| 7 | [`agent/session.py:20-34`](../agent/session.py#L20-L34) | The session builds its services. The registry already contains the 13 built-in tools and 2 subagents. **No network yet.** |
+| 7 | [`agent/session.py:20-34`](../agent/session.py#L20-L34) | The session builds its services. The registry already contains the 12 built-in tools and 2 subagents. **No network yet.** |
 | 8 | [`agent/agent.py:181`](../agent/agent.py#L181) | Entering `async with Agent(...)` calls `session.initialize()`. |
 | 9 | [`agent/session.py:42-43`](../agent/session.py#L42-L43) | MCP servers connect, and their tools join the registry. |
 | 10 | [`agent/session.py:45`](../agent/session.py#L45) | Custom tools are discovered and join the registry. |
@@ -85,7 +85,7 @@ You type: *"what does config.py do?"*
 | 6 | [`agent/agent.py:47`](../agent/agent.py#L47) | Is the context over 80% full? No. |
 | 7 | [`agent/agent.py:56`](../agent/agent.py#L56) | All tool schemas are collected. |
 | 8 | [`agent/agent.py:61-64`](../agent/agent.py#L61-L64) | The messages and schemas are sent to the model. |
-| 9 | [`client/llm_client.py:178`](../client/llm_client.py#L178) | Chunks stream in. The model asks for `read_file`. |
+| 9 | [`client/llm_client.py:207`](../client/llm_client.py#L207) | Chunks stream in. The model asks for `read_file`. |
 | 10 | [`agent/agent.py:70-72`](../agent/agent.py#L70-L72) | The finished `ToolCall` is collected. |
 | 11 | [`agent/agent.py:91`](../agent/agent.py#L91) | The assistant's message, with its tool request, joins the history. |
 | 12 | [`agent/agent.py:128`](../agent/agent.py#L128) | `TOOL_CALL_START` is yielded, and the TUI draws a "running" panel. |

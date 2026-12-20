@@ -1,6 +1,6 @@
 # 15 · Bugs and gaps
 
-**Everything in sections A to E was fixed, unless it says *open*:** on 15 Dec 2026, and B53 to B60 on 19 Dec. Each bug was first reproduced by
+**Everything in sections A to E was fixed, unless it says *open*:** on 15 Dec 2026, B53 to B60 on 19 Dec, and B61 and B62 on 20 Dec. Each bug was first reproduced by
 running the real code, then fixed, then covered by a test. The proof that the tests are worth something: more
 than 50 of their checks fail on the old code, and none on the new.
 
@@ -209,6 +209,8 @@ Links would not help here: the code is gone. `git show 5f0231f` and `git show 76
 | **B58** | MCP and custom tools could fill the whole context | At most 150,000 characters for any tool |
 | **B59** | Nothing was pruned during the first request, however long. Without that rule, results could be cleared *before* the model had read them | Prune always, but never what comes after the last answer |
 | **B60** | Subagents started MCP servers that they were not allowed to use | Only the allowed ones |
+| **B61** | When a model was down, the agent only said "Provider returned error". The reason was in a part of the error nobody read | Show what the provider said. This also starts the fallback for `stream_options` when only the details name it |
+| **B62** | `grep` listed further files by name only. For a vague question, the model opened ten files to find one function | Name the two best functions of each listed file |
 
 **B59 is the one to tell:** the first plan for fixing it would have been worse than the bug. That was caught by asking who has read a message, not how old it is.
 
@@ -239,7 +241,7 @@ Links would not help here: the code is gone. `git show 5f0231f` and `git show 76
 | Parallel tools | Slower than it could be | Recipe in [05](05-agent-and-react-loop.md) |
 | Spending limit | `max_turns = 100` can be expensive | `total_usage` in the loop |
 | Autosave | Closing loses the conversation | `run_interactive` |
-| Evaluation with a real model | Search is scored on commits, but not how well a model uses it | `evals/run_tool_choice.py` is ready. It needs about 100 requests |
+| Evaluation with a real model | A model has answered 10 of 20 prompts, before the last changes to `grep`, and one edit | `evals/run_tool_choice.py`. All 20 need about 80 requests |
 | Logging | Errors inside tools are hard to see | Write each event to a JSONL file |
 | Asking before MCP tools | They run without a question | Recipe in [13](13-safety-and-approval.md) |
 | Tests on macOS | The suite passes on Windows (Python 3.14) and Linux (3.10 and 3.13). Nobody has run it on a Mac | Run `python -m unittest` there once |

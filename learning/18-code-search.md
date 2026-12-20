@@ -6,14 +6,14 @@ project it has never seen, and how each part was tested before it was kept.
 **You will learn:** why plain `grep` fails a model, how ranking works, what a syntax tree adds, what the SQLite index
 is for, how to score a search, and why there is no vector database here.
 
-> Numbers were measured on 19 Dec 2026, on this repository, and on the commits of four real projects (this one is one of them).
+> Numbers were measured on 19 and 20 Dec 2026, on this repository, and on the commits of four real projects (this one is one of them).
 
 ---
 
 ## Part 1: The problem
 
 You ask: *"Where do we stop the agent from repeating itself?"* The model does not know the name, so it guesses:
-`grep("loop|repeat|retry")`. That gives 90 matches in 21 Python files. There are two ways to get this wrong:
+`grep("loop|repeat|retry")`. That gives 78 matches in 17 Python files. There are two ways to get this wrong:
 
 | Mistake | Cost |
 |---|---|
@@ -23,7 +23,8 @@ You ask: *"Where do we stop the agent from repeating itself?"* The model does no
 If three files matter and you show five, two are waste. So every idea here was scored on both.
 
 **The first lesson:** we first built a separate tool, `search_code`, for questions in plain words. In seven test prompts, a real
-model never called it. It always used `grep`, which it knows from training. Its choice was fine: our `grep` answered
+model never called it. It always used `grep`, which it knows from training. A second model ignored it in ten more prompts, so it was
+removed. Their choice was fine: our `grep` answered
 in folder order, with no hint about what mattered. So the fix was not a better prompt. It was a better `grep`.
 
 ---
@@ -32,14 +33,13 @@ in folder order, with no hint about what mattered. So the fix was not a better p
 
 ```
                         the model
-     ┌──────────┬──────────┼────────────┬──────────────┐
-   grep        glob    read_file    code_outline   search_code        edit / write_file
-     │          │       (symbol)        │              │                     │
-     │          │          │            └──────┬───────┘              "who uses this?"
-     │          │          │                   ▼                             │
-     │          │          │            codeindex/ ── SQLite file            │
-     │          │          │            (kept up to date)                    │
-     ▼          ▼          ▼                   ▼                             ▼
+     ┌──────────┬──────────┼────────────────┬──────────────────────────┐
+   grep        glob    read_file       code_outline             edit / write_file
+     │          │       (symbol)            │                          │
+     │          │          │                ▼                   "who uses this?"
+     │          │          │         codeindex/ ── SQLite file         │
+     │          │          │         (kept up to date)                 │
+     ▼          ▼          ▼                ▼                          ▼
   utils/files.py: which files belong to the project?      codeindex/parser.py: syntax trees
 ```
 
@@ -52,13 +52,12 @@ in folder order, with no hint about what mattered. So the fix was not a better p
 | [`tools/search/usages.py`](../tools/search/usages.py) | After an edit: who uses what changed? |
 | [`tools/search/imports.py`](../tools/search/imports.py) | Which file imports which? |
 | [`codeindex/languages.py`](../codeindex/languages.py) | How 12 languages write their definitions |
-| [`codeindex/parser.py`](../codeindex/parser.py) | Source text to symbols and searchable pieces |
+| [`codeindex/parser.py`](../codeindex/parser.py) | Source text to symbols |
 | [`codeindex/store.py`](../codeindex/store.py) | The tables |
 | [`codeindex/indexer.py`](../codeindex/indexer.py) | Compare with the disk, update what changed |
-| [`codeindex/search.py`](../codeindex/search.py) | Keyword search in the index |
 
 **Live or stored?** `grep`, `glob`, `read_file` and the note after an edit read the files themselves, so they cannot be out of date.
-Only `code_outline` for folders and `search_code` use the index. If it breaks, everything else still works.
+Only `code_outline` for folders uses the index. If it breaks, everything else still works.
 
 ---
 
@@ -93,12 +92,12 @@ The first line is **BM25**, the classic formula of search engines. Three ideas a
 | Long files match by chance | `slowdown` grows with the length | Otherwise the largest file always wins |
 
 **5. Cut.** Files with at least 65% of the best score are shown, eight at most. The others are named or counted, **never dropped
-silently**. With few matches everything is shown.
+silently**. The first 20 of them come with the two functions that fit best. With few matches everything is shown.
 
 **6. Show.** The parser finds the function around each match:
 
 ```
-90 matches in 21 files (ignoring case). Best 2 shown, the others listed below
+78 matches in 17 files (ignoring case). Best 2 shown, the others listed below
 
 context/loop_detector.py
   5-49  class LoopDetector
@@ -107,10 +106,17 @@ context/loop_detector.py
     31| if len(self._history) >= self.max_exact_repeats:
     34| return f"Same action repeated {self.max_exact_repeats} times"
   ...
-Also matched (lines): tools/search/ranking.py (2), client/llm_client.py (5), tests/test_grep.py (15), ...
+Also matched (lines), with the functions that fit best:
+client/llm_client.py (5): LLMClient.chat_completion
+agent/agent.py (9): Agent._agentic_loop, Agent.run
+...
 ```
-That is 524 tokens. The same question took 4,667 before, with the right file in ninth place. (That search also covered files other
+That is 689 tokens. The same question took 4,667 before, with the right file in ninth place. (That search also covered files other
 than Python.)
+
+**Why name functions in the list?** For one vague question, the right file was only number 13 of 20 names, with no hint. The model opened
+ten files and used 163,000 tokens to find one function. Now the name of that function stands next to the file.
+On the held-back commits, the output names 48% of the functions that were changed. Before, it was 38%. The price is 9% more tokens.
 
 **7. Read.** `read_file("context/loop_detector.py", symbol="LoopDetector.check_for_loop")` returns lines 27 to 46 and nothing else.
 In real commits, the functions that changed held 38% of the tokens of their files.
@@ -139,22 +145,21 @@ one program per language, installed and started. That limit matters in Part 6.
 
 ## Part 5: The index
 
-**Why SQLite?** It is one file, needs no server, ships with Python, and contains a search engine called FTS5. A vector database would
-answer another question ("what means something similar?"), and Part 7 shows how well that worked.
+**Why an index at all?** The outline of a folder needs the functions of all its files. Parsing them each time took up to 1.4 s on the test
+projects. **Why SQLite?** It is one file, needs no server, and ships with Python. A vector database would answer another question ("what
+means something similar?"), and Part 7 shows how well that worked.
 
 | Table | One row per |
 |---|---|
 | `files` | file, with size, time and hash |
 | `symbols` | class, function or method |
-| `chunks`, `chunk_text` | searchable piece, usually one function |
 
 **Never stale:** before each use, sizes and times are compared with the disk. Changed files are parsed again, deleted ones removed.
-For this repository (87 files, 840 symbols, 1.2 MB) the first build takes 0.3 s and a check 0.05 s.
+For this repository (85 files, 803 symbols, 0.1 MB) the first build takes 0.2 s and a check 0.05 s.
 
-**Names are split:** `getUserName` is also stored as `get user name`. Without that, the question "user name" would never find it.
-
-**Privacy:** the index holds a copy of your code. It stays on your computer, in the data folder. Settings files and `.env` are never
-stored. `[code_index] enabled = false` turns it off, together with the two tools that need it.
+**Privacy:** the index holds names and signatures, not the code itself. Version 1 stored the code for `search_code`. An old index is
+emptied and written again at its next use, because deleted rows stay readable in an SQLite file. `[code_index] enabled = false`
+turns it off, together with `code_outline`.
 
 ---
 
@@ -182,8 +187,11 @@ Edited context/loop_detector.py: replaced 1 occurrence(s)
 LoopDetector.check_for_loop: signature changed. Used in 1 file. Check that they still fit:
 agent/agent.py
    168| loop_detection_error = self.session.loop_detector.check_for_loop()
-Same name, but without importing this file: tests/test_codesearch.py, tests/test_grep.py
+Same name, but without importing this file: tests/test_grep.py
 ```
+
+In a test with a real model, the request did not mention callers and the model did not look for any. After this note it opened
+`agent.py` and repaired the call. That was one test, without a comparison.
 
 `agent.py` never imports the detector. It imports `session.py`, which does. That is why **two import steps** count as connected. One
 step misses half of the callers when several files define the name. Many steps connect everything with everything.
@@ -213,8 +221,8 @@ Speed was no problem: 27,370 pieces took half a second. They simply did not add 
 with the same cut gained +0.044. The vectors had added nothing, and a needed file was shown in 48% of the cases instead of 70%.
 *Change one thing at a time, and look at more than one number.*
 
-**What speaks for vectors:** on our 30 questions in plain words, they took `search_code` from 23 to 26 right answers. But models ask `grep`.
-If `search_code` turns out to be used, this is the first thing to try again.
+**What speaks for vectors:** on our 30 questions in plain words, they took `search_code` from 23 to 26 right answers. But models ask
+`grep`, and `search_code` is gone.
 
 ---
 
@@ -243,8 +251,20 @@ the words of the message, compare. You get hundreds of tasks for free, and nobod
 "Before" counts the first five files of the old output. The numbers look low because commit messages are vague, and a commit does not change
 every file one had to read. Use them to compare versions, not as a school grade.
 
-**Still open:** the new `grep` has not been judged with a real model yet. Until `run_tool_choice.py` has run, "the agent works better" is an
-expectation, not a result.
+**function** in `run_commits.py` is the share of the changed functions that the output names: 0.48 on the held-back half.
+
+**With a real model** (`nemotron-3.5-super-vl`, 10 of 20 prompts, before functions were named in the list):
+
+| Question | Right | Opened files that were needed | Tokens |
+|---|---|---|---|
+| Exact name | 3 of 3 | 100% | 17,000 |
+| Who uses X | 2 of 2 | none opened, `grep` was enough | 10,000 |
+| What do I change | 2 of 2 | 75% | 30,000 |
+| Vague idea | 2 of 3 | 21% | 91,000 |
+
+The script called all ten right, because it only looks for expected words. Reading the answers showed that one was misleading.
+
+**Still open:** the other 10 prompts, and whether the vague questions got better.
 
 ---
 
@@ -262,7 +282,7 @@ expectation, not a result.
 
 **Why not a vector database?** Because it was tested and did not earn its place. See Part 7, and tell the trap.
 
-**How do you know your search is good?** Commits as an exam, two halves, precision and recall. And what is missing: the real model.
+**How do you know your search is good?** Commits as an exam, two halves, precision and recall. And what is missing: a model has only seen ten prompts.
 
 **What happens in a project with 10,000 files?** `grep` reads them all. The slowest search on the four test projects took about one
 second. `ripgrep` would be faster, but it would not change which files come back.
@@ -279,9 +299,9 @@ result that says the right thing needs neither.
 
 <details><summary>Answers</summary>
 
-1. The model never chose it. Improving the tool it does choose helped at once.
+1. Two models never chose it. Improving the tool they do choose helped at once.
 2. Rare words say more, repetition fades, long files match by chance.
-3. All except `search_code` and `code_outline` for folders.
+3. All except `code_outline` for folders.
 4. One misses objects that another file passes on. Ten connect everything.
 5. It also showed fewer files. Plain `grep` with the same cut gained more.
 </details>

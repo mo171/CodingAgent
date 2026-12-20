@@ -19,8 +19,8 @@ base_url = "https://openrouter.ai/api/v1"
 api_key = ""                          # paste your key between the quotes
 temperature = 0                       # leave out to use the provider's default
 
-# search_code and code_outline keep an index of your source code in data_dir. It
-# never leaves your computer. Set to false to do without the index and both tools.
+# code_outline keeps the names and signatures in your code in data_dir. They never
+# leave your computer. Set to false to do without the index and this tool.
 [code_index]
 enabled = true
 

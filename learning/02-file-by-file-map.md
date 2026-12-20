@@ -75,11 +75,11 @@ data; `PersistenceManager` ([`agent/persistence.py:48`](../agent/persistence.py#
 
 | Where | Symbol | Notes |
 |---|---|---|
-| [`client/llm_client.py:44`](../client/llm_client.py#L44) | `get_client` | Creates `AsyncOpenAI` on first use, then reuses it. |
-| [`client/llm_client.py:57`](../client/llm_client.py#L57) | `_build_tools` | Wraps each schema as `{"type": "function", "function": …}`. |
-| [`client/llm_client.py:76`](../client/llm_client.py#L76) | `chat_completion` | Public method. Retries, and turns failures into `ERROR` events. |
-| [`client/llm_client.py:166`](../client/llm_client.py#L166) | `_stream_response` | Parses chunks and joins tool arguments that arrive in fragments. |
-| [`client/llm_client.py:262`](../client/llm_client.py#L262) | `_non_stream_response` | Used only for compaction. |
+| [`client/llm_client.py:73`](../client/llm_client.py#L73) | `get_client` | Creates `AsyncOpenAI` on first use, then reuses it. |
+| [`client/llm_client.py:86`](../client/llm_client.py#L86) | `_build_tools` | Wraps each schema as `{"type": "function", "function": …}`. |
+| [`client/llm_client.py:105`](../client/llm_client.py#L105) | `chat_completion` | Public method. Retries, and turns failures into `ERROR` events. |
+| [`client/llm_client.py:195`](../client/llm_client.py#L195) | `_stream_response` | Parses chunks and joins tool arguments that arrive in fragments. |
+| [`client/llm_client.py:291`](../client/llm_client.py#L291) | `_non_stream_response` | Used only for compaction. |
 
 ### `client/response.py` (97 lines)
 **Job:** the data types for model output: `TextDelta`, `TokenUsage`, `ToolCall`, `ToolCallDelta`,
@@ -124,7 +124,7 @@ sections. Also holds the compaction prompt ([`prompts/system.py:301`](../prompts
 
 ### `tools/registry.py` (170 lines)
 **Job:** the phone book and the gatekeeper. It maps names to tools, and `invoke`
-([`tools/registry.py:66`](../tools/registry.py#L66)) is the only door to running one.
+([`tools/registry.py:64`](../tools/registry.py#L64)) is the only door to running one.
 
 ### `tools/discovery.py` (74 lines)
 **Job:** loads Python files from `.ai-agent/tools/` and registers any `Tool` classes inside.
@@ -140,11 +140,11 @@ remote tool look like a local one. Course: [10](10-mcp.md).
 **Job:** what `grep`, `read_file` and `edit` share: ranking files, writing results, outlines, and who uses a function. Course:
 [18](18-code-search.md).
 
-### `codeindex/` (six files)
-**Job:** turns source files into symbols and keeps them in an SQLite file. Used by `search_code` and `code_outline`, and its parser also by
+### `codeindex/` (four files)
+**Job:** turns source files into symbols and keeps them in an SQLite file. Used by `code_outline`, and its parser also by
 `tools/search/`. Nothing else depends on it: without its packages, the agent still works. Course: [18](18-code-search.md).
 
-### `tools/builtin/` (13 tools)
+### `tools/builtin/` (12 tools)
 
 | File | Tool name | Kind | One line |
 |---|---|---|---|
@@ -155,13 +155,13 @@ remote tool look like a local one. Course: [10](10-mcp.md).
 | `list_dir.py` | `list_dir` | read | Folders first, then files |
 | `grep.py` | `grep` | read | Regex search in file contents, best files first |
 | `glob.py` | `glob` | read | Find files by name pattern |
-| `code_search.py` | `search_code`, `code_outline` | read | Search by description, show structure |
+| `code_outline.py` | `code_outline` | read | Show the structure of a file or folder |
 | `web_search.py` | `web_search` | network | DuckDuckGo search |
 | `web_fetch.py` | `web_fetch` | network | Download a page as text |
 | `todo.py` | `todos` | memory | Task list, for this session only |
 | `memory.py` | `memory` | memory | Key and value notes, kept on disk |
 
-[`tools/builtin/__init__.py:31`](../tools/builtin/__init__.py#L31) returns this list. **A tool that is not in that list does not exist**
+[`tools/builtin/__init__.py:30`](../tools/builtin/__init__.py#L30) returns this list. **A tool that is not in that list does not exist**
 as far as the agent is concerned.
 
 ---
@@ -187,13 +187,13 @@ as far as the agent is concerned.
 | [`ui/tui.py:21`](../ui/tui.py#L21) | `AGENT_THEME` | Names such as `tool.write` mapped to colours. |
 | [`ui/tui.py:51`](../ui/tui.py#L51) | `get_console` | One shared console for the whole program. |
 | [`ui/tui.py:82`](../ui/tui.py#L82) | `stream_assistant_delta` | Prints text as it arrives. `markup=False` stops model text being read as styling. |
-| [`ui/tui.py:130`](../ui/tui.py#L130) | `tool_call_start` | The "running" panel. |
-| [`ui/tui.py:173`](../ui/tui.py#L173) | `_extract_read_file_code` | Reads `read_file`'s numbered lines back with a regex. |
-| [`ui/tui.py:245`](../ui/tui.py#L245) | `tool_call_complete` | One branch per tool name. New tools use the final `else`, so they work without changes here. |
-| [`ui/tui.py:558`](../ui/tui.py#L558) | `handle_confirmation` | The approval question. Default answer: no. |
+| [`ui/tui.py:129`](../ui/tui.py#L129) | `tool_call_start` | The "running" panel. |
+| [`ui/tui.py:172`](../ui/tui.py#L172) | `_extract_read_file_code` | Reads `read_file`'s numbered lines back with a regex. |
+| [`ui/tui.py:244`](../ui/tui.py#L244) | `tool_call_complete` | One branch per tool name. New tools use the final `else`, so they work without changes here. |
+| [`ui/tui.py:557`](../ui/tui.py#L557) | `handle_confirmation` | The approval question. Default answer: no. |
 
 **Hidden contract:** `read_file` writes lines as `f"{i:6}|{line}"` ([`tools/builtin/read_file.py:135`](../tools/builtin/read_file.py#L135))
-and the UI parses exactly that at [`ui/tui.py:186`](../ui/tui.py#L186). Change one and you must change the other.
+and the UI parses exactly that at [`ui/tui.py:185`](../ui/tui.py#L185). Change one and you must change the other.
 
 ### `utils/`
 
@@ -217,7 +217,7 @@ and the UI parses exactly that at [`ui/tui.py:186`](../ui/tui.py#L186). Change o
 | `.ai-agent/tools/test_tool.py` | The sample custom tool. Discovered automatically in this repo. |
 | `scripts/test_tool.py` | The sample **hook** script. Despite its name it is not a tool: it writes one log line. |
 | `evals/` | Scores for code search. See [18](18-code-search.md), Part 8. |
-| `tests/` | 230 tests that use a scripted model. Run `python -m unittest`. No network needed. |
+| `tests/` | 219 tests that use a scripted model. Run `python -m unittest`. No network needed. |
 | `README.md` | The public description. |
 
 ## Recall check

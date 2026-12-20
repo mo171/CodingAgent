@@ -53,12 +53,12 @@ parse once at the end.
 ## Part 2: How this repo does it
 
 ### One client, created when needed
-[`client/llm_client.py:44-50`](../client/llm_client.py#L44-L50). `AsyncOpenAI` is built on the first call and then reused, which keeps
+[`client/llm_client.py:73-79`](../client/llm_client.py#L73-L79). `AsyncOpenAI` is built on the first call and then reused, which keeps
 the network connection open between turns. `base_url` is what makes "any provider" true: anything
 that copies OpenAI's chat format works.
 
 ### Building the request
-[`client/llm_client.py:84-101`](../client/llm_client.py#L84-L101):
+[`client/llm_client.py:113-130`](../client/llm_client.py#L113-L130):
 ```python
 kwargs = {"model": ..., "messages": messages, "stream": stream}
 if tools:
@@ -69,27 +69,27 @@ if tools:
 `"required"` forces one.
 
 Two more values depend on the situation:
-- **`temperature`** is sent only if you set one ([`client/llm_client.py:91`](../client/llm_client.py#L91)). Some models reject the field, so the
+- **`temperature`** is sent only if you set one ([`client/llm_client.py:120`](../client/llm_client.py#L120)). Some models reject the field, so the
   client does not force a default on them.
 - **`stream_options: {"include_usage": true}`** asks for token usage in a stream
-  ([`client/llm_client.py:97`](../client/llm_client.py#L97)). Without it, OpenAI reports none, and compaction would not know when to start. If a
+  ([`client/llm_client.py:126`](../client/llm_client.py#L126)). Without it, OpenAI reports none, and compaction would not know when to start. If a
   provider rejects the field, the client notices, removes it, and tries again
-  ([`client/llm_client.py:158`](../client/llm_client.py#L158)).
+  ([`client/llm_client.py:187`](../client/llm_client.py#L187)).
 
 ### From chunks to events
-[`client/llm_client.py:178-260`](../client/llm_client.py#L178-L260), in order:
+[`client/llm_client.py:207-289`](../client/llm_client.py#L207-L289), in order:
 
 | Lines | Does |
 |---|---|
-| [`client/llm_client.py:179-180`](../client/llm_client.py#L179-L180) | If the chunk carries usage, record it. `_parse_usage` accepts providers that leave out the cached-token details. |
-| [`client/llm_client.py:182-183`](../client/llm_client.py#L182-L183) | Skip chunks with no `choices`. The usage chunk has none, so `choices[0]` would fail. |
-| [`client/llm_client.py:191-195`](../client/llm_client.py#L191-L195) | Text: pass on at once as `TEXT_DELTA`. |
-| [`client/llm_client.py:197-244`](../client/llm_client.py#L197-L244) | Tool fragments: find the call they belong to by `index`, and add to it. |
-| [`client/llm_client.py:246-254`](../client/llm_client.py#L246-L254) | The stream is over: emit one `TOOL_CALL_COMPLETE` per collected call, with parsed arguments. |
-| [`client/llm_client.py:256-260`](../client/llm_client.py#L256-L260) | Always finish with `MESSAGE_COMPLETE`, carrying usage. |
+| [`client/llm_client.py:208-209`](../client/llm_client.py#L208-L209) | If the chunk carries usage, record it. `_parse_usage` accepts providers that leave out the cached-token details. |
+| [`client/llm_client.py:211-212`](../client/llm_client.py#L211-L212) | Skip chunks with no `choices`. The usage chunk has none, so `choices[0]` would fail. |
+| [`client/llm_client.py:220-224`](../client/llm_client.py#L220-L224) | Text: pass on at once as `TEXT_DELTA`. |
+| [`client/llm_client.py:226-273`](../client/llm_client.py#L226-L273) | Tool fragments: find the call they belong to by `index`, and add to it. |
+| [`client/llm_client.py:275-283`](../client/llm_client.py#L275-L283) | The stream is over: emit one `TOOL_CALL_COMPLETE` per collected call, with parsed arguments. |
+| [`client/llm_client.py:285-289`](../client/llm_client.py#L285-L289) | Always finish with `MESSAGE_COMPLETE`, carrying usage. |
 
 ### The best bug story in the repo
-Look at [`client/llm_client.py:220`](../client/llm_client.py#L220). The code below that comment must run for **every** fragment. Until 15 Dec 2026 it
+Look at [`client/llm_client.py:249`](../client/llm_client.py#L249). The code below that comment must run for **every** fragment. Until 15 Dec 2026 it
 was indented one level too far, inside `if idx not in tool_calls:`. So it ran only for the *first* fragment,
 and the rest were thrown away.
 
@@ -104,11 +104,11 @@ level of indentation** (B2). Tell it as: *a bug that depended on who you talked 
 ### Parsing arguments defensively
 [`client/response.py:85-97`](../client/response.py#L85-L97). Empty text becomes `{}`. Broken JSON, or JSON that is not an object, becomes
 `{"raw_arguments": "..."}` rather than an exception. The registry looks for that key
-([`tools/registry.py:84`](../tools/registry.py#L84)) and answers *"Arguments must be a JSON object"*. The model reads that and can try
+([`tools/registry.py:82`](../tools/registry.py#L82)) and answers *"Arguments must be a JSON object"*. The model reads that and can try
 again. **A model mistake should become a message to the model, not a crash.**
 
 ### Retries
-[`client/llm_client.py:105-149`](../client/llm_client.py#L105-L149):
+[`client/llm_client.py:134-178`](../client/llm_client.py#L134-L178):
 
 | Error | Action |
 |---|---|
@@ -123,11 +123,11 @@ The first two are subclasses of `APIError`, so they must come first.
 Errors leave as **events**, not exceptions. The loop handles failure in the same place as success.
 
 **When not to retry:** once something was shown. A retry starts from the beginning, so the screen and the
-history would hold `"Hello Hello world"` (B20). The variable `started` ([`client/llm_client.py:107`](../client/llm_client.py#L107)) records whether anything was
+history would hold `"Hello Hello world"` (B20). The variable `started` ([`client/llm_client.py:136`](../client/llm_client.py#L136)) records whether anything was
 passed on. If so, the client reports the error and keeps what you already saw.
 
 ### The non-streaming path
-[`client/llm_client.py:262-292`](../client/llm_client.py#L262-L292) is used by compaction only. It yields one `TOOL_CALL_COMPLETE` per tool
+[`client/llm_client.py:291-321`](../client/llm_client.py#L291-L321) is used by compaction only. It yields one `TOOL_CALL_COMPLETE` per tool
 call, and then a `MESSAGE_COMPLETE` with the text attached.
 
 ### Events produced but not used
@@ -141,7 +141,7 @@ call, and then a `MESSAGE_COMPLETE` with the text attached.
 | I want to… | Do this |
 |---|---|
 | Use another provider | `[model]` `name`, `base_url`, `api_key` in `config.toml`. No code. |
-| Limit reply length | Add `"max_tokens": 4096` to `kwargs` at [`client/llm_client.py:84`](../client/llm_client.py#L84) |
+| Limit reply length | Add `"max_tokens": 4096` to `kwargs` at [`client/llm_client.py:113`](../client/llm_client.py#L113) |
 | Choose a temperature | `[model]` `temperature = 0` in `config.toml`. No code. |
 | Retry server errors too | Add `InternalServerError` to the imports and an `except` before `APIError` |
 | Avoid everyone retrying together | Add jitter: `wait_time = 2**attempt + random.random()` |

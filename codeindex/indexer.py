@@ -11,8 +11,7 @@ import threading
 from typing import TypeVar
 
 from codeindex.languages import is_code_file
-from codeindex.parser import ParsedFile, Symbol, parse_code
-from codeindex.search import SearchResult, search
+from codeindex.parser import Symbol, parse_code
 from codeindex.store import Store, add_file, read_symbols, remove_file, transaction
 from config.config import Config
 from config.loader import get_data_dir
@@ -36,9 +35,6 @@ class CodeIndex:
         self.database = database
         self._store = Store(database)
         self._lock = threading.Lock()
-
-    def search(self, query: str, path: str = ".", limit: int = 8) -> list[SearchResult]:
-        return self._use(lambda connection: search(connection, query, path, limit))
 
     def list_symbols(self, path: str = ".") -> dict[str, list[Symbol]]:
         """Every code file below a folder, with its symbols."""
@@ -104,8 +100,8 @@ class CodeIndex:
 
             # Parsing is slow, so it is done before others are locked out.
             with transaction(connection):
-                for path, stat, file_hash, parsed in updates:
-                    if parsed is None:
+                for path, stat, file_hash, symbols in updates:
+                    if symbols is None:
                         connection.execute(
                             "UPDATE files SET mtime_ns = ?, size = ? WHERE path = ?",
                             (stat.st_mtime_ns, stat.st_size, path),
@@ -117,15 +113,15 @@ class CodeIndex:
                             stat.st_mtime_ns,
                             stat.st_size,
                             file_hash,
-                            parsed,
+                            symbols,
                         )
 
     def _read_file(
         self, path: str, stat: os.stat_result, old_hash: bytes | None
-    ) -> tuple[str, os.stat_result, bytes, ParsedFile | None] | None:
-        """What to store for a file. None instead of a ParsedFile: nothing changed."""
+    ) -> tuple[str, os.stat_result, bytes, list[Symbol] | None] | None:
+        """What to store for a file. None instead of symbols: nothing changed."""
         if stat.st_size > MAX_FILE_BYTES:
-            return path, stat, b"", ParsedFile()
+            return path, stat, b"", []
 
         try:
             source = (self.root / path).read_bytes()
@@ -138,7 +134,7 @@ class CodeIndex:
 
         is_generated = len(source) / (source.count(b"\n") + 1) > MAX_AVERAGE_LINE
         if b"\0" in source[:8192] or is_generated:
-            return path, stat, file_hash, ParsedFile()
+            return path, stat, file_hash, []
 
         return path, stat, file_hash, parse_code(path, source)
 

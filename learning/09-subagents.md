@@ -57,7 +57,7 @@ tool happens to run an entire agent.
 | `SubagentParams` | [`tools/subagents.py:9`](../tools/subagents.py#L9) | One field: `goal` |
 | `SubagentDefinition` | [`tools/subagents.py:16`](../tools/subagents.py#L16) | Name, description, instructions, allowed tools, limits |
 | `SubagentTool` | [`tools/subagents.py:25`](../tools/subagents.py#L25) | Runs any definition |
-| Two definitions | [`tools/subagents.py:153-184`](../tools/subagents.py#L153-L184) | The specialists |
+| Two definitions | [`tools/subagents.py:153-183`](../tools/subagents.py#L153-L183) | The specialists |
 
 **Definition and runner are separate.** A new specialist is data, not code.
 
@@ -65,7 +65,7 @@ tool happens to run an entire agent.
 
 | | `codebase_investigator` | `code_reviewer` |
 |---|---|---|
-| Tools | `read_file`, `grep`, `glob`, `list_dir`, `search_code`, `code_outline` | `read_file`, `grep`, `list_dir`, `search_code`, `code_outline` |
+| Tools | `read_file`, `grep`, `glob`, `list_dir`, `code_outline` | `read_file`, `grep`, `list_dir`, `code_outline` |
 | Turns | 20 | 10 |
 | Time | 600 s | 300 s |
 | Job | Answer questions about the code | Find problems in code |
@@ -119,7 +119,7 @@ Not in practice. Neither specialist has a subagent in its allowed tools. If you 
 ### The safety bug that was here (B7)
 `allowed_tools` used to hide tools from the child without forbidding them, and the child had no approval
 callback, so every question was answered "yes". A "read-only" investigator could overwrite a file. Two halves
-fixed it: `invoke` checks the list ([`tools/registry.py:76`](../tools/registry.py#L76)), and the callback is passed down through
+fixed it: `invoke` checks the list ([`tools/registry.py:74`](../tools/registry.py#L74)), and the callback is passed down through
 `ToolInvocation`. A model rarely asks for a tool it was not shown, but a malicious file could suggest it.
 
 ---
@@ -140,7 +140,7 @@ Never modify the code under test. Report what you covered and any bug you found.
     max_turns=25,
 )
 ```
-and add `TEST_WRITER` to the list at [`tools/subagents.py:187-191`](../tools/subagents.py#L187-L191). It appears as `subagent_test_writer`.
+and add `TEST_WRITER` to the list at [`tools/subagents.py:186-190`](../tools/subagents.py#L186-L190). It appears as `subagent_test_writer`.
 
 It can write and run commands, so the normal approval rules apply, and you will be asked when they say so.
 

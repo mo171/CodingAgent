@@ -1,4 +1,5 @@
 import asyncio
+import json
 from typing import Any, AsyncGenerator
 import uuid
 from openai import (
@@ -20,6 +21,8 @@ from client.response import (
 )
 from config.config import Config
 
+MAX_DETAIL_CHARS = 300
+
 
 def _parse_usage(usage: Any) -> TokenUsage:
     # Providers may leave out the cached-token details.
@@ -32,6 +35,32 @@ def _parse_usage(usage: Any) -> TokenUsage:
         total_tokens=usage.total_tokens or 0,
         cached_tokens=cached_tokens,
     )
+
+
+def _describe(error: APIError) -> str:
+    """The message of an error, and what the provider behind a service really said.
+
+    OpenRouter only reports "Provider returned error" and puts the reason in here.
+    """
+    metadata = error.body.get("metadata") if isinstance(error.body, dict) else None
+    raw = metadata.get("raw") if isinstance(metadata, dict) else None
+    if not raw:
+        return str(error)
+
+    detail = raw
+    if isinstance(raw, str):
+        try:
+            detail = json.loads(raw)
+        except ValueError:
+            pass
+    while isinstance(detail, dict):
+        reasons = [detail.get(key) for key in ("detail", "message", "error")]
+        detail = next(filter(None, reasons), str(raw))
+
+    text = str(detail)
+    if len(text) > MAX_DETAIL_CHARS:
+        text = text[:MAX_DETAIL_CHARS] + "..."
+    return f"{error} ({metadata.get('provider_name') or 'provider'}: {text})"
 
 
 class LLMClient:
@@ -119,7 +148,7 @@ class LLMClient:
                 else:
                     yield StreamEvent(
                         type=StreamEventType.ERROR,
-                        error=f"Rate limit exceeded: {e}",
+                        error=f"Rate limit exceeded: {_describe(e)}",
                     )
                     return
             except APIConnectionError as e:
@@ -144,7 +173,7 @@ class LLMClient:
 
                 yield StreamEvent(
                     type=StreamEventType.ERROR,
-                    error=f"API error: {e}",
+                    error=f"API error: {_describe(e)}",
                 )
                 return
             except Exception as e:
@@ -160,7 +189,7 @@ class LLMClient:
             "stream_options" in kwargs
             and isinstance(error, APIStatusError)
             and error.status_code in {400, 422}
-            and "stream_options" in str(error)
+            and "stream_options" in _describe(error)
         )
 
     async def _stream_response(

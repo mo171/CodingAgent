@@ -1,4 +1,4 @@
-"""The database file: one row for each file, symbol and searchable piece of code."""
+"""The database file: one row for each file and each symbol."""
 
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -6,11 +6,10 @@ import os
 from pathlib import Path
 import sqlite3
 
-from codeindex.parser import ParsedFile, Symbol
-from codeindex.text import split_name, split_names_in_code
+from codeindex.parser import Symbol
 
 # Raise this when the tables or the parser change. Old files are then built again.
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 # A second agent may be writing. Wait for it instead of giving up at once.
 LOCK_TIMEOUT_SEC = 60
@@ -33,20 +32,8 @@ CREATE TABLE symbols (
     end_line INTEGER NOT NULL
 );
 CREATE INDEX symbols_by_file ON symbols(file_id);
-CREATE INDEX symbols_by_name ON symbols(name);
-CREATE TABLE chunks (
-    id INTEGER PRIMARY KEY,
-    file_id INTEGER NOT NULL REFERENCES files(id),
-    symbol TEXT NOT NULL,
-    kind TEXT NOT NULL,
-    start_line INTEGER NOT NULL,
-    end_line INTEGER NOT NULL
-);
-CREATE INDEX chunks_by_file ON chunks(file_id);
-CREATE VIRTUAL TABLE chunk_text USING fts5(
-    names, path, words, text, tokenize = 'porter unicode61'
-);
 """
+# The first two are from version 1, which also stored the code itself.
 TABLES = ("chunk_text", "chunks", "symbols", "files")
 
 
@@ -57,7 +44,7 @@ class Store:
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
         self.database.parent.mkdir(parents=True, exist_ok=True)
-        # It holds source code, so other users of this computer may not read it.
+        # It holds names from source code, so other users of this computer may not read it.
         os.chmod(self.database.parent, 0o700)
 
         connection = self._open()
@@ -92,6 +79,8 @@ class Store:
             for statement in SCHEMA.split(";"):
                 connection.execute(statement)
             connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        # Deleted rows stay readable in the file until it is written again.
+        connection.execute("VACUUM")
 
     def delete(self) -> None:
         for suffix in ("", "-journal"):
@@ -113,12 +102,6 @@ def remove_file(connection: sqlite3.Connection, path: str) -> None:
     row = connection.execute("SELECT id FROM files WHERE path = ?", (path,)).fetchone()
     if row is None:
         return
-    connection.execute(
-        "DELETE FROM chunk_text WHERE rowid IN "
-        "(SELECT id FROM chunks WHERE file_id = ?)",
-        row,
-    )
-    connection.execute("DELETE FROM chunks WHERE file_id = ?", row)
     connection.execute("DELETE FROM symbols WHERE file_id = ?", row)
     connection.execute("DELETE FROM files WHERE id = ?", row)
 
@@ -129,7 +112,7 @@ def add_file(
     mtime_ns: int,
     size: int,
     file_hash: bytes,
-    parsed: ParsedFile,
+    symbols: list[Symbol],
 ) -> None:
     remove_file(connection, path)
     file_id = connection.execute(
@@ -149,28 +132,9 @@ def add_file(
                 symbol.start_line,
                 symbol.end_line,
             )
-            for symbol in parsed.symbols
+            for symbol in symbols
         ],
     )
-
-    path_words = split_name(path)
-    for chunk in parsed.chunks:
-        chunk_id = connection.execute(
-            "INSERT INTO chunks (file_id, symbol, kind, start_line, end_line) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (file_id, chunk.symbol, chunk.kind, chunk.start_line, chunk.end_line),
-        ).lastrowid
-        connection.execute(
-            "INSERT INTO chunk_text (rowid, names, path, words, text) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (
-                chunk_id,
-                f"{chunk.symbol} {split_name(chunk.symbol)}",
-                path_words,
-                split_names_in_code(chunk.text),
-                chunk.text,
-            ),
-        )
 
 
 def in_folder(folder: str) -> tuple[str, tuple[str, ...]]:

@@ -1,4 +1,4 @@
-"""How well do the search tools find code in this repository?
+"""How well does grep find code in this repository?
 
     python evals/run_code_search.py            # summary
     python evals/run_code_search.py --details  # also the rank for every question
@@ -21,10 +21,8 @@ import time
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from codeindex.indexer import get_code_index
 from config.config import Config
 from tools.base import ToolInvocation
-from tools.builtin.code_search import SearchCodeTool
 from tools.builtin.grep import GrepTool
 from utils.text import count_tokens
 
@@ -58,17 +56,7 @@ async def grep_words(question: str) -> Answer:
     return Answer(files, result.output)
 
 
-async def keywords(question: str) -> Answer:
-    config = Config(cwd=ROOT)
-    results = get_code_index(config).search(question, limit=30)
-    files = dict.fromkeys(result.path for result in results)
-    shown = await SearchCodeTool(config).execute(
-        ToolInvocation({"query": question}, ROOT)
-    )
-    return Answer([f for f in files if not f.startswith("evals/")], shown.output)
-
-
-STRATEGIES = {"grep": grep_words, "keywords": keywords}
+STRATEGIES = {"grep": grep_words}
 
 
 async def measure(name: str, details: bool) -> dict[str, float]:

@@ -42,7 +42,7 @@ readable: the agent loop, the tool system, context compaction, the safety layer.
 
 | | Capability | What that means for you |
 |---|---|---|
-| 🧰 | **13 built-in tools** | Read, write and edit files, search and outline code, run shell commands, search and fetch the web, keep todos and memory |
+| 🧰 | **12 built-in tools** | Read, write and edit files, search and outline code, run shell commands, search and fetch the web, keep todos and memory |
 | 🔎 | **Code search that ranks** | `grep` puts the files that matter first and shows the functions around each match. It reads one function instead of a whole file, and understands the structure of 12 languages |
 | 🧷 | **Knows who is affected** | When an edit changes a function's signature, the agent is told who calls it |
 | 🧠 | **Any model, any provider** | Talks to any OpenAI-compatible API: OpenRouter, OpenAI, Groq, Ollama, vLLM. Switch in `config.toml`, no code |
@@ -182,7 +182,7 @@ data_dir = "~/my-agent-data" # memory, sessions, checkpoints (default: OS user d
 temperature = 0
 
 [code_index]
-enabled = true              # false: no search_code, no code_outline, no copy of your code in data_dir
+enabled = true              # false: no code_outline, and no list of your functions in data_dir
 
 [[hooks]]
 name = "lint_after_edit"
@@ -221,7 +221,7 @@ Type these in interactive mode:
 ├── client/              # streaming LLM client + response types
 ├── context/             # context manager, compaction, loop detection
 ├── tools/
-│   ├── builtin/         # the 13 built-in tools
+│   ├── builtin/         # the 12 built-in tools
 │   ├── search/          # ranking, outlines, who uses a function
 │   ├── mcp/             # MCP client + tool adapters
 │   ├── subagents.py     # codebase investigator, code reviewer
@@ -259,8 +259,8 @@ the searches, with 949 tokens on average. How it works, what was tried and what 
 - Your API key comes from `config.toml`, or from an exported `API_KEY`. None are hardcoded.
 - The local `.ai-agent/config.toml`, `.env` and `.env.*` are git-ignored.
 - The agent's `grep` never shows lines of `.env`, key files or `.ai-agent/config.toml`, but `read_file` or a shell command can still open them.
-- The code index is a copy of your source code in `data_dir`. It stays on your computer, and leaves out settings files. Turn it off with
-  `[code_index] enabled = false`.
+- The code index in `data_dir` holds the names and signatures of your functions, not their code. It stays on your computer. Turn it off
+  with `[code_index] enabled = false`.
 - A project's `config.toml` can run hooks and choose where your key is sent. Only use `--cwd` on folders you trust.
 - The shell tool strips variables matching `*KEY*`, `*TOKEN*` and `*SECRET*` before it runs a command.
 - By default (`approval = "on-request"`) the agent asks before it runs an unknown shell command, overwrites a

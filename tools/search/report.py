@@ -16,6 +16,9 @@ from utils.files import FileKind
 if TYPE_CHECKING:
     from codeindex.parser import Symbol
 
+    # A function and the lines in it that match.
+    Group = tuple[Symbol | None, list[int]]
+
 MAX_LINE_LENGTH = 200
 
 # A search with few matches is answered completely. Guessed words also match by
@@ -30,6 +33,7 @@ SHOWN_SYMBOLS = 3
 SHOWN_LINES = 3
 MAX_DETAIL_CHARS = 7_000
 LISTED_FILES = 20
+LISTED_SYMBOLS = 2
 
 FILES_PER_PAGE = 100
 LINES_PER_PAGE = 200
@@ -82,7 +86,7 @@ def show_ranked(results: SearchResults, context: int) -> tuple[str, bool]:
                 [
                     summary,
                     *blocks,
-                    _list_others(others),
+                    _list_others(results, others),
                     "Not what you need? Use other words, or narrow with path or glob. "
                     "For complete lists: output_mode='files_with_matches' or 'content'.",
                 ]
@@ -160,20 +164,14 @@ def _show_file(
     if file.kind is FileKind.SECRET:
         return f"{file.path}\n  {_hide(file)}"
 
-    groups: dict[int, tuple[Symbol | None, list[int]]] = {}
-    for number in file.matches:
-        symbol = _find_symbol(file.symbols, number)
-        groups.setdefault(id(symbol), (symbol, []))[1].append(number)
-    chosen = set(groups)
+    groups = _group_by_symbol(file)
     if not show_all:
-        best = sorted(groups, key=lambda key: -_score_group(results, file, *groups[key]))
-        chosen = set(best[:SHOWN_SYMBOLS])
+        best = _sort_groups(results, file, groups)[:SHOWN_SYMBOLS]
+        groups = [group for group in groups if group in best]  # in the order of the file
 
     shown = [file.path]
     hidden = len(file.matches)
-    for key, (symbol, numbers) in groups.items():  # in the order of the file
-        if key not in chosen:
-            continue
+    for symbol, numbers in groups:
         if symbol:
             place = f"{symbol.start_line}-{symbol.end_line}"
             shown.append(f"  {place}  {symbol.kind} {symbol.qualified_name}")
@@ -189,6 +187,21 @@ def _show_file(
     if hidden:
         shown.append(f"  (+{count(hidden, 'more match')} in this file)")
     return "\n".join(shown)
+
+
+def _group_by_symbol(file: MatchedFile) -> list[Group]:
+    """The matching lines of every function. None stands for code outside of them."""
+    groups: dict[int, Group] = {}
+    for number in file.matches:
+        symbol = _find_symbol(file.symbols, number)
+        groups.setdefault(id(symbol), (symbol, []))[1].append(number)
+    return list(groups.values())
+
+
+def _sort_groups(
+    results: SearchResults, file: MatchedFile, groups: list[Group]
+) -> list[Group]:
+    return sorted(groups, key=lambda group: -_score_group(results, file, *group))
 
 
 def _score_line(results: SearchResults, file: MatchedFile, number: int) -> float:
@@ -242,14 +255,18 @@ def _hide(file: MatchedFile) -> str:
     )
 
 
-def _list_others(files: list[MatchedFile]) -> str:
-    named = [f"{file.path} ({len(file.matches)})" for file in files[:LISTED_FILES]]
-    text = "Also matched (lines): " + ", ".join(named)
+def _list_others(results: SearchResults, files: list[MatchedFile]) -> str:
+    lines = ["Also matched (lines), with the functions that fit best:"]
+    for file in files[:LISTED_FILES]:
+        groups = _sort_groups(results, file, _group_by_symbol(file))
+        names = [symbol.qualified_name for symbol, _ in groups if symbol]
+        names = list(dict.fromkeys(names))[:LISTED_SYMBOLS]
+        line = f"{file.path} ({len(file.matches)})"
+        lines.append(f"{line}: {', '.join(names)}" if names else line)
 
     if rest := files[LISTED_FILES:]:
-        paths = [file.path for file in rest]
-        text += f"\nAnd more files in: {count_by_folder(paths)}"
-    return text
+        lines.append(f"And more files in: {count_by_folder([f.path for f in rest])}")
+    return "\n".join(lines)
 
 
 def count_by_folder(paths: list[str]) -> str:

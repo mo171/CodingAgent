@@ -293,4 +293,4 @@ def _add_symbols(files: list[MatchedFile]) -> None:
     for file in files:
         if language_of(file.path) and file.kind is not FileKind.SECRET:
             source = "\n".join(file.lines).encode("utf-8")
-            file.symbols = parse_code(file.path, source).symbols
+            file.symbols = parse_code(file.path, source)

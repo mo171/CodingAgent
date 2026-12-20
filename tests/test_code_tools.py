@@ -36,67 +36,30 @@ class CodeToolTestCase(AgentTestCase):
         file.write_text(code, encoding="utf-8")
 
 
-class SearchCodeTests(CodeToolTestCase):
-    async def test_shows_where_and_a_few_lines(self):
-        self.write("src/detector.py", DETECTOR)
-        result = await self.invoke("search_code", {"query": "compare newest actions"})
-
-        self.assertTrue(result.success, result.error)
-        self.assertEqual(
-            result.output,
-            "src/detector.py:10-16  method LoopDetector.check\n"
-            "  10| def check(self, size: int) -> bool:\n"
-            "  11|     # Compare the newest actions\n"
-            "  12|     newest = self.history[-size:]\n"
-            "  ...\n"
-            "  16|     return len(set(newest)) == 1",
-        )
-        self.assertEqual(result.metadata["results"], 1)
-
-    async def test_nothing_found_suggests_what_to_do(self):
-        self.write("a.py", "def run():\n    pass\n")
-        result = await self.invoke("search_code", {"query": "zebra"})
-        self.assertTrue(result.success)
-        self.assertIn("No code found", result.output)
-        self.assertIn("grep", result.output)
-
-    async def test_long_code_gives_a_short_answer(self):
-        body = "".join(f"    needle = '{'x' * 300}{n}'\n" for n in range(200))
-        for number in range(20):
-            self.write(f"{number}.py", f"def needle{number}():\n{body}")
-        result = await self.invoke("search_code", {"query": "needle", "limit": 20})
-        self.assertLess(len(result.output), 30_000)
-
-    async def test_paths(self):
-        self.write("src/a.py", "def run():\n    pass\n")
-        self.write("lib/b.py", "def run():\n    pass\n")
-
-        inside = await self.invoke("search_code", {"query": "run", "path": "src"})
-        missing = await self.invoke("search_code", {"query": "run", "path": "nope"})
-        outside = await self.invoke("search_code", {"query": "run", "path": ".."})
-
-        self.assertEqual(inside.metadata["results"], 1)
-        self.assertIn("does not exist", missing.error)
-        self.assertIn("outside the working directory", outside.error)
-
+class CodeOutlineTests(CodeToolTestCase):
     async def test_a_failing_index_points_to_grep(self):
+        self.write("a.py", "def run():\n    pass\n")
         for error in (sqlite3.OperationalError("locked"), PermissionError("no")):
             with (
                 self.subTest(error),
-                mock.patch.object(CodeIndex, "search", side_effect=error),
+                mock.patch.object(CodeIndex, "list_symbols", side_effect=error),
             ):
-                result = await self.invoke("search_code", {"query": "run"})
+                result = await self.invoke("code_outline", {})
                 self.assertFalse(result.success)
                 self.assertIn("grep", result.error)
 
     async def test_missing_parser_packages_point_to_grep(self):
         with mock.patch.dict("sys.modules", {"codeindex.indexer": None}):
-            result = await self.invoke("search_code", {"query": "run"})
+            result = await self.invoke("code_outline", {})
         self.assertIn("requirements.txt", result.error)
         self.assertIn("grep", result.error)
 
+    async def test_folders_that_cannot_be_outlined(self):
+        missing = await self.invoke("code_outline", {"path": "nope"})
+        outside = await self.invoke("code_outline", {"path": ".."})
+        self.assertIn("does not exist", missing.error)
+        self.assertIn("outside the working directory", outside.error)
 
-class CodeOutlineTests(CodeToolTestCase):
     async def test_a_file(self):
         self.write("src/detector.py", DETECTOR)
         result = await self.invoke("code_outline", {"path": "src/detector.py"})
@@ -160,15 +123,13 @@ class CodeOutlineTests(CodeToolTestCase):
 
 
 class WiringTests(CodeToolTestCase):
-    NAMES = {"search_code", "code_outline"}
-
     def names(self, config) -> set[str]:
         return {tool.name for tool in create_default_registry(config).get_tools()}
 
     def test_can_be_turned_off(self):
-        self.assertLessEqual(self.NAMES, self.names(self.config()))
+        self.assertIn("code_outline", self.names(self.config()))
         off = self.config(code_index={"enabled": False})
-        self.assertFalse(self.NAMES & self.names(off))
+        self.assertNotIn("code_outline", self.names(off))
 
     def test_the_prompt_explains_only_tools_that_exist(self):
         for enabled in (True, False):
@@ -177,8 +138,8 @@ class WiringTests(CodeToolTestCase):
             prompt = get_system_prompt(config, None, tools)
             with self.subTest(enabled=enabled):
                 self.assertEqual("`code_outline`" in prompt, enabled)
-                self.assertEqual("search_code" in prompt, enabled)
                 self.assertIn("`grep` several likely words at once", prompt)
+                self.assertIn("before you open folders or a README", prompt)
 
     def test_the_prompt_does_not_send_searches_to_the_shell(self):
         config = self.config()
@@ -190,16 +151,15 @@ class WiringTests(CodeToolTestCase):
     async def test_reading_needs_no_approval(self):
         self.write("a.py", "def run():\n    pass\n")
         config = self.config(approval="never")
-        for name, params in (("search_code", {"query": "run"}), ("code_outline", {})):
-            result = await self.invoke(name, params, config=config, answer=False)
-            self.assertTrue(result.success, result.error)
-            self.assertEqual(self.questions, [])
+        result = await self.invoke("code_outline", {}, config=config, answer=False)
+        self.assertTrue(result.success, result.error)
+        self.assertEqual(self.questions, [])
 
     async def test_the_agent_finds_a_change_it_just_made(self):
         self.write("a.py", "def old():\n    pass\n")
         _, _, messages = await self.run_agent(
             [
-                [tool_call("search_code", {"query": "old"}, id="1")],
+                [tool_call("code_outline", {}, id="1")],
                 [
                     tool_call(
                         "edit",
@@ -207,10 +167,10 @@ class WiringTests(CodeToolTestCase):
                         id="2",
                     )
                 ],
-                [tool_call("search_code", {"query": "fresh"}, id="3")],
+                [tool_call("code_outline", {}, id="3")],
                 [text("done")],
             ]
         )
         answers = [m["content"] for m in messages if m["role"] == "tool"]
-        self.assertIn("function old", answers[0])
-        self.assertIn("function fresh", answers[2])
+        self.assertIn("a.py: old", answers[0])
+        self.assertIn("a.py: fresh", answers[2])

@@ -148,7 +148,7 @@ days, user memory handles everything after.
 | Trouble | Who notices | What happens | Does the agent go on? |
 |---|---|---|---|
 | The model writes bad arguments | `validate_params` | An error result | Yes, the model retries |
-| A tool raises | `invoke`, [`tools/registry.py:148`](../tools/registry.py#L148) | `Internal error: …` | Yes |
+| A tool raises | `invoke`, [`tools/registry.py:146`](../tools/registry.py#L146) | `Internal error: …` | Yes |
 | You say no | `ApprovalManager` | `User rejected the operation` | Yes, the model tries another way |
 | Rate limit | `LLMClient` | Waits 1, 2, 4 seconds | Yes, if it recovers |
 | The API fails for good | `LLMClient` | `on_error` hooks, `ERROR` event → red text | This request ends. The history stays valid |
@@ -212,7 +212,7 @@ Parts that never import each other but must still agree. These break silently, s
 
 | Agreement | Between |
 |---|---|
-| Line format `     1\|code` | [`tools/builtin/read_file.py:135`](../tools/builtin/read_file.py#L135) and [`ui/tui.py:186`](../ui/tui.py#L186) |
+| Line format `     1\|code` | [`tools/builtin/read_file.py:135`](../tools/builtin/read_file.py#L135) and [`ui/tui.py:185`](../ui/tui.py#L185) |
 | `metadata` keys such as `shown_start`, `matches`, `entries` | each tool and its panel in `ui/tui.py` |
 | Event `data` keys | `agent/events.py` and [`main.py:171-212`](../main.py#L171-L212) |
 | `ToolKind` values and style names `tool.<kind>` | [`tools/base.py:18`](../tools/base.py#L18) and [`ui/tui.py:37-42`](../ui/tui.py#L37-L42) |
@@ -237,7 +237,7 @@ a section in the prompt → a `/plan` command.
 **"Make a web version."**
 Keep everything. Replace `main.py` and `ui/` with a server that sends each `AgentEvent` to the browser. The
 only difficulty is approval: the callback is a normal function that returns at once, and a browser answer
-takes time. Make it async (`Callable[..., Awaitable[bool]]`) and await it at [`tools/registry.py:139`](../tools/registry.py#L139).
+takes time. Make it async (`Callable[..., Awaitable[bool]]`) and await it at [`tools/registry.py:137`](../tools/registry.py#L137).
 
 **"Let people undo the agent's edits."**
 Every edit already produces a `FileDiff` with the old content. Keep them in a list on the session, and add

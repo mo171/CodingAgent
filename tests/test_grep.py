@@ -115,6 +115,18 @@ class ManyMatchesTests(GrepTestCase):
         self.assertTrue(self.result.truncated)
         self.assertEqual(self.result.metadata["files_searched"], 61)
 
+    async def test_listed_files_come_with_their_best_functions(self):
+        # Otherwise the model has to open a file to see whether it is the right one.
+        self.write("best.py", "def zebra_lion():\n    zebra = lion = 1\n" * 6)
+        code = "def unrelated():\n    x = lion\n\n\ndef find_lion():\n    return lion\n"
+        self.write("other.py", code + "\n\nlion = 1\n")
+        self.write("notes.md", "lion\n")
+        output = await self.grep("zebra|lion")
+
+        self.assertEqual(self.shown_files(output), ["best.py"])
+        self.assertIn("\nother.py (4): find_lion, unrelated\n", output)
+        self.assertIn("\nnotes.md (1)\n", output)
+
     async def test_every_part_of_a_project_can_win(self):
         # One folder used to fill the answer before the others were reached.
         for number in range(80):

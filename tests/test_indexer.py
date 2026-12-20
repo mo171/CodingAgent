@@ -23,10 +23,15 @@ class IndexTestCase(AgentTestCase):
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(code, encoding="utf-8")
 
-    def find(self, query: str, **options) -> list[str]:
-        """The places a search returns, such as "a.py:run"."""
-        results = self.index().search(query, **options)
-        return [f"{result.path}:{result.symbol}" for result in results]
+    def find(self, name: str, index: CodeIndex | None = None) -> list[str]:
+        """Where a name is defined, such as "a.py:run"."""
+        files = (index or self.index()).list_symbols()
+        return [
+            f"{path}:{symbol.qualified_name}"
+            for path, symbols in files.items()
+            for symbol in symbols
+            if symbol.name == name
+        ]
 
     def git(self, *arguments: str) -> None:
         subprocess.run(
@@ -35,61 +40,6 @@ class IndexTestCase(AgentTestCase):
             check=True,
             capture_output=True,
         )
-
-
-class SearchTests(IndexTestCase):
-    def test_names_match_however_they_are_written(self):
-        self.write("a.py", "def check_for_loop():\n    pass\n")
-        self.write("b.js", "function checkForLoop() {\n  return 1\n}\n")
-        self.write("c.py", "def unrelated():\n    pass\n")
-
-        for query in ("check_for_loop", "checkForLoop", "check loop", "checking loops"):
-            with self.subTest(query):
-                self.assertEqual(
-                    set(self.find(query)), {"a.py:check_for_loop", "b.js:checkForLoop"}
-                )
-
-    def test_camel_case_inside_the_code_is_found_by_its_words(self):
-        self.write("a.js", "function go() {\n  return userAccountBalance\n}\n")
-        self.assertEqual(self.find("account balance"), ["a.js:go"])
-
-    def test_definitions_come_before_uses(self):
-        self.write("a.py", "def use():\n    load()\n    load()\n    load()\n    load()\n")
-        self.write("z.py", "def load():\n    return 1\n")
-        self.assertEqual(self.find("load")[0], "z.py:load")
-        self.assertEqual(self.find("where is load defined")[0], "z.py:load")
-
-    def test_the_code_comes_before_its_tests(self):
-        code = "def {}():\n    'parse the date'\n    parse = date = 1\n"
-        self.write("tests/test_dates.py", code.format("test_parse"))
-        self.write("zzz.py", code.format("parse_date"))
-
-        self.assertEqual(self.find("parse the date")[0], "zzz.py:parse_date")
-        self.assertEqual(
-            self.find("test for parse date")[0], "tests/test_dates.py:test_parse"
-        )
-
-    def test_any_text_is_a_valid_query(self):
-        self.write("a.py", "def run():\n    pass\n")
-        for query in ('"', "run*", "AND", "run AND OR NOT (", "name:run", "-", "'; --", ""):
-            with self.subTest(query):
-                self.find(query)
-        self.assertEqual(self.find('"run" ('), ["a.py:run"])
-
-    def test_common_words_do_not_hide_the_useful_one(self):
-        self.write("a.py", "def a():\n    'where is the one that we use in it'\n")
-        self.write("b.py", "def retry():\n    pass\n")
-        self.assertEqual(self.find("where is it that we retry")[0], "b.py:retry")
-
-    def test_limit_and_folder(self):
-        for number in range(5):
-            self.write(f"src/{number}.py", "def run():\n    pass\n")
-        self.write("srcs/a.py", "def run():\n    pass\n")
-
-        self.assertEqual(len(self.find("run", limit=2)), 2)
-        self.assertEqual(len(self.find("run", path="src")), 5)
-        self.assertEqual(self.find("run", path="src/3.py"), ["src/3.py:run"])
-        self.assertEqual(len(self.find("run", path=".")), 6)
 
 
 class RefreshTests(IndexTestCase):
@@ -143,7 +93,7 @@ class RefreshTests(IndexTestCase):
     def test_ignored_and_secret_files_are_never_stored(self):
         self.git("init", "-q")
         self.write(".gitignore", "private.py\n")
-        self.write("private.py", "hunter2 = 1\n")
+        self.write("private.py", "def hunter2():\n    pass\n")
         self.write(".env", "API_KEY=hunter2\n")
         self.write(".ai-agent/config.toml", "api_key = 'hunter2'\n")
         self.write("settings.json", '{"password": "hunter2"}')
@@ -158,12 +108,12 @@ class RefreshTests(IndexTestCase):
         self.write("src/a.js", "function run() {\n}\n")
         self.assertEqual(self.find("run"), ["src/a.js:run"])
 
-    def test_a_folder_that_git_ignores_can_be_searched_itself(self):
+    def test_a_folder_that_git_ignores_can_be_opened_itself(self):
         self.git("init", "-q")
         self.write(".gitignore", "vendor/\n")
         self.write("vendor/a.py", "def run():\n    pass\n")
         index = CodeIndex(self.cwd / "vendor", self.database)
-        self.assertEqual([r.path for r in index.search("run")], ["a.py"])
+        self.assertEqual(self.find("run", index), ["a.py:run"])
 
     def test_without_git_installed(self):
         self.write("a.py", "def run():\n    pass\n")
@@ -200,7 +150,7 @@ class DatabaseTests(IndexTestCase):
         content[4096:] = b"\xff" * (len(content) - 4096)
         self.database.write_bytes(content)
 
-        self.assertEqual(self.find("run7")[0], "7.py:run7")
+        self.assertEqual(self.find("run7"), ["7.py:run7"])
 
     def test_an_index_from_another_version_is_built_again(self):
         self.write("a.py", "def run():\n    pass\n")
@@ -212,6 +162,21 @@ class DatabaseTests(IndexTestCase):
         database.close()
 
         self.assertEqual(self.find("run"), ["a.py:run"])
+
+    def test_code_that_older_versions_stored_is_erased(self):
+        database = sqlite3.connect(self.database)
+        database.execute("CREATE VIRTUAL TABLE chunk_text USING fts5(text)")
+        database.execute("CREATE TABLE chunks (id INTEGER)")
+        database.execute("INSERT INTO chunk_text VALUES ('hunter2')")
+        database.execute("PRAGMA user_version = 1")
+        database.commit()
+        database.close()
+        self.assertIn(b"hunter2", self.database.read_bytes())
+
+        self.write("a.py", "def run():\n    secret = 'sesame'\n")
+        self.assertEqual(self.find("run"), ["a.py:run"])
+        self.assertNotIn(b"hunter2", self.database.read_bytes())
+        self.assertNotIn(b"sesame", self.database.read_bytes())
 
     def test_several_agents_at_once(self):
         for number in range(40):
@@ -240,8 +205,11 @@ class DatabaseTests(IndexTestCase):
         other.mkdir()
         self.write("a.py", "def run():\n    pass\n")
         self.assertEqual(
-            [len(get_code_index(self.config(cwd=c)).search("run")) for c in (self.cwd, other)],
-            [1, 0],
+            [
+                self.find("run", get_code_index(self.config(cwd=folder)))
+                for folder in (self.cwd, other)
+            ],
+            [["a.py:run"], []],
         )
 
 

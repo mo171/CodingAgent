@@ -4,7 +4,6 @@ from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 import re
 import sqlite3
-import textwrap
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field
@@ -20,7 +19,6 @@ from utils.text import truncate_middle
 # installing the new packages can then still use everything else.
 if TYPE_CHECKING:
     from codeindex.parser import Symbol
-    from codeindex.search import SearchResult
 
 FALLBACK = "Use grep, glob and read_file instead."
 
@@ -28,7 +26,7 @@ FALLBACK = "Use grep, glob and read_file instead."
 async def _run_with_index(work: Callable[[], ToolResult]) -> ToolResult:
     """Run in a thread, and turn a broken index into advice the model can follow."""
     try:
-        # The first search of a large project reads every file.
+        # The first use in a large project reads every file.
         return await asyncio.to_thread(work)
     except ImportError as e:
         return ToolResult.error_result(
@@ -51,95 +49,6 @@ def _get_index_path(cwd: Path, path: str) -> str:
             f"{target} is outside the working directory, which is all that is indexed. "
             f"{FALLBACK}"
         ) from None
-
-
-class SearchCodeParams(BaseModel):
-    query: str = Field(
-        ...,
-        description="What the code does, such as 'stop repeating the same action'",
-    )
-    path: str = Field(
-        ".", description="Only search in this file or folder (default: everything)"
-    )
-    limit: int = Field(8, ge=1, le=20, description="Maximum number of results")
-
-
-class SearchCodeTool(Tool):
-    name = "search_code"
-    description = (
-        "Find functions and classes by a description in plain words, best first. It "
-        "also finds other forms of a word, such as 'repeated' for 'repeating'. "
-        "For names, patterns and complete lists, use grep."
-    )
-    kind = ToolKind.READ
-    schema = SearchCodeParams
-
-    FIRST_LINES = 3
-    MATCHING_LINES = 4
-    MAX_LINE_LENGTH = 160
-
-    async def execute(self, invocation: ToolInvocation) -> ToolResult:
-        params = SearchCodeParams(**invocation.params)
-        try:
-            path = _get_index_path(invocation.cwd, params.path)
-        except ValueError as e:
-            return ToolResult.error_result(str(e))
-
-        return await _run_with_index(lambda: self._search(params, path))
-
-    def _search(self, params: SearchCodeParams, path: str) -> ToolResult:
-        from codeindex.indexer import get_code_index
-        from codeindex.text import query_words, split_name
-
-        results = get_code_index(self.config).search(params.query, path, params.limit)
-        if not results:
-            return ToolResult.success_result(
-                f"No code found for '{params.query}'. Try other words, "
-                "or grep for exact text.",
-                metadata={"results": 0},
-            )
-
-        words = {
-            part.lower()
-            for word in query_words(params.query)
-            for part in (word, *split_name(word).split())
-            if len(part) > 2
-        }
-        return ToolResult.success_result(
-            "\n\n".join(self._show(result, words) for result in results),
-            metadata={"results": len(results)},
-        )
-
-    def _show(self, result: "SearchResult", words: set[str]) -> str:
-        from codeindex.languages import CONTAINERS
-
-        what = f"{result.kind} {result.symbol}".strip()
-        shown = [f"{result.path}:{result.start_line}-{result.end_line}  {what}"]
-        # A class is stored without the code of its methods: its lines are not
-        # the lines of the file.
-        has_line_numbers = result.kind not in CONTAINERS
-        matching = 0
-        last_index = -1
-
-        for index, line in enumerate(textwrap.dedent(result.text).split("\n")):
-            if not line.strip():
-                continue
-            if index >= self.FIRST_LINES:
-                if matching == self.MATCHING_LINES:
-                    break
-                if not any(word in line.lower() for word in words):
-                    continue
-                matching += 1
-
-            if index > last_index + 1:
-                shown.append("  ...")
-            last_index = index
-            if len(line) > self.MAX_LINE_LENGTH:
-                line = line[: self.MAX_LINE_LENGTH] + "..."
-            number = result.start_line + index if has_line_numbers else ""
-            shown.append(f"{number:>4}| {line}")
-
-        return "\n".join(shown)
 
 
 class CodeOutlineParams(BaseModel):

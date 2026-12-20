@@ -164,7 +164,6 @@ Do NOT modify any files.""",
         "grep",
         "glob",
         "list_dir",
-        "search_code",
         "code_outline",
     ],
 )
@@ -178,7 +177,7 @@ Look for bugs, code smells, security issues, and improvement opportunities.
 Use grep, code_outline and list_dir to find the code, and read_file to examine it.
 Grep the name of a changed function to see what else uses it.
 Do NOT modify any files.""",
-    allowed_tools=["read_file", "grep", "list_dir", "search_code", "code_outline"],
+    allowed_tools=["read_file", "grep", "list_dir", "code_outline"],
     max_turns=10,
     timeout_seconds=300,
 )

@@ -1,6 +1,6 @@
 import unittest
 
-from codeindex.parser import MAX_CHUNK_CHARS, parse_code
+from codeindex.parser import parse_code
 
 # For every language: code, and the symbols it must give as
 # (kind, qualified name, first line, last line).
@@ -237,10 +237,10 @@ class ParserTests(unittest.TestCase):
         for name, (code, expected) in LANGUAGES.items():
             for ending in ("\n", "\r\n"):
                 with self.subTest(name, ending=ending):
-                    parsed = parse_code(name, code.replace("\n", ending).encode())
+                    symbols = parse_code(name, code.replace("\n", ending).encode())
                     found = [
                         (s.kind, s.qualified_name, s.start_line, s.end_line)
-                        for s in parsed.symbols
+                        for s in symbols
                     ]
                     self.assertEqual(found, expected)
 
@@ -256,90 +256,19 @@ class ParserTests(unittest.TestCase):
         }
         for name, (code, expected) in cases.items():
             with self.subTest(name):
-                symbol = parse_code(name, code.encode()).symbols[0]
+                symbol = parse_code(name, code.encode())[0]
                 self.assertEqual(symbol.signature, expected)
 
     def test_broken_code_still_gives_the_healthy_parts(self):
         code = b"def good():\n    return 1\n\ndef broken(:\n\nclass Fine:\n    x = 1\n"
-        names = [s.name for s in parse_code("a.py", code).symbols]
+        names = [s.name for s in parse_code("a.py", code)]
         self.assertIn("good", names)
         self.assertIn("Fine", names)
 
     def test_text_that_is_not_utf8(self):
-        parsed = parse_code("a.py", "# café\ndef f():\n    pass\n".encode("latin-1"))
-        self.assertEqual(parsed.symbols[0].name, "f")
+        symbols = parse_code("a.py", "# café\ndef f():\n    pass\n".encode("latin-1"))
+        self.assertEqual(symbols[0].name, "f")
 
-    def test_an_empty_file(self):
-        self.assertEqual(parse_code("a.py", b"").chunks, [])
-
-
-class ChunkTests(unittest.TestCase):
-    CODE = (
-        "import os\n"  # 1
-        "LIMIT = 5\n"
-        "\n"
-        "class Dog:\n"  # 4
-        '    """A good dog."""\n'
-        "    legs = 4\n"
-        "\n"
-        "    # Makes noise\n"  # 8
-        "    def bark(self):\n"
-        "        return 'woof'\n"
-        "\n"
-        "def main():\n"  # 12
-        "    Dog().bark()\n"
-    )
-
-    def chunks(self, code=None, name="a.py"):
-        parsed = parse_code(name, (code or self.CODE).encode())
-        return {(c.symbol, c.start_line, c.end_line): c.text for c in parsed.chunks}
-
-    def test_one_chunk_for_each_function_and_one_for_the_rest(self):
-        self.assertEqual(
-            sorted(self.chunks()),
-            [("", 1, 2), ("Dog", 4, 10), ("Dog.bark", 8, 10), ("main", 12, 13)],
-        )
-
-    def test_a_class_chunk_shows_its_methods_without_their_code(self):
-        text = self.chunks()[("Dog", 4, 10)]
-        self.assertIn("A good dog", text)
-        self.assertIn("legs = 4", text)
-        self.assertIn("def bark(self)", text)
-        self.assertNotIn("woof", text)
-
-    def test_comments_above_a_function_belong_to_it(self):
-        self.assertIn("Makes noise", self.chunks()[("Dog.bark", 8, 10)])
-
-    def test_every_line_with_code_is_in_some_chunk(self):
-        for name, (code, _) in LANGUAGES.items():
-            with self.subTest(name):
-                parsed = parse_code(name, code.encode())
-                covered = {
-                    line
-                    for chunk in parsed.chunks
-                    for line in range(chunk.start_line, chunk.end_line + 1)
-                }
-                for number, line in enumerate(code.splitlines(), 1):
-                    if any(character.isalnum() for character in line):
-                        self.assertIn(number, covered, line)
-
-    def test_a_long_function_is_split_between_statements(self):
-        body = "".join(
-            f"    if x == {n}:\n        go({n})\n        stop({n})\n" for n in range(300)
-        )
-        chunks = parse_code("a.py", f"def long(x):\n{body}".encode()).chunks
-
-        self.assertGreater(len(chunks), 3)
-        self.assertEqual({chunk.symbol for chunk in chunks}, {"long"})
-        for before, after in zip(chunks, chunks[1:]):
-            self.assertLessEqual(len(before.text), MAX_CHUNK_CHARS)
-            self.assertEqual(after.start_line, before.end_line + 1)
-            self.assertTrue(after.text.startswith("    if x =="), after.text[:40])
-
-    def test_other_code_files_are_split_by_lines(self):
-        code = "\n".join(f"local x{number} = {number}" for number in range(120))
-        parsed = parse_code("a.lua", code.encode())
-        self.assertEqual(parsed.symbols, [])
-        self.assertEqual(parsed.chunks[0].start_line, 1)
-        self.assertEqual(parsed.chunks[-1].end_line, 120)
-        self.assertGreater(len(parsed.chunks), 1)
+    def test_files_without_symbols(self):
+        self.assertEqual(parse_code("a.py", b""), [])
+        self.assertEqual(parse_code("a.lua", b"local x = 1\n"), [])

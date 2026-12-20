@@ -35,8 +35,8 @@ Typical uses: format after each edit, log every action, send a notification, ref
 | Trigger | Fires | Extra information |
 |---|---|---|
 | `before_agent` | When you send a message ([`agent/agent.py:23`](../agent/agent.py#L23)) | `AI_AGENT_USER_MESSAGE` |
-| `before_tool` | After validation, **before** approval ([`tools/registry.py:104`](../tools/registry.py#L104)) | `AI_AGENT_TOOL_NAME`, `AI_AGENT_TOOL_PARAMS` |
-| `after_tool` | After every tool, including failures ([`tools/registry.py:155`](../tools/registry.py#L155)) | those, plus `AI_AGENT_TOOL_RESULT` |
+| `before_tool` | After validation, **before** approval ([`tools/registry.py:102`](../tools/registry.py#L102)) | `AI_AGENT_TOOL_NAME`, `AI_AGENT_TOOL_PARAMS` |
+| `after_tool` | After every tool, including failures ([`tools/registry.py:153`](../tools/registry.py#L153)) | those, plus `AI_AGENT_TOOL_RESULT` |
 | `after_agent` | When the answer is complete ([`agent/agent.py:36`](../agent/agent.py#L36)) | message, plus `AI_AGENT_RESPONSE` |
 | `on_error` | When the model call fails for good ([`agent/agent.py:83`](../agent/agent.py#L83)) | `AI_AGENT_ERROR` |
 
@@ -115,7 +115,7 @@ for hook in self.hooks:
 return None
 ```
 
-**3.** [`tools/registry.py:104`](../tools/registry.py#L104) listens:
+**3.** [`tools/registry.py:102`](../tools/registry.py#L102) listens:
 ```python
 blocked = await hook_system.trigger_before_tool(name, params)
 if blocked:

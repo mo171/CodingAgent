@@ -47,7 +47,7 @@ Tool schemas travel beside it in the `tools` field and cost tokens too.
 | Piece | Measured size | Changes? |
 |---|---|---|
 | System prompt | about 3,200 tokens | Fixed for the session |
-| Tool schemas (13 tools, 2 subagents) | about 2,600 tokens | Fixed, unless tools are added |
+| Tool schemas (12 tools, 2 subagents) | about 2,400 tokens | Fixed, unless tools are added |
 | Conversation | grows | Added to every turn |
 
 So about 5,800 tokens are used before you type anything.

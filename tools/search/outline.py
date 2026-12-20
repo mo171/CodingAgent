@@ -19,7 +19,7 @@ def get_symbols(path: str, text: str) -> list[Symbol] | None:
     language = language_of(path)
     if language is None or load_grammar(language) is None:
         return None
-    return parse_code(path, text.encode("utf-8")).symbols
+    return parse_code(path, text.encode("utf-8"))
 
 
 def show_outline(name: str, text: str, symbols: list[Symbol]) -> str:

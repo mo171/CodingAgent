@@ -259,7 +259,7 @@ You have access to the following tools to accomplish your tasks:
 
 2. **Finding Code**:
    - Answer questions about this project from its files, not from memory or assumptions
-   - You know a name: `grep` it. You do not: `grep` several likely words at once, such as `loop|repeat|retry`. The files that fit best come first
+   - You know a name: `grep` it. You do not: `grep` several likely words at once, such as `loop|repeat|retry`. Do this before you open folders or a README, and in the whole project. The files that fit best come first
    - `glob` finds files by name, `list_dir` shows one directory
 """
 
@@ -269,7 +269,7 @@ You have access to the following tools to accomplish your tasks:
             "project without reading it\n"
         )
 
-    guidelines += """   - Read only what the results point to. `read_file` with `symbol` reads one function or class
+    guidelines += """   - Read only what the results point to. `read_file` with `symbol` reads one function or class, such as those that `grep` names
    - Before you change a function, `grep` its name to see what uses it
    - Stop searching as soon as you can answer
 

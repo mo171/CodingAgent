@@ -21,9 +21,16 @@ from tests.helpers import (
 REQUEST = httpx.Request("POST", "http://model.test")
 
 
-def status_error(status: int, message: str) -> openai.APIStatusError:
+def status_error(status: int, message: str, body=None) -> openai.APIStatusError:
     response = httpx.Response(status, request=REQUEST)
-    return openai.APIStatusError(message, response=response, body=None)
+    return openai.APIStatusError(message, response=response, body=body)
+
+
+def provider_error(raw) -> openai.APIStatusError:
+    """OpenRouter puts what the provider really said into the metadata."""
+    metadata = {"raw": raw, "provider_name": "Nvidia"}
+    body = {"message": "Provider returned error", "metadata": metadata}
+    return status_error(400, "Error code: 400 - Provider returned error", body)
 
 
 class LoopTests(AgentTestCase):
@@ -227,6 +234,36 @@ class ClientTests(AgentTestCase):
             [True, False, False],
         )
 
+    async def test_provider_that_rejects_stream_options_in_the_details(self):
+        rejected = provider_error('{"detail": "Unknown field: stream_options"}')
+        events, _, _ = await self.run_agent([rejected, [text("One")]])
+        self.assertEqual(events[-1].data["response"], "One")
+
+    async def test_errors_include_what_the_provider_said(self):
+        cases = {
+            '{"title": "Bad Request", "detail": "DEGRADED"}': "(Nvidia: DEGRADED)",
+            '{"error": {"message": "Too long"}}': "(Nvidia: Too long)",
+            '{"error": "Too long"}': "(Nvidia: Too long)",
+            '{"code": 7}': '(Nvidia: {"code": 7})',
+            "plain text": "(Nvidia: plain text)",
+            "[broken": "(Nvidia: [broken)",
+            "[]": "(Nvidia: [])",
+        }
+        for raw, expected in cases.items():
+            with self.subTest(raw):
+                events, _, _ = await self.run_agent([provider_error(raw)])
+                self.assertTrue(events[1].data["error"].endswith(expected))
+
+    async def test_details_of_an_error_are_kept_short_or_left_out(self):
+        events, _, _ = await self.run_agent([provider_error("x" * 5_000)])
+        self.assertLess(len(events[1].data["error"]), 500)
+
+        bodies = None, "text", {}, {"metadata": None}, {"metadata": {"raw": None}}
+        for body in bodies:
+            with self.subTest(body):
+                events, _, _ = await self.run_agent([status_error(500, "down", body)])
+                self.assertEqual(events[1].data["error"], "API error: down")
+
     async def test_temperature_is_sent_only_when_chosen(self):
         _, model, _ = await self.run_agent([[text("Hi")]])
         self.assertNotIn("temperature", model.requests[0])
@@ -294,7 +331,7 @@ class SubagentTests(AgentTestCase):
         self.assertEqual(len(child["messages"]), 2)
         self.assertEqual(
             {tool["function"]["name"] for tool in child["tools"]},
-            {"read_file", "grep", "glob", "list_dir", "search_code", "code_outline"},
+            {"read_file", "grep", "glob", "list_dir", "code_outline"},
         )
         self.assertIn("Found it", messages[3]["content"])
 

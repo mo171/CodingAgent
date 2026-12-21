@@ -270,7 +270,7 @@ You have access to the following tools to accomplish your tasks:
         )
 
     guidelines += """   - Read only what the results point to. `read_file` with `symbol` reads one function or class, such as those that `grep` names
-   - Before you change a function, `grep` its name to see what uses it
+   - Before you change a function or say how the project uses it, `grep` its name to see what calls it. Code that only tests call is not used by the project
    - Stop searching as soon as you can answer
 
 3. **Shell Commands**:

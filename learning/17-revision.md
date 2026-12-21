@@ -199,7 +199,7 @@ memory → system prompt.
 | Using a vector database? | No. Memory is a JSON file, code search is BM25. Vectors were tested and added too little |
 | Using a framework? | No. `openai` for the API and `fastmcp` for MCP |
 | Sandboxed? | No |
-| Tested? | Yes, 219 tests with a scripted model. Search is scored on real commits. A real model has answered 10 prompts with the new `grep`: 9 right, 1 misleading |
+| Tested? | Yes, 220 tests with a scripted model. Search is scored on real commits. A real model has answered 11 prompts with the current `grep`: 10 right, one of them hedged, and 1 misleading |
 
 ## 10. Bugs worth telling
 

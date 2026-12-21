@@ -211,6 +211,7 @@ Links would not help here: the code is gone. `git show 5f0231f` and `git show 76
 | **B60** | Subagents started MCP servers that they were not allowed to use | Only the allowed ones |
 | **B61** | When a model was down, the agent only said "Provider returned error". The reason was in a part of the error nobody read | Show what the provider said. This also starts the fallback for `stream_options` when only the details name it |
 | **B62** | `grep` listed further files by name only. For a vague question, the model opened ten files to find one function | Name the two best functions of each listed file |
+| **B63** | Asked how the project does something, the model described functions that only tests call | The prompt says to `grep` a function's name before saying how the project uses it |
 
 **B59 is the one to tell:** the first plan for fixing it would have been worse than the bug. That was caught by asking who has read a message, not how old it is.
 
@@ -241,7 +242,7 @@ Links would not help here: the code is gone. `git show 5f0231f` and `git show 76
 | Parallel tools | Slower than it could be | Recipe in [05](05-agent-and-react-loop.md) |
 | Spending limit | `max_turns = 100` can be expensive | `total_usage` in the loop |
 | Autosave | Closing loses the conversation | `run_interactive` |
-| Evaluation with a real model | A model has answered 10 of 20 prompts, before the last changes to `grep`, and one edit | `evals/run_tool_choice.py`. All 20 need about 80 requests |
+| Evaluation with a real model | A model has answered 11 of 20 prompts with the current `grep`, and one edit. The line added for B63 is not yet tested | `evals/run_tool_choice.py`. All 20 need about 80 requests |
 | Logging | Errors inside tools are hard to see | Write each event to a JSONL file |
 | Asking before MCP tools | They run without a question | Recipe in [13](13-safety-and-approval.md) |
 | Tests on macOS | The suite passes on Windows (Python 3.14) and Linux (3.10 and 3.13). Nobody has run it on a Mac | Run `python -m unittest` there once |

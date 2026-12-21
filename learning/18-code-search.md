@@ -253,18 +253,28 @@ every file one had to read. Use them to compare versions, not as a school grade.
 
 **function** in `run_commits.py` is the share of the changed functions that the output names: 0.48 on the held-back half.
 
-**With a real model** (`nemotron-3.5-super-vl`, 10 of 20 prompts, before functions were named in the list):
+**With a real model** (`nemotron-3.5-super-vl`). Run 1 had 10 prompts, before functions were named in the list. Run 2 had 11 prompts, after.
+"Right" is my own reading of each answer, checked against the code:
 
-| Question | Right | Opened files that were needed | Tokens |
+| Question | Right (run 1 → 2) | Opened files that were needed | Tokens |
 |---|---|---|---|
-| Exact name | 3 of 3 | 100% | 17,000 |
-| Who uses X | 2 of 2 | none opened, `grep` was enough | 10,000 |
-| What do I change | 2 of 2 | 75% | 30,000 |
-| Vague idea | 2 of 3 | 21% | 91,000 |
+| Exact name | 3 of 3 → 3 of 3 | 100% → 100% | 17,000 → 16,000 |
+| Who uses X | 2 of 2 → 3 of 3 | `grep` was enough; once the definition was opened too | 10,000 → 11,000 |
+| What do I change | 2 of 2 → 2 of 2, one of them hedged | 75% → 75% | 30,000 → 26,000 |
+| Vague idea | 2 of 3 → 2 of 3 | 21% → 17% | 91,000 → 60,000 |
 
-The script called all ten right, because it only looks for expected words. Reading the answers showed that one was misleading.
+On the 10 prompts both runs answered, the total fell from 402,000 to 304,000 tokens. Almost all of that is one vague question
+(163,000 → 60,000). The other differences are about as large as two runs of the same version differ.
 
-**Still open:** the other 10 prompts, and whether the vague questions got better.
+The script marked two answers of run 2 wrong that were right: the model chose a different, also correct file. And it marked as
+right an answer that was misleading in both runs: it explained a cache as the reason the project is fast, but only tests read
+from that cache. The model had read the right files. It never checked what calls those functions. Since then the prompt says
+to `grep` a function's name before saying how the project uses it ([B63](15-bugs-and-gaps.md)).
+
+The "needed" files are too narrow for vague questions, so their precision says little. Opening the definition of a function
+also counts as a miss.
+
+**Still open:** the other 9 prompts, and whether the new prompt line fixes the misleading answer.
 
 ---
 

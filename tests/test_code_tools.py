@@ -141,6 +141,13 @@ class WiringTests(CodeToolTestCase):
                 self.assertIn("`grep` several likely words at once", prompt)
                 self.assertIn("before you open folders or a README", prompt)
 
+    def test_the_prompt_asks_to_check_callers_before_explaining_code(self):
+        # A real model described functions that only tests call as how the app works.
+        config = self.config()
+        prompt = get_system_prompt(config, None, create_default_registry(config).get_tools())
+        self.assertIn("or say how the project uses it, `grep` its name", prompt)
+        self.assertIn("Code that only tests call is not used by the project", prompt)
+
     def test_the_prompt_does_not_send_searches_to_the_shell(self):
         config = self.config()
         tools = create_default_registry(config).get_tools()

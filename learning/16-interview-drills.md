@@ -130,7 +130,7 @@ class AgentTests(unittest.TestCase):
         self.assertEqual([m["role"] for m in requests[1]["messages"]], ["system", "user", "assistant", "tool"])
         self.assertIn("hello", requests[1]["messages"][-1]["content"])
 ```
-The repo now contains a fuller version of this idea: `tests/helpers.py` and 219 tests. Still, learn to write this
+The repo now contains a fuller version of this idea: `tests/helpers.py` and 220 tests. Still, learn to write this
 small one from memory.
 
 **Say:** *"The model is the only unpredictable part, so I replace it with a script. Then the loop is
@@ -175,7 +175,7 @@ and the accumulator kept only the first because of an indentation mistake. We re
 stream, then fixed it." Before you tell this story, do Exercise 2, so that you can answer every follow-up question.
 
 **How do you know it works?**
-"There are 219 tests with a scripted model, so they need no network. The first 92 were also run against the old
+"There are 220 tests with a scripted model, so they need no network. The first 92 were also run against the old
 code, where more than 50 failed, so they really detect the bugs. Search is scored separately, on real
 commits. What is missing is an evaluation that measures success rate, turns and cost with a real model."
 

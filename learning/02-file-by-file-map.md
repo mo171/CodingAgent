@@ -217,7 +217,7 @@ and the UI parses exactly that at [`ui/tui.py:185`](../ui/tui.py#L185). Change o
 | `.ai-agent/tools/test_tool.py` | The sample custom tool. Discovered automatically in this repo. |
 | `scripts/test_tool.py` | The sample **hook** script. Despite its name it is not a tool: it writes one log line. |
 | `evals/` | Scores for code search. See [18](18-code-search.md), Part 8. |
-| `tests/` | 219 tests that use a scripted model. Run `python -m unittest`. No network needed. |
+| `tests/` | 220 tests that use a scripted model. Run `python -m unittest`. No network needed. |
 | `README.md` | The public description. |
 
 ## Recall check

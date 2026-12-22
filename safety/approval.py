@@ -1,178 +1,131 @@
+"""The one place that decides whether a tool call may run."""
+
+from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
+import os
 from pathlib import Path
-import re
-from typing import Any, Callable
-from config.config import ApprovalPolicy
-from tools.base import ToolConfirmation
+from typing import TYPE_CHECKING, Callable
 
-
-class ApprovalDecision(str, Enum):
-    APPROVED = "approved"
-    REJECTED = "rejected"
-    NEEDS_CONFIRMATION = "needs_confirmation"
-
-
-@dataclass
-class ApprovalContext:
-
-    tool_name: str
-    params: dict[str, Any]
-    is_mutating: bool
-    affected_paths: list[Path]
-    command: str | None = None
-    is_dangerous: bool = False
-
-
-# Where a command name can begin: the start, after a separator, or after sudo.
-# An optional folder covers forms such as /sbin/shutdown.
-COMMAND_START = r"(?:^|[;&|(`]|\bsudo\s)\s*(?:\S*/)?"
-
-DANGEROUS_PATTERNS = [
-    # File system destruction
-    r"(?<![\w-])rm\b(?=[^;&|]*\s(-[a-z]*r[a-z]*|--recursive)\b)[^;&|]*\s[\"']?([/~*]|\$HOME)",
-    r"rmdir\s+[/~]",
-    # Disk operations
-    r"dd\s+if=",
-    COMMAND_START + r"(mkfs(\.\w+)?|fdisk|parted)\b",
-    # System control
-    COMMAND_START + r"(shutdown|reboot|halt|poweroff)\b(?!\.)",
-    COMMAND_START + r"init\s+[06]\b",
-    # Permission changes on root
-    r"chmod\s+(-R\s+)?777\s+[/~]",
-    r"chown\s+-R\s+.*\s+[/~]",
-    # Network exposure
-    r"nc\s+-l",
-    r"netcat\s+-l",
-    # Code execution from network
-    r"curl\s+.*\|\s*(bash|sh)",
-    r"wget\s+.*\|\s*(bash|sh)",
-    # Fork bomb
-    r":\(\)\s*\{\s*:\|:&\s*\}\s*;",
-]
-
-# Patterns for safe commands (can be auto-approved). They describe how a single
-# command starts. is_safe_command() makes sure nothing else is attached to it.
-SAFE_PATTERNS = [
-    # Information commands
-    r"^(ls|dir|pwd|cd|echo|cat|head|tail|less|more|wc)(\s|$)",
-    r"^(find|locate|which|whereis|file|stat)(\s|$)",
-    # Development tools (read-only)
-    r"^git\s+(status|log|diff|show)(\s|$)",
-    r"^git\s+(branch|remote|tag)(\s+(-v|-vv|-a|-r|-l|--list|--all|--verbose))*\s*$",
-    r"^(npm|yarn|pnpm)\s+(list|ls|outdated)(\s|$)",
-    r"^pip\s+(list|show|freeze)(\s|$)",
-    r"^cargo\s+(tree|search)(\s|$)",
-    # Text processing (usually safe)
-    r"^(grep|cut|tr|diff|comm)(\s|$)",
-    r"^sort(?!.*\s[-/]o)(\s|$)",
-    r"^uniq(\s+-\S+)*\s*$",
-    r"^sed\s+-n\s+[\"']?\d+(,\d+)?p[\"']?(\s+[^-\s]\S*)*\s*$",
-    # System info
-    r"^(date|cal|uptime|whoami|id|groups|hostname|uname)(\s|$)",
-    r"^(env|printenv|set)$",
-    # Process info
-    r"^(ps|top|htop|pgrep)(\s|$)",
-]
-
-# These join several commands. Every one of them is checked on its own.
-COMMAND_SEPARATORS = re.compile(r"&&|\|\||[;|\n]")
-
-# Anything else that can hide a command or write to a file.
-SHELL_OPERATORS = re.compile(r"[&<>`\r]|\$\(")
-
-# Throwing output away, or merging errors into it, changes nothing.
-HARMLESS_REDIRECTS = re.compile(r"\d?>\s*(/dev/null|nul)\b|\d>&\d", re.IGNORECASE)
-
-# Options that make a normally read-only command change or run something.
-WRITE_OPTIONS = re.compile(
-    r"\s(-delete|-exec|-execdir|-ok|-okdir|-fprint\w*|-fls|--output)\b",
-    re.IGNORECASE,
+from config.config import ApprovalPolicy, Config
+from config.loader import get_data_dir
+from safety.commands import (
+    find_paths,
+    is_dangerous_command,
+    is_forbidden_command,
+    is_safe_command,
 )
+from safety.effects import Effects
+from utils.files import FileKind, classify
+
+if TYPE_CHECKING:
+    from tools.base import ToolConfirmation
+
+# Changing these can change what the agent, or git, runs or allows later.
+PROTECTED_FOLDERS = {".ai-agent", ".git"}
+# These modes do not ask about commands and tools that nobody knows.
+TRUSTING = {ApprovalPolicy.AUTO, ApprovalPolicy.ON_FAILURE, ApprovalPolicy.YOLO}
 
 
-def is_dangerous_command(command: str) -> bool:
-    for pattern in DANGEROUS_PATTERNS:
-        if re.search(pattern, command, re.IGNORECASE):
-            return True
-
-    return False
+class Verdict(str, Enum):
+    ALLOW = "allow"
+    ASK = "ask"
+    DENY = "deny"
 
 
-def is_safe_command(command: str) -> bool:
-    command = HARMLESS_REDIRECTS.sub("", command)
+@dataclass(frozen=True)
+class Decision:
+    verdict: Verdict
+    reason: str = ""
 
-    parts = [part.strip() for part in COMMAND_SEPARATORS.split(command)]
 
-    if any(SHELL_OPERATORS.search(p) or WRITE_OPTIONS.search(p) for p in parts):
-        return False
-
-    return all(
-        any(re.search(pattern, part, re.IGNORECASE) for pattern in SAFE_PATTERNS)
-        for part in parts
-    )
+ALLOWED = Decision(Verdict.ALLOW)
 
 
 class ApprovalManager:
     def __init__(
         self,
-        approval_policy: ApprovalPolicy,
-        cwd: Path,
+        config: Config,
         confirmation_callback: Callable[[ToolConfirmation], bool] | None = None,
     ) -> None:
-        self.approval_policy = approval_policy
-        self.cwd = Path(cwd).resolve()
+        self.policy = config.approval
+        self.root = Path(config.cwd).resolve()
+        # Long results are kept here, and the model is told to look them up.
+        self._results = get_data_dir(config).resolve() / "results"
         self.confirmation_callback = confirmation_callback
 
-    def _assess_command_safety(self, command: str) -> ApprovalDecision:
-        if self.approval_policy == ApprovalPolicy.YOLO:
-            return ApprovalDecision.APPROVED
+    def authorize(self, effects: Effects) -> Decision:
+        decision = self._judge(effects)
+        if decision.verdict is Verdict.ASK and self.policy is ApprovalPolicy.NEVER:
+            return Decision(Verdict.DENY, decision.reason)
+        return decision
 
-        if is_dangerous_command(command):
-            return ApprovalDecision.REJECTED
+    def _judge(self, effects: Effects) -> Decision:
+        yolo = self.policy is ApprovalPolicy.YOLO
+        trusting = self.policy in TRUSTING
 
-        if self.approval_policy == ApprovalPolicy.NEVER:
-            if is_safe_command(command):
-                return ApprovalDecision.APPROVED
-            return ApprovalDecision.REJECTED
+        if effects.unknown and not trusting:
+            return Decision(Verdict.ASK, "it does not say what it does")
 
-        if self.approval_policy in {ApprovalPolicy.AUTO, ApprovalPolicy.ON_FAILURE}:
-            return ApprovalDecision.APPROVED
+        # Not even yolo writes outside without a question.
+        for path in effects.writes:
+            if not path.is_relative_to(self.root):
+                return Decision(Verdict.ASK, "it writes outside the project")
 
-        if self.approval_policy == ApprovalPolicy.AUTO_EDIT:
-            if is_safe_command(command):
-                return ApprovalDecision.APPROVED
+        command = effects.command
+        if command is not None:
+            if is_forbidden_command(command):
+                return Decision(Verdict.DENY, "it can destroy the system")
+            if is_dangerous_command(command) and not yolo:
+                return Decision(Verdict.DENY, "it can do great damage")
+        if yolo:
+            return ALLOWED
 
-            return ApprovalDecision.NEEDS_CONFIRMATION
+        for path in effects.writes:
+            if self._is_protected(path):
+                return Decision(Verdict.ASK, "it changes settings or secrets")
+        if effects.replaces:
+            return Decision(Verdict.ASK, "it replaces a whole file")
+        if reason := self._judge_reading(effects.reads):
+            return Decision(Verdict.ASK, reason)
+        if command is not None and not trusting:
+            return self._judge_command(command, effects.reads)
+        return ALLOWED
 
-        if is_safe_command(command):
-            return ApprovalDecision.APPROVED
+    def _judge_command(self, command: str, folders: tuple[Path, ...]) -> Decision:
+        if not is_safe_command(command):
+            return Decision(Verdict.ASK, "it is not known to be harmless")
+        paths = find_paths(command, folders[0] if folders else self.root)
+        if paths is None:
+            return Decision(Verdict.ASK, "it is not clear which files it reads")
+        if reason := self._judge_reading(paths):
+            return Decision(Verdict.ASK, reason)
+        return ALLOWED
 
-        return ApprovalDecision.NEEDS_CONFIRMATION
+    def _judge_reading(self, paths) -> str | None:
+        for path in paths:
+            # Links and ".." are followed, so they cannot hide where it leads.
+            path = Path(os.path.realpath(path))
+            if path.is_relative_to(self._results):
+                continue
+            if not path.is_relative_to(self.root):
+                return "it reads outside the project"
+            if self._is_secret(path):
+                return "it reads secrets"
+        return None
 
-    async def check_approval(self, context: ApprovalContext) -> ApprovalDecision:
-        if not context.is_mutating:
-            return ApprovalDecision.APPROVED
+    def _is_secret(self, path: Path) -> bool:
+        name = path.relative_to(self.root).as_posix()
+        return classify(name) is FileKind.SECRET
 
-        if context.command:
-            return self._assess_command_safety(context.command)
-
-        for path in context.affected_paths:
-            if not path.is_relative_to(self.cwd):
-                return ApprovalDecision.NEEDS_CONFIRMATION
-
-        if context.is_dangerous:
-            if self.approval_policy == ApprovalPolicy.YOLO:
-                return ApprovalDecision.APPROVED
-            return ApprovalDecision.NEEDS_CONFIRMATION
-
-        return ApprovalDecision.APPROVED
+    def _is_protected(self, path: Path) -> bool:
+        folders = {part.lower() for part in path.relative_to(self.root).parts[:-1]}
+        return bool(folders & PROTECTED_FOLDERS) or self._is_secret(path)
 
     def request_confirmation(self, confirmation: ToolConfirmation) -> bool:
         if self.confirmation_callback:
-            result = self.confirmation_callback(confirmation)
-            return result
+            return self.confirmation_callback(confirmation)
 
         # Nobody can be asked, for example in a script. Only go ahead if the user
         # chose a policy that allows it.
-        return self.approval_policy in {ApprovalPolicy.AUTO, ApprovalPolicy.YOLO}
+        return self.policy in {ApprovalPolicy.AUTO, ApprovalPolicy.YOLO}

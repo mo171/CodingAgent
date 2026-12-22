@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 from typing import Any
 from config.config import Config
-from config.loader import get_config_dir
+from config.loader import get_config_dir, get_untrusted
 from tools.base import Tool
 from tools.registry import ToolRegistry
 
@@ -70,5 +70,10 @@ class ToolDiscoveryManager:
                 logger.warning(f"Skipping custom tool {py_file}: {e}")
 
     def discover_all(self) -> None:
-        self.discover_from_directory(self.config.cwd)
+        # Loading a tool runs its code, so the project needs the user's trust first.
+        untrusted = get_untrusted(self.config.cwd)
+        if any(name.startswith("tools/") for name in untrusted):
+            logger.warning(f"The tools of {self.config.cwd} are not trusted and not loaded")
+        else:
+            self.discover_from_directory(self.config.cwd)
         self.discover_from_directory(get_config_dir())

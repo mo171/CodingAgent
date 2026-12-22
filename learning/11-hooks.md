@@ -53,6 +53,7 @@ hooks_enabled = true          # off by default: without this, nothing runs
 name = "format"
 trigger = "after_tool"
 command = "ruff format ."     # or script = """ ... """ with several lines
+tools = ["edit", "write_file"] # leave out for all tools
 timeout_sec = 30
 ```
 `[[hooks]]` with double brackets means "add an item to a list". Give `command` or `script`
@@ -65,7 +66,7 @@ timeout_sec = 30
 3. `command`: run it through the shell. `script`: on Linux and macOS, write it to a temporary `.sh` file and run
    that. On Windows, hand the text to `bash`, which Git for Windows provides.
 4. Wait up to `timeout_sec`, then stop it and everything it started.
-5. Any error is printed and ignored ([`hooks/hook_system.py:47`](../hooks/hook_system.py#L47)). A broken hook must not break the agent.
+5. Look at the exit code, see below. A hook that crashes or takes too long blocks nothing, but you are told once.
 
 **Why environment variables?** Every language can read them, and they avoid quoting problems on a command
 line. Their weakness is size: operating systems limit them, so values over 100,000 bytes are cut
@@ -74,6 +75,16 @@ line. Their weakness is size: operating systems limit them, so values over 100,0
 Hooks run **one after another and the agent waits**. A 5 second hook on `before_tool` adds 5 seconds to
 every tool call.
 
+### What the exit code means
+
+| | `before_tool` | `after_tool` |
+|---|---|---|
+| 0 | go on | nothing to say |
+| 2 | **the tool does not run.** What the hook printed tells the model why | what it printed goes to the model |
+| other | the hook itself has a problem: you are told | what it printed goes to the model |
+
+So `ruff check .` as an `after_tool` hook shows the model its mistakes right after the edit.
+
 ### The sample
 `scripts/test_tool.py` reads the variables and adds a line to `.ai-agent/hook.log`.
 
@@ -81,11 +92,10 @@ every tool call.
 
 ## Part 3: Weak points
 
-1. **A hook cannot block.** Its exit code and output are thrown away. Part 4 changes that.
-2. **Secrets are shared.** Hooks receive your full environment, including an exported `API_KEY`. A key in `config.toml`
+1. **Secrets are shared.** Hooks receive your full environment, including an exported `API_KEY`. A key in `config.toml`
    is not passed on, but a hook can still read the file. Remember it before you copy one from the internet.
-3. **There is no filter by tool.** An `after_tool` formatter runs after every `read_file` as well.
-4. **`python3` on Windows** may be only a link to the Microsoft Store. Your `config.toml` uses it. Use `python`.
+2. **`python3` on Windows** may be only a link to the Microsoft Store. Use `python`.
+3. **A broken hook lets the action through** (*fail open*). That suits formatting. For a security rule test the hook itself.
 
 **Fixed on 15 Dec 2026 (B22):** `on_error` never fired, because nothing called it. `after_agent` failed when there
 was no answer, because `None` is not allowed in an environment. `script` hooks did not run on Windows.
@@ -94,54 +104,20 @@ was no answer, because `None` is not allowed in an environment. `script` hooks d
 
 ## Part 4: Change it yourself
 
-### Let `before_tool` block an action (tested)
-Three edits. The rule: **exit code 2 blocks**, and the hook's error text tells the model why.
-
-**1.** `hooks/hook_system.py`: `_run_command` returns the result instead of discarding it.
-```python
-_, stderr = await asyncio.wait_for(process.communicate(stdin_data), timeout=timeout)
-return process.returncode, stderr.decode("utf-8", errors="replace").strip()
-```
-After the timeout branch, `return None, "hook timed out"`. Then make `_run_hook` `return` what `_run_command`
-gives in **all three** places (`command`, Windows script, other script), and `return None, str(e)` in its `except`.
-
-**2.** `trigger_before_tool` reports a refusal:
-```python
-for hook in self.hooks:
-    if hook.trigger == HookTrigger.BEFORE_TOOL:
-        exit_code, stderr = await self._run_hook(hook, env)
-        if exit_code == 2:
-            return stderr or f"blocked by hook '{hook.name}'"
-return None
-```
-
-**3.** [`tools/registry.py:102`](../tools/registry.py#L102) listens:
-```python
-blocked = await hook_system.trigger_before_tool(name, params)
-if blocked:
-    return ToolResult.error_result(f"Blocked by hook: {blocked}")
-```
-
-**A guard that uses it:**
+### A guard
 ```python
 import json, os, sys
 
 params = json.loads(os.environ["AI_AGENT_TOOL_PARAMS"])
-if ".env" in params.get("path", ""):
-    print("reading .env is not allowed", file=sys.stderr)
+if params.get("path", "").endswith(".sql"):
+    print("migrations are written by hand here")
     sys.exit(2)
 ```
-Tested: reading `.env` returned `Error: Blocked by hook: reading .env is not allowed`, and other files read
-normally.
-
-**A decision to explain:** here a hook that crashes or times out lets the action through (*fail open*).
-That suits formatting. For a security rule you would want *fail closed*.
 
 ### Other changes
 
 | I want to… | Where |
 |---|---|
-| Run a hook for one tool only | Add `tool: str \| None = None` to `HookConfig`, and compare it in the two tool triggers |
 | Add an event such as `on_compaction` | A member in `HookTrigger`, a `trigger_…` method, and a call at [`agent/agent.py:52`](../agent/agent.py#L52) |
 | Hide secrets from hooks | Filter in `_build_env`, as [`tools/builtin/shell.py:165`](../tools/builtin/shell.py#L165) does |
 

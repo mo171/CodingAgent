@@ -62,7 +62,7 @@ so `agent.py` never needs to know what any tool does.
 | `schema` | each tool | validation, and the model |
 | `execute(invocation)` | each tool, **compulsory** | registry |
 | `validate_params(params)` | inherited | registry |
-| `is_mutating(params)` | inherited, may be overridden | registry |
+| `effects(params, cwd)` | **every tool should**. Without it each call needs a question | registry, then safety |
 | `get_confirmation(invocation)` | inherited, may be overridden | registry, then safety |
 | `to_openai_schema()` | inherited | agent loop, through the registry |
 
@@ -114,9 +114,9 @@ arrive with JSON schemas already made. Dictionary schemas are not validated here
 returns no errors for them, and the remote server does the checking.
 
 ### Is this tool risky?
-`is_mutating` ([`tools/base.py:156`](../tools/base.py#L156)) says yes for write, shell, network and memory. It receives `params`
-so that a tool could answer differently per call, though none does yet. Subagents and MCP tools
-override it to always say yes, because nobody can be sure what they will do.
+The tool says it in `effects`: which files it reads or writes, which command it runs. The arguments decide, so
+`write_file` answers differently for a new file and for one that exists. A tool that says nothing counts as `UNKNOWN`,
+and that needs a question. More in [13](13-safety-and-approval.md).
 
 ---
 
@@ -144,9 +144,9 @@ name, params
    ▼
 1  find it            unknown, or not allowed? ▶ "Unknown tool: x"
 2  validate           bad args? ────────────▶ "Invalid parameters: …"
-3  before_tool hooks
-4  get_confirmation   tool describes what it will do (or None, if read-only)
-5  check_approval     rejected? ────────────▶ "Operation rejected by safety policy"
+3  before_tool hooks  exit code 2? ─────────▶ "Blocked by the hook …"
+4  effects            the tool says what it will do
+5  authorize          deny? ────────────────▶ "Operation rejected by safety policy: …"
                       ask the human: no? ───▶ "User rejected the operation"
 6  execute            exception? ───────────▶ "Internal error: …"
 7  after_tool hooks
@@ -156,7 +156,10 @@ ToolResult            always. This method never raises for a tool's fault.
 ```
 
 Every failure becomes a `ToolResult` the model can read. One place for validation, hooks, approval and
-error handling means a new tool gets all four for free.
+error handling means a new tool gets all four for free. Steps 1 to 5 are `prepare`, the rest is `run`.
+
+**Side by side:** neighbouring calls that only read (`effects(...).only_reads`) run at the same time. Everything else waits
+for its turn. Hooks and questions never overlap, and results keep the order of the calls.
 
 ### Building the default set
 `create_default_registry` ([`tools/registry.py:157`](../tools/registry.py#L157)): one instance of each built-in class, then one
@@ -408,8 +411,8 @@ Done. Schema, validation, hooks, approval and a screen panel all work. Tested ou
 4. Paths always through `resolve_path(invocation.cwd, …)`.
 5. Expected problems: `return ToolResult.error_result(...)` with a hint. Do not raise.
 6. Limit the output, and say so when you cut it.
-7. If it changes something: choose the right `kind`, and override `get_confirmation` to fill
-   `affected_paths`, `diff` or `command`. **Safety only knows what you put there.**
+7. Say in `effects` what it does. **Safety only knows what you say there**, and without it every call asks. Override
+   `get_confirmation` if the user should see a diff or a command. `kind` is only a colour.
 8. Never block: `await`, or `asyncio.to_thread`.
 9. Register it in `__init__.py`, in **both** places.
 
@@ -435,10 +438,10 @@ field. No code matches words to tools.
 **Why return errors instead of raising?** The model is the only one who can fix its call. It needs to
 read the problem.
 
-**Why both `kind` and `is_mutating`?** `kind` is a category for colours and policy. `is_mutating` is a
-decision for this particular call.
+**Why both `kind` and `effects`?** `kind` is a colour on the screen. `effects` is what this particular call will do, and
+the only thing that permission depends on.
 
-**Where would you add caching?** In `invoke`, for tools that are not mutating, keyed by name and
+**Where would you add caching?** In `invoke`, for calls that only read, keyed by name and
 arguments, and cleared after any mutating call.
 
 **What happens if the model invents a tool?** The registry answers "Unknown tool", and the model tries
@@ -458,7 +461,7 @@ only relevant ones per task, or offer one `search_tools` tool that reveals other
 <details><summary>Answers</summary>
 
 1. `name`, `description`, `kind`, `schema`, `execute`.
-2. Find, validate, before hook, confirmation, approval, execute, after hook.
+2. Find, validate, before hook, effects, permission, execute, after hook.
 3. The UI reads `metadata`. The model reads `output`.
 4. In `get_tools`, so the model does not see the others, and in `invoke`, because it could ask anyway.
 5. The import, and the list in `get_all_builtin_tools`. (`__all__` too, for tidiness.)

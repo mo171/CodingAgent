@@ -27,8 +27,7 @@ class Session:
         )
         self.mcp_manager = MCPManager(self.config)
         self.approval_manager = ApprovalManager(
-            self.config.approval,
-            self.config.cwd,
+            self.config,
         )
         self.hook_system = HookSystem(config)
         self.session_id = str(uuid.uuid4())

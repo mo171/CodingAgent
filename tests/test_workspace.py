@@ -30,7 +30,7 @@ class SessionTestCase(FileTestCase):
 
     async def use(self, name, **params):
         hooks = HookSystem(self.settings)
-        return await self.registry.invoke(name, params, self.cwd, hooks)
+        return await self.registry.invoke(name, params, self.cwd, hooks, None)
 
     def content(self, path: str) -> str:
         return (self.cwd / path).read_text("utf-8")

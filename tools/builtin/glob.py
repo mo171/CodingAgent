@@ -1,9 +1,11 @@
+from typing import Any
 import asyncio
 from pathlib import Path
 import re
 
 from pydantic import BaseModel, Field
 
+from safety.effects import Effects
 from tools.base import Tool, ToolInvocation, ToolKind, ToolResult
 from tools.search.report import count_by_folder
 from utils.files import FileKind, classify, glob_to_regex, list_files
@@ -41,6 +43,9 @@ class GlobTool(Tool):
     schema = GlobParams
 
     MAX_FILES = 100
+
+    def effects(self, params: dict[str, Any], cwd: Path) -> Effects:
+        return Effects(reads=(resolve_path(cwd, params.get("path") or "."),))
 
     async def execute(self, invocation: ToolInvocation) -> ToolResult:
         params = GlobParams(**invocation.params)

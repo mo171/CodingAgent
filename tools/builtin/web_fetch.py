@@ -1,6 +1,9 @@
+from pathlib import Path
+from typing import Any
 from urllib.parse import urlparse
 
 import httpx
+from safety.effects import Effects
 from tools.base import Tool, ToolInvocation, ToolKind, ToolResult
 from pydantic import BaseModel, Field
 
@@ -20,6 +23,9 @@ class WebFetchTool(Tool):
     description = "Fetch content from a URL. Returns the response body as text"
     kind = ToolKind.NETWORK
     schema = WebFetchParams
+
+    def effects(self, params: dict[str, Any], cwd: Path) -> Effects:
+        return Effects(network=True)
 
     async def execute(self, invocation: ToolInvocation) -> ToolResult:
         params = WebFetchParams(**invocation.params)

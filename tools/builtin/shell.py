@@ -1,51 +1,15 @@
+from typing import Any
 import os
 from pathlib import Path
-import re
+from safety.effects import Effects
 from tools.base import Tool, ToolConfirmation, ToolInvocation, ToolKind, ToolResult
 from pydantic import BaseModel, Field
 import fnmatch
 
+from utils.paths import resolve_path
 from utils.text import truncate_middle
 from workspace.command import CommandResult, get_shell
 from workspace.workspace import FileChanges
-
-BLOCKED_COMMANDS = {
-    "rm -rf /",
-    "rm -rf ~",
-    "rm -rf /*",
-    "dd if=/dev/zero",
-    "dd if=/dev/random",
-    "mkfs",
-    "fdisk",
-    "parted",
-    ":(){ :|:& };:",  # Fork bomb
-    "chmod 777 /",
-    "chmod -R 777",
-    "shutdown",
-    "reboot",
-    "halt",
-    "poweroff",
-    "init 0",
-    "init 6",
-}
-
-
-def find_blocked_command(command: str) -> str | None:
-    """Return the blocked command contained in `command`, if there is one.
-
-    Only whole words count: "halt" must not block "python halting_problem.py".
-    """
-    command = " ".join(command.lower().split())
-
-    for blocked in BLOCKED_COMMANDS:
-        pattern = r"(?<![\w.-])" + re.escape(blocked.lower())
-        if blocked[-1].isalnum():
-            pattern += r"(?![\w-])"
-        if re.search(pattern, command):
-            return blocked
-
-    return None
-
 
 class ShellParams(BaseModel):
     command: str = Field(..., description="The shell command to execute")
@@ -67,43 +31,23 @@ class ShellTool(Tool):
 
     MAX_OUTPUT_CHARS = 30_000
 
-    async def get_confirmation(
-        self, invocation: ToolInvocation
-    ) -> ToolConfirmation | None:
-        params = ShellParams(**invocation.params)
+    def effects(self, params: dict[str, Any], cwd: Path) -> Effects:
+        folder = resolve_path(cwd, params.get("cwd") or ".")
+        return Effects(command=params["command"], reads=(folder,))
 
-        if find_blocked_command(params.command):
-            return ToolConfirmation(
-                tool_name=self.name,
-                params=invocation.params,
-                description=f"Execute (BLOCKED): {params.command}",
-                command=params.command,
-                is_dangerous=True,
-            )
-
+    async def get_confirmation(self, invocation: ToolInvocation) -> ToolConfirmation:
+        command = invocation.params["command"]
         return ToolConfirmation(
             tool_name=self.name,
             params=invocation.params,
-            description=f"Execute: {params.command}",
-            command=params.command,
-            is_dangerous=False,
+            description=f"Execute: {command}",
+            command=command,
         )
 
     async def execute(self, invocation: ToolInvocation) -> ToolResult:
         params = ShellParams(**invocation.params)
 
-        if find_blocked_command(params.command):
-            return ToolResult.error_result(
-                f"Command blocked for safety: {params.command}",
-                metadata={"blocked": True},
-            )
-
-        if params.cwd:
-            cwd = Path(params.cwd)
-            if not cwd.is_absolute():
-                cwd = invocation.cwd / cwd
-        else:
-            cwd = invocation.cwd
+        cwd = invocation.cwd / (params.cwd or "")
 
         if not cwd.exists():
             return ToolResult.error_result(f"Working directory doesn't exist: {cwd}")

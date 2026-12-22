@@ -12,6 +12,7 @@ from agent.persistence import PersistenceManager, SessionSnapshot
 from agent.session import Session
 from config.config import ApprovalPolicy, Config
 from config.loader import load_config
+from safety.trust import trust
 from tools.base import ToolConfirmation
 from ui.tui import TUI, get_console
 
@@ -236,7 +237,7 @@ class CLI:
                 try:
                     approval = ApprovalPolicy(cmd_args.lower())
                     self.config.approval = approval
-                    self.agent.session.approval_manager.approval_policy = approval
+                    self.agent.session.approval_manager.policy = approval
                     console.print(
                         f"[success]Approval policy changed to: {approval.value} [/success]"
                     )
@@ -322,6 +323,27 @@ class CLI:
         return True
 
 
+def settle_trust(folder: Path, untrusted: dict[str, Any], trust_it: bool) -> bool:
+    """Ask whether what a project brings along may count. Returns the answer."""
+    lines = [f"  {name}: {str(what)[:300]}" for name, what in untrusted.items()]
+    if not trust_it:
+        console.print(
+            "\n[warning]This folder brings its own settings or code, which can run "
+            "anything on your computer:[/warning]"
+        )
+        console.print(escape("\n".join(lines)))
+        # In a script or a pipe nobody can answer.
+        if sys.stdin.isatty():
+            trust_it = click.confirm("Trust it? You are asked again when it changes")
+    if trust_it:
+        trust(folder, untrusted)
+    else:
+        console.print(
+            "[warning]Going on without it.[/warning] Start with --trust to allow it."
+        )
+    return trust_it
+
+
 @click.command()
 @click.argument("prompt", required=False)
 @click.option(
@@ -330,9 +352,16 @@ class CLI:
     type=click.Path(exists=True, file_okay=False, path_type=Path),
     help="Current working directory",
 )
+@click.option(
+    "--trust",
+    "trust_it",
+    is_flag=True,
+    help="Allow the tools, hooks and settings that this folder brings along",
+)
 def main(
     prompt: str | None,
     cwd: Path | None,
+    trust_it: bool,
 ):
     # A redirected output may not support every symbol: replace it, do not crash.
     for stream in (sys.stdout, sys.stderr):
@@ -341,6 +370,8 @@ def main(
 
     try:
         config = load_config(cwd=cwd)
+        if config.untrusted and settle_trust(cwd or Path.cwd(), config.untrusted, trust_it):
+            config = load_config(cwd=cwd)
     except Exception as e:
         console.print(f"[error]Configuration Error: {escape(str(e))}[/error]")
         sys.exit(1)

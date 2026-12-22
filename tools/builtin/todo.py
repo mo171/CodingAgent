@@ -1,5 +1,8 @@
+from pathlib import Path
+from typing import Any
 import uuid
 from config.config import Config
+from safety.effects import Effects
 from tools.base import Tool, ToolInvocation, ToolKind, ToolResult
 from pydantic import BaseModel, Field
 
@@ -23,6 +26,9 @@ class TodosTool(Tool):
     @property
     def open_items(self) -> list[str]:
         return list(self._todos.values())
+
+    def effects(self, params: dict[str, Any], cwd: Path) -> Effects:
+        return Effects(alone=True)  # only the agent's own data
 
     async def execute(self, invocation: ToolInvocation) -> ToolResult:
         params = TodosParams(**invocation.params)

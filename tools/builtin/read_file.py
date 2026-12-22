@@ -1,7 +1,9 @@
 from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel, Field
 
+from safety.effects import Effects
 from tools.base import Tool, ToolInvocation, ToolKind, ToolResult
 from tools.search.outline import (
     find_symbols,
@@ -64,6 +66,9 @@ class ReadFileTool(Tool):
     LARGE_FILE_TOKENS = 5_000
     MAX_OUTLINE_CHARS = 20_000
     MAX_SAME_NAMES = 3
+
+    def effects(self, params: dict[str, Any], cwd: Path) -> Effects:
+        return Effects(reads=(resolve_path(cwd, params.get("path") or "."),))
 
     async def execute(self, invocation: ToolInvocation) -> ToolResult:
         params = ReadFileParams(**invocation.params)

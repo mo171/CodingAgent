@@ -40,6 +40,7 @@ AGENT_THEME = Theme(
         "tool.network": "bright_blue",
         "tool.memory": "green",
         "tool.mcp": "bright_cyan",
+        "tool.other": "bright_cyan",
         # Code / blocks
         "code": "white",
     }

@@ -35,6 +35,7 @@ command = "python ./scripts/test_tool.py"
 # command = "npx"
 # args = ["-y", "@modelcontextprotocol/server-filesystem", "/path/to/your/project"]
 # startup_timeout_sec = 30          # npx may have to download the server first
+# trusted = true                    # do not ask before its tools run
 
 # Example MCP server (HTTP). A URL ending in /sse uses the older SSE transport.
 # [mcp_servers.remote]

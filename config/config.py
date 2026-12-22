@@ -44,6 +44,8 @@ class ShellEnvironmentPolicy(BaseModel):
 class MCPServerConfig(BaseModel):
     enabled: bool = True
     startup_timeout_sec: float = 10
+    # Its tools run without a question, whatever they do.
+    trusted: bool = False
 
     # stdio transport
     command: str | None = None
@@ -104,6 +106,7 @@ class HookConfig(BaseModel):
     script: str | None = None  # *.sh
     timeout_sec: float = 30
     enabled: bool = True
+    tools: list[str] | None = None  # only for these tools. None means for all
 
     @model_validator(mode="after")
     def validate_hook(self) -> HookConfig:
@@ -141,6 +144,9 @@ class Config(BaseModel):
 
     developer_instructions: str | None = None
     user_instructions: str | None = None
+
+    # What the project brought along and the user has not allowed. See safety/trust.py
+    untrusted: dict[str, Any] = Field(default_factory=dict, exclude=True)
 
     debug: bool = False
     # Write down every run in data_dir/traces, so that a failure can be explained.

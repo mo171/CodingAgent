@@ -9,6 +9,8 @@ from pydantic import BaseModel
 
 from agent.agent import Agent
 from agent.session import Session
+from config.loader import get_untrusted
+from safety.trust import trust
 from tests.helpers import AgentTestCase, text
 from tools.base import Tool, ToolResult
 from tools.builtin.grep import GrepTool
@@ -235,16 +237,6 @@ class ShellToolTests(AgentTestCase):
         await asyncio.sleep(3)
         self.assertFalse(marker.exists(), "the command kept running")
 
-    async def test_only_whole_words_are_blocked(self):
-        (self.cwd / "halting_problem.py").write_text("print('ok')", encoding="utf-8")
-        allowed = await self.invoke(
-            "shell", {"command": f"{PYTHON} halting_problem.py"}
-        )
-        blocked = await self.invoke("shell", {"command": "shutdown"})
-
-        self.assertEqual(allowed.output, "ok")
-        self.assertIn("blocked", blocked.error)
-
 
 class OutputLimitTests(AgentTestCase):
     def test_no_tool_can_flood_the_context(self):
@@ -322,6 +314,7 @@ class OtherToolTests(AgentTestCase):
         (folder / "good.py").write_text(example, encoding="utf-8")
         (folder / "bad.py").write_text("raise RuntimeError('oops')", encoding="utf-8")
 
+        trust(self.cwd, get_untrusted(self.cwd))
         with self.assertLogs("tools.discovery", "WARNING") as logs:
             async with Agent(self.config()) as agent:
                 self.assertIsNotNone(agent.session.tool_registry.get("test_tool"))

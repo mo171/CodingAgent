@@ -1,3 +1,4 @@
+from typing import Any
 import asyncio
 from collections import Counter
 from collections.abc import Callable
@@ -8,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field
 
+from safety.effects import Effects
 from tools.base import Tool, ToolInvocation, ToolKind, ToolResult
 from tools.search.outline import get_symbols, show_outline
 from tools.search.report import count, count_by_folder
@@ -73,6 +75,9 @@ class CodeOutlineTool(Tool):
     NAMES_PER_FILE = 4
     MOST_USED_FILES = 8
     OTHER_FILES = 40
+
+    def effects(self, params: dict[str, Any], cwd: Path) -> Effects:
+        return Effects(reads=(resolve_path(cwd, params.get("path") or "."),))
 
     async def execute(self, invocation: ToolInvocation) -> ToolResult:
         params = CodeOutlineParams(**invocation.params)

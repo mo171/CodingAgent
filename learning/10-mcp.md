@@ -112,8 +112,8 @@ Check the result with `/mcp`.
 
 ## Part 3: Weak points
 
-1. **No permission question.** MCP tools count as mutating, yet nothing makes the approval manager ask. Any
-   tool on any server runs at once. Recipe in [13](13-safety-and-approval.md).
+1. **Every call asks,** unless the server marks the tool as read-only or you wrote `trusted = true` for the server. Nobody else
+   can know what a tool on another program does.
 2. **The server inherits your environment**, so it may use variables such as `GITHUB_TOKEN`. An exported
    `API_KEY`, the key for the language model, is removed ([`tools/mcp/client.py:57`](../tools/mcp/client.py#L57)).
 3. **No reconnection** if a server dies during a session.

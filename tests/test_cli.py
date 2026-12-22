@@ -17,7 +17,8 @@ import main
 from agent.agent import Agent
 from client.llm_client import LLMClient
 from config.config import ApprovalPolicy, load_env_file
-from config.loader import load_config
+from config.loader import get_untrusted, load_config
+from safety.trust import trust
 from tests.helpers import AgentTestCase, FakeModel, text, tool_call
 from ui.tui import AGENT_THEME, TUI
 
@@ -77,7 +78,7 @@ class CommandTests(CliTestCase):
         agent = await self.start()
         await self.run_command("/approval YOLO")
         manager = agent.session.approval_manager
-        self.assertEqual(manager.approval_policy, ApprovalPolicy.YOLO)
+        self.assertEqual(manager.policy, ApprovalPolicy.YOLO)
         self.assertIn("auto-edit", await self.run_command("/approval nonsense"))
 
     async def test_model_name_keeps_its_case(self):
@@ -214,6 +215,7 @@ class ConfigTests(AgentTestCase):
     def test_project_settings_and_instructions(self):
         self.write_config('approval = "auto-edit"\n[model]\nname = "from-toml"\n')
         (self.cwd / "AGENTS.md").write_text("Use tabs", encoding="utf-8")
+        trust(self.cwd, get_untrusted(self.cwd))
 
         config = load_config(self.cwd)
 
@@ -311,7 +313,7 @@ class ProgramTests(AgentTestCase):
     def test_bad_configuration_is_one_clear_message(self):
         folder = self.cwd / ".ai-agent"
         folder.mkdir()
-        (folder / "config.toml").write_text('approval = "what"', encoding="utf-8")
+        (folder / "config.toml").write_text('max_turns = "many"', encoding="utf-8")
 
         result = self.run_program("hello")
 

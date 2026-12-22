@@ -1,9 +1,11 @@
+from __future__ import annotations
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from client.response import RAW_ARGUMENTS_KEY
 from config.config import Config
 from hooks.hook_system import HookSystem
-from safety.approval import ApprovalContext, ApprovalDecision, ApprovalManager
+from safety.approval import ApprovalManager, Verdict
 from tools.base import Tool, ToolInvocation, ToolResult
 import logging
 from tools.builtin import CodeOutlineTool, get_all_builtin_tools
@@ -63,46 +65,58 @@ class ToolRegistry:
     def get_schemas(self) -> list[dict[str, Any]]:
         return [tool.to_openai_schema() for tool in self.get_tools()]
 
+    def runs_together(self, name: str, params: dict[str, Any], cwd: Path) -> bool:
+        """May this call overlap with its neighbours? Only if it certainly just reads."""
+        tool = self.get(name)
+        if tool is None or RAW_ARGUMENTS_KEY in params or tool.validate_params(params):
+            return False
+        try:
+            return tool.effects(params, cwd).only_reads
+        except Exception as e:
+            logger.warning(f"{name} cannot say what it does: {e}")
+            return False
+
     async def invoke(
         self,
         name: str,
         params: dict[str, Any],
         cwd: Path,
         hook_system: HookSystem,
-        approval_manager: ApprovalManager | None = None,
+        approval_manager: ApprovalManager | None,
     ) -> ToolResult:
+        prepared = await self.prepare(name, params, cwd, hook_system, approval_manager)
+        return await self.run(prepared)
+
+    async def prepare(
+        self,
+        name: str,
+        params: dict[str, Any],
+        cwd: Path,
+        hook_system: HookSystem,
+        approval_manager: ApprovalManager | None,
+    ) -> PreparedCall:
+        """Everything before the tool runs. Every call passes here, in this order:
+        does it exist, are the arguments right, hooks, permission. Without an approval
+        manager nothing is checked: only for tests of a single tool."""
+        call = PreparedCall(name, params, hook_system)
         tool = self.get(name)
         # Hiding a tool from the model is not enough: it could still ask for it.
         if tool is None or not self._is_allowed(name):
-            result = ToolResult.error_result(
-                f"Unknown tool: {name}",
-                metadata={"tool_name": name},
-            )
-            await hook_system.trigger_after_tool(name, params, result)
-            return result
+            return call.refuse(f"Unknown tool: {name}")
 
         if RAW_ARGUMENTS_KEY in params:
-            validation_errors = [
-                f"Arguments must be a JSON object, got: {str(params[RAW_ARGUMENTS_KEY])[:200]}"
-            ]
+            raw = str(params[RAW_ARGUMENTS_KEY])[:200]
+            errors = [f"Arguments must be a JSON object, got: {raw}"]
         else:
-            validation_errors = tool.validate_params(params)
+            errors = tool.validate_params(params)
+        if errors:
+            return call.refuse(f"Invalid parameters: {'; '.join(errors)}")
 
-        if validation_errors:
-            result = ToolResult.error_result(
-                f"Invalid parameters: {'; '.join(validation_errors)}",
-                metadata={
-                    "tool_name": name,
-                    "validation_errors": validation_errors,
-                },
-            )
+        if reason := await hook_system.trigger_before_tool(name, params):
+            return call.refuse(reason)
 
-            await hook_system.trigger_after_tool(name, params, result)
-
-            return result
-
-        await hook_system.trigger_before_tool(name, params)
-        invocation = ToolInvocation(
+        call.tool = tool
+        call.invocation = ToolInvocation(
             params=params,
             cwd=cwd,
             workspace=self.workspace,
@@ -112,52 +126,69 @@ class ToolRegistry:
         )
         if approval_manager:
             try:
-                confirmation = await tool.get_confirmation(invocation)
+                refusal = await self._ask_permission(call, approval_manager)
             except Exception as e:
-                # For example a file that cannot be read to prepare the diff.
-                result = ToolResult.error_result(f"Cannot prepare {name}: {e}")
-                await hook_system.trigger_after_tool(name, params, result)
-                return result
+                # For example an edit that does not fit. Nobody is asked about it.
+                return call.refuse(str(e) or f"Cannot prepare {name}: {type(e).__name__}")
+            if refusal:
+                return call.refuse(refusal)
+        return call
 
-            if confirmation:
-                context = ApprovalContext(
-                    tool_name=name,
-                    params=params,
-                    is_mutating=tool.is_mutating(params),
-                    affected_paths=confirmation.affected_paths,
-                    command=confirmation.command,
-                    is_dangerous=confirmation.is_dangerous,
-                )
-
-                decision = await approval_manager.check_approval(context)
-                if decision == ApprovalDecision.REJECTED:
-                    result = ToolResult.error_result(
-                        "Operation rejected by safety policy"
-                    )
-                    await hook_system.trigger_after_tool(name, params, result)
-                    return result
-                elif decision == ApprovalDecision.NEEDS_CONFIRMATION:
-                    approved = approval_manager.request_confirmation(confirmation)
-
-                    if not approved:
-                        result = ToolResult.error_result("User rejected the operation")
-                        await hook_system.trigger_after_tool(name, params, result)
-                        return result
-
-        try:
-            result = await tool.execute(invocation)
-        except Exception as e:
-            logger.exception(f"Tool {name} raised unexpected error")
-            result = ToolResult.error_result(
-                f"Internal error: {str(e)}",
-                metadata={"tool_name": name},
+    async def _ask_permission(
+        self, call: PreparedCall, manager: ApprovalManager
+    ) -> str | None:
+        """Returns why the call may not run, or None if it may."""
+        effects = call.tool.effects(call.params, call.invocation.cwd)
+        decision = manager.authorize(effects)
+        if decision.verdict is Verdict.ALLOW:
+            return None
+        if decision.verdict is Verdict.DENY:
+            return (
+                f"Operation rejected by safety policy: {decision.reason}. "
+                "Do not try to reach the same in another way"
             )
+
+        confirmation = await call.tool.get_confirmation(call.invocation)
+        confirmation.description += f"\n({decision.reason})"
+        if manager.request_confirmation(confirmation):
+            return None
+        return f"User rejected the operation ({decision.reason})"
+
+    async def run(self, call: PreparedCall) -> ToolResult:
+        result = call.refusal
+        if result is None:
+            try:
+                result = await call.tool.execute(call.invocation)
+            except Exception as e:
+                logger.exception(f"Tool {call.name} raised unexpected error")
+                result = ToolResult.error_result(
+                    f"Internal error: {str(e)}",
+                    metadata={"tool_name": call.name},
+                )
 
         if path := result.metadata.get("path"):
             result.notes += self.workspace.get_new_instructions(Path(path))
 
-        await hook_system.trigger_after_tool(name, params, result)
+        result.notes += await call.hooks.trigger_after_tool(call.name, call.params, result)
         return result
+
+
+@dataclass
+class PreparedCall:
+    """A call that passed every check, or the reason why it did not."""
+
+    name: str
+    params: dict[str, Any]
+    hooks: HookSystem
+    tool: Tool | None = None
+    invocation: ToolInvocation | None = None
+    refusal: ToolResult | None = None
+
+    def refuse(self, reason: str) -> PreparedCall:
+        self.refusal = ToolResult.error_result(
+            reason, metadata={"tool_name": self.name}
+        )
+        return self
 
 
 def create_default_registry(config: Config) -> ToolRegistry:

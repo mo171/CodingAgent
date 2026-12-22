@@ -1,5 +1,7 @@
+from typing import Any
 from dataclasses import dataclass
 from pathlib import Path
+from safety.effects import Effects
 from tools.base import (
     FileDiff,
     Tool,
@@ -72,22 +74,17 @@ class EditTool(Tool):
 
     SHOWN_LINES = 12
 
-    async def get_confirmation(
-        self,
-        invocation: ToolInvocation,
-    ) -> ToolConfirmation | None:
-        try:
-            edit = self._prepare(invocation)
-        except CannotEdit:
-            return None  # nothing will happen, and execute() says why
+    def effects(self, params: dict[str, Any], cwd: Path) -> Effects:
+        return Effects(writes=(resolve_path(cwd, params["path"]),))
 
+    async def get_confirmation(self, invocation: ToolInvocation) -> ToolConfirmation:
+        edit = self._prepare(invocation)
         what = "Edit file" if edit.before else "Create new file"
         return ToolConfirmation(
             tool_name=self.name,
             params=invocation.params,
             description=f"{what}: {edit.path}",
             diff=edit.diff,
-            affected_paths=[edit.path],
         )
 
     async def execute(self, invocation: ToolInvocation) -> ToolResult:

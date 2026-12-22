@@ -139,6 +139,7 @@ FILE_WRITERS = {
     "agent/persistence.py:PersistenceManager.save_session",
     "agent/trace.py:Trace._remove_old",
     "agent/trace.py:Trace.write",
+    "safety/trust.py:trust",
     "context/results.py:ResultStore._remove_old",
     "context/results.py:ResultStore.save",
     "codeindex/store.py:Store.delete",
@@ -167,9 +168,7 @@ EXCEPTIONS: dict[str, dict[str, int]] = {
     "writes files": {},
     "starts processes": {},
     "hides errors": {},
-    "tool without a kind": {
-        "tools/subagents.py:SubagentTool": 5,
-    },
+    "tool without effects": {},
 }
 
 
@@ -234,19 +233,14 @@ class StructureTests(unittest.TestCase):
                     continue
                 if "Tool" not in [dotted(base) for base in node.bases]:
                     continue
-                names = {
-                    dotted(target)
-                    for item in node.body
-                    if isinstance(item, ast.Assign)
-                    for target in item.targets
-                }
-                if "kind" not in names:
+                names = {getattr(item, "name", None) for item in node.body}
+                if "effects" not in names:
                     silent.append(f"{file.relative_to(ROOT).as_posix()}:{node.name}")
         self.assert_only(
             silent,
             set(),
-            "tool without a kind",
-            "Without a kind a tool counts as harmless and nobody is asked.",
+            "tool without effects",
+            "Without effects() every call of the tool needs a question.",
         )
 
 

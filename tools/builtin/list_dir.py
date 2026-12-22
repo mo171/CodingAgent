@@ -1,3 +1,6 @@
+from pathlib import Path
+from typing import Any
+from safety.effects import Effects
 from tools.base import Tool, ToolInvocation, ToolKind, ToolResult
 from pydantic import BaseModel, Field
 
@@ -19,6 +22,9 @@ class ListDirTool(Tool):
     description = "List contents of a directory"
     kind = ToolKind.READ
     schema = ListDirParams
+
+    def effects(self, params: dict[str, Any], cwd: Path) -> Effects:
+        return Effects(reads=(resolve_path(cwd, params.get("path") or "."),))
 
     async def execute(self, invocation: ToolInvocation) -> ToolResult:
         params = ListDirParams(**invocation.params)

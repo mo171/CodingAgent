@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pydantic.json_schema import model_json_schema
 
 from config.config import Config
+from safety.effects import UNKNOWN, Effects
 from utils.text import truncate_middle
 
 if TYPE_CHECKING:
@@ -25,6 +26,7 @@ class ToolKind(str, Enum):
     NETWORK = "network"
     MEMORY = "memory"
     MCP = "mcp"
+    OTHER = "other"
 
 
 @dataclass
@@ -125,15 +127,13 @@ class ToolConfirmation:
     description: str
 
     diff: FileDiff | None = None
-    affected_paths: list[Path] = field(default_factory=list)
     command: str | None = None
-    is_dangerous: bool = False
 
 
 class Tool(abc.ABC):
     name: str = "base_tool"
     description: str = "Base tool"
-    kind: ToolKind = ToolKind.READ
+    kind: ToolKind = ToolKind.OTHER  # only for the screen, never for permission
 
     def __init__(self, config: Config) -> None:
         self.config = config
@@ -165,20 +165,13 @@ class Tool(abc.ABC):
 
         return []
 
-    def is_mutating(self, params: dict[str, Any]) -> bool:
-        return self.kind in {
-            ToolKind.WRITE,
-            ToolKind.SHELL,
-            ToolKind.NETWORK,
-            ToolKind.MEMORY,
-        }
+    def effects(self, params: dict[str, Any], cwd: Path) -> Effects:
+        """What this call will do. A tool that does not say needs a question."""
+        return UNKNOWN
 
-    async def get_confirmation(
-        self, invocation: ToolInvocation
-    ) -> ToolConfirmation | None:
-        if not self.is_mutating(invocation.params):
-            return None
-
+    async def get_confirmation(self, invocation: ToolInvocation) -> ToolConfirmation:
+        """What the user is shown before saying yes. Raises if the call cannot work:
+        then nobody is asked and the model gets the reason."""
         return ToolConfirmation(
             tool_name=self.name,
             params=invocation.params,

@@ -41,87 +41,65 @@ Serious products add a sandbox: a container, or operating system limits on files
 
 | Part | Role |
 |---|---|
-| The tool (`get_confirmation`) | **Describes** the action: which files, which command, is it dangerous |
-| [`tools/registry.py:110-142`](../tools/registry.py#L110-L142) | **Carries** that description to the manager and obeys the answer |
-| `safety/approval.py` | **Decides**: approved, rejected, or ask |
-| [`ui/tui.py:557`](../ui/tui.py#L557) | **Asks**, with "no" as the default |
+| The tool (`effects`) | **Says** what the call will do: which files it reads or writes, which command, network ([`safety/effects.py`](../safety/effects.py)) |
+| `safety/approval.py` | **Decides**: allow, ask, or deny, always with a reason |
+| `tools/registry.py` (`prepare`) | **Obeys**. Every call of every tool passes here |
+| `ui/tui.py` (`handle_confirmation`) | **Asks**, with "no" as the default. `get_confirmation` of the tool gives it something to show |
 
-The tool does not decide, and the manager knows nothing about tools. Remember this: **the manager only
-knows what the tool tells it.**
+**A tool that does not say what it does needs a question.** Before, silence meant "only reads", so a custom tool whose
+author forgot one line ran without anybody knowing. Permission is now decided from `effects` and from nothing else.
 
-### The decision ([`safety/approval.py:153-169`](../safety/approval.py#L153-L169))
-```
-not mutating? ───────────────────────────────▶ approved
-has a command? ── assess it:
-      yolo ──────────────────────────────────▶ approved
-      dangerous pattern ─────────────────────▶ rejected
-      never: safe pattern → approved, else ──▶ rejected
-      auto, on-failure ──────────────────────▶ approved
-      safe pattern ──────────────────────────▶ approved
-      otherwise ─────────────────────────────▶ ask
-any path outside the folder? ────────────────▶ ask
-marked dangerous? ── yolo: approved, else ───▶ ask
-otherwise ───────────────────────────────────▶ approved
-```
+### The decision (`ApprovalManager.authorize`)
 
-### The six modes
+| What the call does | `on-request`, `auto-edit` | `auto`, `on-failure` | `never` | `yolo` |
+|---|---|---|---|---|
+| Reads or edits inside the project, new file, web | allow | allow | allow | allow |
+| A command known to be harmless, on files of the project | allow | allow | allow | allow |
+| Any other command. A tool that does not say what it does | **ask** | allow | deny | allow |
+| Reads outside the project, or secrets such as `.env` | **ask** | **ask** | deny | allow |
+| Replaces a whole file. Changes `.ai-agent/`, `.git/` or secrets | **ask** | **ask** | deny | allow |
+| Writes outside the project | **ask** | **ask** | deny | **ask** |
+| Dangerous command (`curl … \| sh`) | deny | deny | deny | allow |
+| Command that destroys the system (`rm -rf /`, `rd /s C:\`) | deny | deny | deny | deny |
 
-| Mode | Intended meaning | In the code |
-|---|---|---|
-| `on-request` (default) | Ask about risky things | The basic rules |
-| `on-failure` | Ask only after something failed | Same as `auto` |
-| `auto` | Do not ask about commands | Commands approved unless dangerous |
-| `auto-edit` | Edit freely, ask about commands | Same as `on-request` |
-| `never` | Never ask: refuse instead | Commands only if on the safe list |
-| `yolo` | Allow everything | Almost. The shell's own blocked list still applies, and writing outside the folder still asks. Verified |
+`tests/test_safety.py` checks this table, every row in every mode. If nobody can answer, *ask* becomes no, except in `auto` and `yolo`.
 
-### Two lists for commands
-`DANGEROUS_PATTERNS` and `SAFE_PATTERNS` ([`safety/approval.py:31-76`](../safety/approval.py#L31-L76)) are regular expressions. The shell
-tool has a second, separate `BLOCKED_COMMANDS` list ([`tools/builtin/shell.py:13`](../tools/builtin/shell.py#L13)), checked when it runs.
-Verified: even in `yolo`, `shutdown` is blocked by that one.
+### What a command reads
+`cat ../secret` is as harmless as `cat`, and as private as the file. So for a harmless command the files it names count as
+well ([`safety/commands.py`](../safety/commands.py)). A variable such as `$HOME` could be anything, so it asks.
+
+### Trust before a project may run something
+Opening a folder must not run its code. But `.ai-agent/` can hold tools (Python that is loaded at the start), hooks, MCP
+servers, an approval mode, and an address your key would be sent to. These count only after you said yes
+([`safety/trust.py`](../safety/trust.py)):
+- You are asked once at the start, or allow it with `--trust`. Without it the agent works, just without these parts.
+- The yes is for **exactly this content**. A change asks again. Harmless settings, such as `max_turns`, may change.
+- The list of trusted folders is in your own user folder. A project cannot bring its own.
 
 ---
 
-## Part 3: What really happens (measured)
+## Part 3: What went wrong before
 
-Default mode, `on-request`. Every row is checked by `tests/test_safety.py`:
-
-| Action | Result |
-|---|---|
-| Read any file, even outside the folder | runs |
-| `ls`, `git status`, `cat a \| grep b` | runs |
-| `python run.py`, or any unknown command | **asks** |
-| `cat a; rm -rf .` (safe start, unsafe end) | **asks** |
-| `shutdown`, `rm -rf /` | refused |
-| New file inside the folder | runs |
-| `edit` a file inside the folder | runs |
-| Overwrite a file | **asks** |
-| Write outside the folder, also through `../` | **asks** |
-| Anything that would ask, when nobody can answer (a script) | refused |
-| Any MCP or web tool | runs without asking |
-
-### The five holes that were here
 This is the best material in the repo for a security question. Each was found by testing what *really* happened
 and not what the code seemed to say.
 
 **Unknown commands ran (B4).** `_assess_command_safety` correctly answered "needs confirmation". But its caller only
 returned when the answer was something *else*. The code went on, found no paths and no danger flag, and reached
-the last line: approved. *The right decision was made, then forgotten.* Now the answer is returned directly
-([`safety/approval.py:158`](../safety/approval.py#L158)).
+the last line: approved. *The right decision was made, then forgotten.* Now one function returns the answer directly.
 
 **`../` escaped (B17).** Paths were joined without cleaning, so `project/../x` still *began with* `project`, and
 the text comparison agreed. `resolve_path` now resolves after joining ([`utils/paths.py:14`](../utils/paths.py#L14)).
 
 **No person meant yes (B6).** Without a callback the answer was `True`. That covered one-shot mode, every subagent,
 and any session after `/resume`. Now the answer is no, unless you chose `auto` or `yolo`
-([`safety/approval.py:178`](../safety/approval.py#L178)). This principle is called ***fail closed***: when a safety check cannot get an
+(`request_confirmation`). This principle is called ***fail closed***: when a safety check cannot get an
 answer, the answer is no.
 
 **`/approval` did nothing (B5).** The manager had copied the mode at creation. The command changed only the
 config.
 
 **The safe list trusted beginnings (B25).** `cat a; rm -rf .` starts with `cat`, so it counted as safe. And
-`rm -fr /` was not recognised as dangerous, while `halting_problem.py` was. Now ([`safety/approval.py:102`](../safety/approval.py#L102)):
+`rm -fr /` was not recognised as dangerous, while `halting_problem.py` was. Now (`is_safe_command`):
 1. A chain (`&&`, `||`, `;`, `|`) is split, and **every** part must be safe. So `cd src && ls` runs.
 2. A single `&`, `>`, `<`, a backtick or `$(` means: not safe.
 3. Options that write, such as `-delete` or `--output`, mean: not safe.
@@ -134,24 +112,11 @@ wall. Only a sandbox is a wall.
 
 ## Part 4: Change it yourself
 
-### Ask before MCP and network tools (tested)
-Today they run without a question, because asking before every web search would be tiring. If you prefer to be
-asked:
-1. `safety/approval.py`: give `ApprovalContext` a field, `kind: str | None = None`.
-2. [`tools/registry.py:120`](../tools/registry.py#L120): pass `kind=tool.kind.value`.
-3. In `check_approval`, before the `is_dangerous` check:
-   ```python
-   if context.kind in {"mcp", "network"} and self.approval_policy in {
-       ApprovalPolicy.ON_REQUEST, ApprovalPolicy.AUTO_EDIT,
-   }:
-       return ApprovalDecision.NEEDS_CONFIRMATION
-   ```
-
-### Other changes
-
 | I want to… | Where |
 |---|---|
-| Ask before every edit | Set `is_dangerous=True` in `EditTool.get_confirmation`, the second `ToolConfirmation` |
+| Stop the questions for one MCP server | `trusted = true` under `[mcp_servers.name]` |
+| Ask before the web is used | In `_judge`: `if effects.network: return Decision(Verdict.ASK, "it uses the network")` |
+| Ask before every edit | The same with `if effects.writes:` |
 | Allow a command without asking | Add a pattern to `SAFE_PATTERNS`, and a line to `test_safe_commands` |
 | Remember "always allow this" | Keep a set of approved commands in the manager, and offer that answer in `handle_confirmation` |
 
@@ -164,7 +129,7 @@ do: few tools, a person approves risky actions, secrets out of reach, a sandbox.
 first layer.
 
 **What is the biggest hole left here?** There is no sandbox, so a command you approve can do anything your user
-account can. And MCP tools run without a question.
+account can. The text of a command does not show everything it does.
 
 **Too many questions annoy people. What then?** They click yes without reading, which is worse than not
 asking. Approve safe things automatically, ask rarely and clearly, show the diff or command, and use a
@@ -173,9 +138,8 @@ sandbox so that fewer things need asking.
 **How would you build a sandbox?** Run the shell tool in a container with only the project folder mounted
 and no network by default. Outside it, ask.
 
-**Is reading harmless?** No. Reading `.ai-agent/config.toml` puts your API key into the context, and it is sent to
-the model's provider. `grep` names that file and other places for secrets, such as `.env`, but never shows their lines. `read_file` has no such
-protection today. The hook in [11](11-hooks.md) that blocks `.env` can block `config.toml` in the same way.
+**Is reading harmless?** No. Whatever is read goes to the provider of the model. So secrets and everything outside the
+project need a question, in `read_file` and in the shell alike. A recursive `grep` in the shell can still meet a `.env`.
 
 ## Recall check
 1. Who describes, who decides, who asks?
@@ -185,7 +149,7 @@ protection today. The hook in [11](11-hooks.md) that blocks `.env` can block `co
 
 <details><summary>Answers</summary>
 
-1. The tool, the approval manager, the UI.
+1. The tool says it in `effects`, the approval manager, the UI.
 2. The right answer was worked out but not returned, so the function ran on to "approved".
 3. With no answer, refuse. `request_confirmation` does this when there is no callback.
 4. `cat a; rm -rf .` starts with a harmless word.

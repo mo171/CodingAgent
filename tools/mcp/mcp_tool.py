@@ -1,5 +1,7 @@
+from pathlib import Path
 from typing import Any
 from config.config import Config
+from safety.effects import UNKNOWN, Effects
 from tools.base import Tool, ToolInvocation, ToolKind, ToolResult
 from tools.mcp.client import MCPClient, MCPToolInfo
 
@@ -33,8 +35,13 @@ class MCPTool(Tool):
 
         return schema
 
-    def is_mutating(self, params) -> bool:
-        return True
+    def effects(self, params: dict[str, Any], cwd: Path) -> Effects:
+        if self._client.config.trusted:
+            return Effects(network=True, alone=True)
+        # The server itself says that this tool changes nothing.
+        if self._tool_info.read_only:
+            return Effects(network=True)
+        return UNKNOWN
 
     kind = ToolKind.MCP
 

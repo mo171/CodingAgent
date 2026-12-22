@@ -169,6 +169,12 @@ class AgentTestCase(unittest.IsolatedAsyncioTestCase):
         self.pause = patcher.start()
         self.addCleanup(patcher.stop)
 
+        # Never the folders that the developer trusts.
+        store = self.root / "trusted_folders.json"
+        patcher = mock.patch("safety.trust.get_store", return_value=store)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
         # A request that breaks a rule is an error here, not only a line in the log.
         patcher = mock.patch.object(Conversation, "strict", True)
         patcher.start()
@@ -214,7 +220,7 @@ class AgentTestCase(unittest.IsolatedAsyncioTestCase):
                 self.questions.append(confirmation)
                 return answer
 
-            approval_manager = ApprovalManager(config.approval, config.cwd, ask)
+            approval_manager = ApprovalManager(config, ask)
 
         return await registry.invoke(
             name, params, config.cwd, HookSystem(config), approval_manager

@@ -1,7 +1,10 @@
+from pathlib import Path
+from typing import Any
 import json
 import locale
 from config.config import Config
 from config.loader import get_data_dir
+from safety.effects import Effects
 from tools.base import Tool, ToolInvocation, ToolKind, ToolResult
 from pydantic import BaseModel, Field
 
@@ -64,6 +67,9 @@ class MemoryTool(Tool):
             json.dumps(memory, indent=2, ensure_ascii=False), encoding="utf-8"
         )
         temporary_path.replace(path)
+
+    def effects(self, params: dict[str, Any], cwd: Path) -> Effects:
+        return Effects(alone=True)  # only the agent's own data
 
     async def execute(self, invocation: ToolInvocation) -> ToolResult:
         params = MemoryParams(**invocation.params)

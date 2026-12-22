@@ -99,7 +99,7 @@ parent gained one assistant message and one tool result, however much the child 
 
 | Shared | Not shared |
 |---|---|
-| Model, API key, working directory, hooks, approval *mode* | Conversation, todos, loop detector, token totals |
+| Model, API key, working directory, hooks, approval *mode* | Conversation, todos, token totals |
 | The approval callback: you are asked in the same way | |
 | Saved user memory (read from disk) | |
 | MCP server settings | MCP **connections**: the child opens its own, which is slow |
@@ -114,7 +114,7 @@ Not in practice. Neither specialist has a subagent in its allowed tools. If you 
 
 1. **You see nothing while it runs.** The child's events are collected, not forwarded.
 2. **Its tokens are not counted.** Verified: the parent's total covered only the parent's own two calls.
-3. **They run one at a time**, because the loop runs tools in sequence, and `is_mutating` is always true.
+3. **They run one at a time**, because a child may ask you something, so its call says `alone`.
 
 ### The safety bug that was here (B7)
 `allowed_tools` used to hide tools from the child without forbidding them, and the child had no approval

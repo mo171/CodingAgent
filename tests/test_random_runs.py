@@ -31,6 +31,7 @@ from tests.helpers import (
     tool_call,
     usage,
 )
+from safety.effects import Effects
 from tools.base import Tool, ToolKind, ToolResult
 from utils.text import count_tokens
 
@@ -62,6 +63,9 @@ class TroubleTool(Tool):
         super().__init__(config)
         self.made = 0
         self.unread: list[str] = []
+
+    def effects(self, params, cwd):
+        return Effects()
 
     async def execute(self, invocation):
         params = TroubleParams(**invocation.params)

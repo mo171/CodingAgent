@@ -1,5 +1,8 @@
+from pathlib import Path
+from typing import Any
 import asyncio
 
+from safety.effects import Effects
 from tools.base import Tool, ToolInvocation, ToolKind, ToolResult
 from pydantic import BaseModel, Field
 from ddgs import DDGS
@@ -20,6 +23,9 @@ class WebSearchTool(Tool):
     description = "Search the web for information. Returns search results with titles, URLs and snippets"
     kind = ToolKind.NETWORK
     schema = WebSearchParams
+
+    def effects(self, params: dict[str, Any], cwd: Path) -> Effects:
+        return Effects(network=True)
 
     async def execute(self, invocation: ToolInvocation) -> ToolResult:
         params = WebSearchParams(**invocation.params)

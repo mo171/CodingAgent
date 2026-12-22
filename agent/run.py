@@ -22,6 +22,8 @@ from client.response import (
 from client.stop import Stop
 from config.config import Config
 from context.summary import build_summary_request, write_summary
+from tools.base import ToolResult
+from tools.registry import PreparedCall
 from utils.text import count_tokens
 
 logger = logging.getLogger(__name__)
@@ -379,35 +381,76 @@ class Run:
     async def _run_tools(self, turn: Turn) -> AsyncGenerator[AgentEvent, None]:
         self.progress.start_turn()
 
-        for call in turn.calls:
-            yield AgentEvent.tool_call_start(call.call_id, call.name, call.arguments)
+        for group in self._group(turn.calls):
+            tasks = []
+            for call in group:
+                yield AgentEvent.tool_call_start(call.call_id, call.name, call.arguments)
+                # One after the other: hooks and questions must not overlap.
+                prepared = await self.session.tool_registry.prepare(
+                    call.name,
+                    call.arguments,
+                    self.config.cwd,
+                    self.session.hook_system,
+                    self.session.approval_manager,
+                )
+                tasks.append(self._run_one(prepared))
 
-            started = monotonic()
-            result = await self.session.tool_registry.invoke(
-                call.name,
-                call.arguments,
-                self.config.cwd,
-                self.session.hook_system,
-                self.session.approval_manager,
-            )
+            tasks = [asyncio.create_task(task) for task in tasks]
+            try:
+                await asyncio.wait(tasks)
+            except asyncio.CancelledError:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
 
-            notes = [self.progress.record(call.name, call.arguments, result)]
-            if turn.stop is Stop.CUT_OFF and RAW_ARGUMENTS_KEY in call.arguments:
-                notes.append(CUT_CALL_NOTE)
-            # At once, so that Ctrl+C during the next call cannot lose it.
-            self.conversation.add_result(
-                call.call_id,
-                "\n\n".join([result.to_model_output(), *filter(None, notes)]),
-                result.success,
-                result.full_output,
-            )
-            self.trace.write(
-                "tool",
-                name=call.name,
-                success=result.success,
-                output=result.to_model_output(),
-                notes=[note for note in notes if note],
-                seconds=round(monotonic() - started, 2),
-            )
+            # What is done is done, also if the user pressed Ctrl+C meanwhile.
+            finished = []
+            for call, task in zip(group, tasks):
+                if not task.cancelled():
+                    self._record(turn, call, *task.result())
+                    finished.append((call, task.result()[0]))
+            if len(finished) < len(group):
+                raise asyncio.CancelledError
+            for call, result in finished:
+                yield AgentEvent.tool_call_complete(call.call_id, call.name, result)
 
-            yield AgentEvent.tool_call_complete(call.call_id, call.name, result)
+    def _group(self, calls: list[ToolCall]) -> list[list[ToolCall]]:
+        """Neighbours that only read run together, everything else alone."""
+        groups: list[list[ToolCall]] = []
+        open_group = False
+        for call in calls:
+            together = self.session.tool_registry.runs_together(
+                call.name, call.arguments, self.config.cwd
+            )
+            if together and open_group:
+                groups[-1].append(call)
+            else:
+                groups.append([call])
+            open_group = together
+        return groups
+
+    async def _run_one(self, prepared: PreparedCall) -> tuple[ToolResult, float]:
+        started = monotonic()
+        result = await self.session.tool_registry.run(prepared)
+        return result, round(monotonic() - started, 2)
+
+    def _record(
+        self, turn: Turn, call: ToolCall, result: ToolResult, seconds: float
+    ) -> None:
+        notes = [self.progress.record(call.name, call.arguments, result)]
+        if turn.stop is Stop.CUT_OFF and RAW_ARGUMENTS_KEY in call.arguments:
+            notes.append(CUT_CALL_NOTE)
+        self.conversation.add_result(
+            call.call_id,
+            "\n\n".join([result.to_model_output(), *filter(None, notes)]),
+            result.success,
+            result.full_output,
+        )
+        self.trace.write(
+            "tool",
+            name=call.name,
+            success=result.success,
+            output=result.to_model_output(),
+            notes=[note for note in notes if note],
+            seconds=seconds,
+        )

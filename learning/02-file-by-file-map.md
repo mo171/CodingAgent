@@ -176,7 +176,10 @@ as far as the agent is concerned.
 
 | File | Job | Course |
 |---|---|---|
-| `safety/approval.py` | `ApprovalManager.check_approval` answers approved, rejected or needs confirmation. Two lists of regex patterns classify shell commands. | [13](13-safety-and-approval.md) |
+| `safety/approval.py` | `ApprovalManager.authorize`: allow, ask or deny, with the reason. The only place that decides. Course: [13](13-safety-and-approval.md) |
+| `safety/effects.py` | `Effects`: what a tool call will do. |
+| `safety/commands.py` | What can be said about a command from its text. |
+| `safety/trust.py` | Which project folders may bring tools, hooks and settings. |
 | `hooks/hook_system.py` | Runs your shell commands on five events, passing details as environment variables. | [11](11-hooks.md) |
 | `config/config.py` | The shape of every setting, as Pydantic models. Also loads `.env`. | [12](12-config.md) |
 | `config/loader.py` | Finds, reads and merges the TOML files and `AGENT.MD`. Decides the data folder. | [12](12-config.md) |

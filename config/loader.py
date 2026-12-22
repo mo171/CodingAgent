@@ -5,6 +5,7 @@ from platformdirs import user_config_dir, user_data_dir
 import tomli
 
 from config.config import Config
+from safety.trust import find_guarded, is_trusted
 from utils.errors import ConfigError
 import logging
 
@@ -83,6 +84,27 @@ def _merge_dicts(base: dict[str, Any], override: dict[str, Any]) -> dict[str, An
     return result
 
 
+def get_untrusted(cwd: Path) -> dict[str, Any]:
+    """What this project brings along that the user has not allowed: name -> content.
+    Empty if there is nothing, or if it was allowed as it is now."""
+    settings: dict[str, Any] = {}
+    if path := _get_project_config(cwd):
+        try:
+            settings = _parse_toml(path)
+        except ConfigError:
+            pass  # load_config() says so, and then none of it counts
+    guarded = find_guarded(cwd.resolve(), settings)
+    return {} if is_trusted(cwd, guarded) else guarded
+
+
+def _remove_untrusted(settings: dict[str, Any], untrusted: dict[str, Any]) -> None:
+    for name in untrusted:
+        if name == "model.base_url":
+            del settings["model"]["base_url"]
+        elif name in settings:
+            del settings[name]
+
+
 def load_config(cwd: Path | None) -> Config:
     cwd = cwd or Path.cwd()
 
@@ -96,10 +118,12 @@ def load_config(cwd: Path | None) -> Config:
         except ConfigError as e:
             logger.warning(f"Skipping invalid system config: {e}")
 
+    untrusted = get_untrusted(cwd)
     project_path = _get_project_config(cwd)
     if project_path:
         try:
             project_config_dict = _parse_toml(project_path)
+            _remove_untrusted(project_config_dict, untrusted)
             config_dict = _merge_dicts(config_dict, project_config_dict)
         except ConfigError as e:
             logger.warning(f"Skipping invalid project config: {e}")
@@ -117,4 +141,5 @@ def load_config(cwd: Path | None) -> Config:
     except Exception as e:
         raise ConfigError(f"Invalid configuration: {e}") from e
 
+    config.untrusted = untrusted
     return config

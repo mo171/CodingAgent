@@ -322,12 +322,16 @@ class WorkspaceFaults(FaultTestCase):
         self.assertIn("a.py", result.output)
 
 
+class NoParams(BaseModel):
+    pass
+
+
 class NamelessTool(Tool):
     """A custom tool whose author did not say what it does to the system."""
 
     name = "nameless"
     description = "Does something"
-    schema = BaseModel
+    schema = NoParams
 
     async def execute(self, invocation: ToolInvocation) -> ToolResult:
         return ToolResult.success_result("It ran")
@@ -347,13 +351,12 @@ class PermissionFaults(FaultTestCase):
             questions.append(confirmation)
             return False
 
-        manager = ApprovalManager(config.approval, config.cwd, refuse)
+        manager = ApprovalManager(config, refuse)
         hooks = HookSystem(config)
         result = await registry.invoke(name, params, config.cwd, hooks, manager)
-        self.assertEqual(len(questions), 1, "nobody was asked")
-        self.assertFalse(result.success)
+        self.assertEqual(len(questions), 1, f"nobody was asked: {result}")
+        self.assertIn("rejected", result.error)
 
-    @open_fault(5)
     async def test_12_calls_that_only_read_run_together(self):
         running = most = 0
 
@@ -374,7 +377,6 @@ class PermissionFaults(FaultTestCase):
             await self.run_agent([calls, [text("Done")]])
         self.assertEqual(most, 3, "one after the other")
 
-    @open_fault(5)
     async def test_16_a_hook_can_block_a_tool(self):
         hook = HookConfig(
             name="no",
@@ -388,26 +390,21 @@ class PermissionFaults(FaultTestCase):
         )
         self.assertFalse((self.cwd / "a.txt").exists(), "the tool ran anyway")
 
-    @open_fault(5)
     async def test_17_reading_outside_the_project_asks(self):
         (self.root / "outside.txt").write_text("private", encoding="utf-8")
         await self.assert_asks("read_file", {"path": "../outside.txt"})
 
-    @open_fault(5)
     async def test_17_reading_outside_the_project_asks_in_the_shell_too(self):
         (self.root / "outside.txt").write_text("private", encoding="utf-8")
         await self.assert_asks("shell", {"command": "cat ../outside.txt"})
 
-    @open_fault(5)
     async def test_17_reading_secrets_asks(self):
         self.write(".env", "KEY=private")
         await self.assert_asks("read_file", {"path": ".env"})
 
-    @open_fault(5)
     async def test_24_a_tool_that_does_not_say_what_it_does_asks(self):
         await self.assert_asks("nameless", {}, NamelessTool)
 
-    @open_fault(5)
     async def test_25_opening_a_folder_does_not_run_its_code(self):
         proof = self.root / "it-ran.txt"
         code = f"from pathlib import Path\nPath({str(proof)!r}).write_text('x')\n"

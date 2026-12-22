@@ -54,7 +54,7 @@ readable: the agent loop, the tool system, context compaction, the safety layer.
 | 🔌 | **MCP integration** | Plug in any Model Context Protocol server over stdio, streamable HTTP or SSE |
 | 🪝 | **Hooks** | Run your own scripts before or after the agent, before or after each tool, or on error |
 | 💾 | **Sessions & checkpoints** | Save a conversation, resume it later, or roll back to a checkpoint |
-| 🧩 | **Custom tools** | Put a Python file in `.ai-agent/tools/` and the agent discovers it on start |
+| 🧩 | **Custom tools** | Put a Python file in `.ai-agent/tools/` and the agent discovers it on start, once you trust the folder |
 
 ---
 
@@ -187,6 +187,7 @@ enabled = true              # false: no code_outline, and no list of your functi
 
 [[hooks]]
 name = "lint_after_edit"
+tools = ["edit", "write_file"]
 trigger = "after_tool"      # before_agent · after_agent · before_tool · after_tool · on_error
 command = "ruff check ."
 
@@ -229,7 +230,7 @@ Type these in interactive mode:
 │   └── discovery.py     # loads custom tools from .ai-agent/tools/
 ├── codeindex/           # syntax trees (tree-sitter) and the SQLite index
 ├── workspace/           # the only door to files and commands: what was read, what changed
-├── safety/              # approval policies + dangerous-command checks
+├── safety/              # what a call does, whether it may run, which folders are trusted
 ├── hooks/               # hook runner
 ├── prompts/             # modular system prompt
 ├── config/              # pydantic config models + TOML loader
@@ -269,18 +270,19 @@ the searches, with 949 tokens on average. How it works, what was tried and what 
 
 - Your API key comes from `config.toml`, or from an exported `API_KEY`. None are hardcoded.
 - The local `.ai-agent/config.toml`, `.env` and `.env.*` are git-ignored.
-- The agent's `grep` never shows lines of `.env`, key files or `.ai-agent/config.toml`, but `read_file` or a shell command can still open them.
+- The agent asks before it reads `.env`, key files, `.ai-agent/config.toml` or anything outside the project. `grep` never shows their lines.
 - Each session is written to `data_dir/traces` (the newest 50 are kept): requests, replies, commands and their output, without your
   API key. They stay on your computer, but can hold anything the agent has read. Turn it off with `trace = false`.
   Results too long to show are kept in `data_dir/results` for the newest 20 sessions.
 - The code index in `data_dir` holds the names and signatures of your functions, not their code. It stays on your computer. Turn it off
   with `[code_index] enabled = false`.
-- A project's `config.toml` can run hooks and choose where your key is sent. Only use `--cwd` on folders you trust.
+- A project can bring tools, hooks, MCP servers and an approval mode in `.ai-agent/`. They count only after you trusted the folder: the
+  agent asks once at the start, and again when they change. In a script, use `--trust`.
 - The shell tool strips variables matching `*KEY*`, `*TOKEN*` and `*SECRET*` before it runs a command.
 - By default (`approval = "on-request"`) the agent asks before it runs an unknown shell command, overwrites a
   file, or writes outside the working directory. New files and edits inside it are applied directly and shown as a diff.
 - If nobody can be asked, for example in a script, those actions are refused. Use `approval = "auto"` to allow them.
-- MCP and web tools run without asking. Only connect MCP servers you trust.
+- Web tools run without asking. MCP tools ask, unless the server marks them as read-only or you set `trusted = true` for it.
 - There is no sandbox: an approved command can do whatever your user account can.
 
 ---

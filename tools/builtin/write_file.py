@@ -1,4 +1,6 @@
 from pathlib import Path
+from typing import Any
+from safety.effects import Effects
 from tools.base import (
     FileDiff,
     Tool,
@@ -40,22 +42,18 @@ class WriteFileTool(Tool):
     kind = ToolKind.WRITE
     schema = WriteFileParams
 
-    async def get_confirmation(
-        self, invocation: ToolInvocation
-    ) -> ToolConfirmation | None:
-        try:
-            path, before, diff = self._prepare(invocation)
-        except CannotWrite:
-            return None  # nothing will happen, and execute() says why
+    def effects(self, params: dict[str, Any], cwd: Path) -> Effects:
+        path = resolve_path(cwd, params["path"])
+        return Effects(writes=(path,), replaces=path.exists())
 
+    async def get_confirmation(self, invocation: ToolInvocation) -> ToolConfirmation:
+        path, before, diff = self._prepare(invocation)
         action = "Created" if before is None else "Updated"
         return ToolConfirmation(
             tool_name=self.name,
             params=invocation.params,
             description=f"{action} file: {path}",
             diff=diff,
-            affected_paths=[path],
-            is_dangerous=before is not None,
         )
 
     async def execute(self, invocation: ToolInvocation) -> ToolResult:

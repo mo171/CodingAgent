@@ -1,7 +1,9 @@
 import asyncio
+from pathlib import Path
 from typing import Any
 from config.config import Config, MCPServerConfig
-from tools.base import Tool, ToolInvocation, ToolResult
+from safety.effects import Effects
+from tools.base import Tool, ToolInvocation, ToolKind, ToolResult
 from dataclasses import dataclass
 from pydantic import BaseModel, Field
 
@@ -23,6 +25,8 @@ class SubagentDefinition:
 
 
 class SubagentTool(Tool):
+    kind = ToolKind.OTHER
+
     def __init__(self, config: Config, definition: SubagentDefinition):
         super().__init__(config)
         self.definition = definition
@@ -37,8 +41,9 @@ class SubagentTool(Tool):
 
     schema = SubagentParams
 
-    def is_mutating(self, params: dict[str, Any]) -> bool:
-        return True
+    def effects(self, params: dict[str, Any], cwd: Path) -> Effects:
+        # Its tools ask for themselves, so it must not run next to others.
+        return Effects(alone=True)
 
     def _get_allowed_tools(self) -> list[str] | None:
         """A sub-agent may never use a tool that its parent may not use."""

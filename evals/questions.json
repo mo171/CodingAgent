@@ -2,7 +2,7 @@
   {"type": "concept", "question": "where do we stop the agent from doing the same thing over and over", "files": ["agent/progress.py"], "symbol": "end_turn"},
   {"type": "concept", "question": "how is an old conversation shortened when it gets too long", "files": ["agent/run.py", "context/summary.py"], "symbol": "_make_room"},
   {"type": "concept", "question": "what keeps passwords and tokens away from the commands the agent runs", "files": ["tools/builtin/shell.py"], "symbol": "_build_environment"},
-  {"type": "concept", "question": "where do we decide whether the user has to confirm an action", "files": ["safety/approval.py"], "symbol": "check_approval"},
+  {"type": "concept", "question": "where do we decide whether the user has to confirm an action", "files": ["safety/approval.py"], "symbol": "authorize"},
   {"type": "concept", "question": "how do we recover when the provider is busy or the network drops", "files": ["agent/run.py", "client/stop.py"], "symbol": "next_step"},
   {"type": "concept", "question": "how are Windows line endings kept when a file is changed", "files": ["workspace/workspace.py"], "symbol": "write"},
   {"type": "concept", "question": "where do we wait for the person to type their next message", "files": ["main.py"], "symbol": "run_interactive"},
@@ -18,11 +18,11 @@
 
   {"type": "exact", "question": "truncate_middle", "files": ["utils/text.py"], "symbol": "truncate_middle"},
   {"type": "exact", "question": "to_model_output", "files": ["tools/base.py"], "symbol": "to_model_output"},
-  {"type": "exact", "question": "find_blocked_command", "files": ["tools/builtin/shell.py"], "symbol": "find_blocked_command"},
+  {"type": "exact", "question": "is_forbidden_command", "files": ["safety/commands.py"], "symbol": "is_forbidden_command"},
   {"type": "exact", "question": "MCPServerConfig class", "files": ["config/config.py"], "symbol": "MCPServerConfig"},
   {"type": "exact", "question": "HookTrigger", "files": ["config/config.py"], "symbol": "HookTrigger"},
   {"type": "exact", "question": "parse tool call arguments", "files": ["client/response.py"], "symbol": "parse_tool_call_arguments"},
-  {"type": "exact", "question": "is_safe_command", "files": ["safety/approval.py"], "symbol": "is_safe_command"},
+  {"type": "exact", "question": "is_safe_command", "files": ["safety/commands.py"], "symbol": "is_safe_command"},
   {"type": "exact", "question": "load user memory", "files": ["tools/builtin/memory.py"], "symbol": "load_user_memory"},
 
   {"type": "usage", "question": "what calls next_step", "files": ["agent/run.py"], "symbol": null},

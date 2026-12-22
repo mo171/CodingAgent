@@ -26,6 +26,14 @@ class MCPToolInfo:
     description: str
     input_schema: dict[str, Any] = field(default_factory=dict)
     server_name: str = ""
+    read_only: bool = False
+
+
+def _is_read_only(tool: Any) -> bool:
+    notes = getattr(tool, "annotations", None)
+    # The MCP SDK renamed this field, so accept both names.
+    hints = (getattr(notes, "readOnlyHint", None), getattr(notes, "read_only_hint", None))
+    return True in hints
 
 
 class MCPClient:
@@ -95,6 +103,7 @@ class MCPClient:
                         or {}
                     ),
                     server_name=self.name,
+                    read_only=_is_read_only(tool),
                 )
 
             self.status = MCPServerStatus.CONNECTED

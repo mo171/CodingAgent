@@ -260,6 +260,19 @@ See [07](07-context-engineering.md).
 
 See [06](06-tools.md).
 
+### Fixed by one gate for every tool call (22 Dec 2026)
+
+| Bug | Problem |
+|---|---|
+| **B84** | A tool that did not state its kind counted as harmless. A custom tool could write anywhere without a question |
+| **B85** | Opening a folder ran the Python files in its `.ai-agent/tools`, before you typed anything |
+| **B86** | Files outside the project, and `.env`, were read without a question, in `read_file` and in the shell |
+| **B87** | The exit code of a hook was thrown away, so nothing could be blocked |
+| **B88** | Two lists of forbidden commands, neither of which knew the Windows ones |
+| **B89** | The test for B84 used a tool that could not run at all. It was "open" for the wrong reason. **An expected failure must fail for the expected reason** |
+
+See [13](13-safety-and-approval.md).
+
 **B59 is the one to tell:** the first plan for fixing it would have been worse than the bug. That was caught by asking who has read a message, not how old it is.
 
 ## E. Small things
@@ -286,12 +299,10 @@ See [06](06-tools.md).
 | Gap | Why it matters | Where to start |
 |---|---|---|
 | A sandbox | Safety depends on text patterns | Run `shell` in a container |
-| Parallel tools | Slower than it could be | Recipe in [05](05-agent-and-react-loop.md) |
 | Spending limit | `max_turns = 100` can be expensive | `total_usage` in the loop |
 | Autosave | Closing loses the conversation | `run_interactive` |
 | Evaluation with a real model | A model has answered 11 of 20 prompts with the current `grep`, and one edit. The line added for B63 is not yet tested | `evals/run_tool_choice.py`. All 20 need about 80 requests |
 | Known faults of the loop | Some are found and not fixed yet | `python -m unittest tests.test_faults -v` lists them |
-| Asking before MCP tools | They run without a question | Recipe in [13](13-safety-and-approval.md) |
 | Tests on macOS | The suite passes on Windows (Python 3.14) and Linux (3.10 and 3.13). Nobody has run it on a Mac | Run `python -m unittest` there once |
 
 ---

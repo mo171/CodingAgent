@@ -1,3 +1,4 @@
+from typing import Any
 import asyncio
 from pathlib import Path
 import re
@@ -5,6 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from safety.effects import Effects
 from tools.base import Tool, ToolInvocation, ToolKind, ToolResult
 from tools.search.ranking import MatchedFile, Ranking, split_alternatives
 from tools.search.report import (
@@ -63,6 +65,9 @@ class GrepTool(Tool):
 
     # Reading definitions takes a little time, so only likely files are parsed.
     PARSED_FILES = 30
+
+    def effects(self, params: dict[str, Any], cwd: Path) -> Effects:
+        return Effects(reads=(resolve_path(cwd, params.get("path") or "."),))
 
     async def execute(self, invocation: ToolInvocation) -> ToolResult:
         params = GrepParams(**invocation.params)

@@ -1,4 +1,5 @@
 from pydantic import BaseModel, Field
+from safety.effects import Effects
 from tools.base import Tool, ToolInvocation, ToolResult, ToolKind
 
 
@@ -14,6 +15,9 @@ class TestTool(Tool):
     )
     kind = ToolKind.READ
     schema = TestToolParams
+
+    def effects(self, params, cwd) -> Effects:
+        return Effects()  # nothing. Without this method every call needs a question
 
     async def execute(self, invocation: ToolInvocation) -> ToolResult:
         params = TestToolParams(**invocation.params)

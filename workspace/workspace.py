@@ -180,8 +180,8 @@ class Workspace:
             return FileChanges(known=False)
 
         changes = FileChanges(
-            changed=[name for name in after if before.get(name) != after[name]],
-            deleted=[name for name in before if name not in after],
+            changed=sorted(name for name in after if before.get(name) != after[name]),
+            deleted=sorted(name for name in before if name not in after),
         )
         for name in changes.changed[:20]:
             if after[name][1] > MAX_CHECKED_BYTES:

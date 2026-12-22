@@ -1,8 +1,11 @@
 import asyncio
+import gc
 import json
+import os
 import sys
 import time
 import unittest
+import warnings
 from unittest import mock
 
 from hooks.hook_system import HookSystem
@@ -222,6 +225,7 @@ class CommandTests(SessionTestCase):
         )
         result = await self.use("shell", command=f"{PYTHON} change.py")
         shown = result.to_model_output()
+        # In a fixed order, whatever the disk says.
         self.assertIn("changed by this command: a.py, new.txt", shown)
         self.assertIn("deleted by this command: gone.txt", shown)
         self.assertIn("Syntax error in a.py, line 1", shown)
@@ -236,7 +240,7 @@ class CommandTests(SessionTestCase):
         self.write("a.txt", "x")
         with mock.patch("workspace.workspace.MAX_WATCHED_FILES", 0):
             space = Workspace(self.settings)
-            _, changes = await space.run("echo hi> b.txt", self.cwd, dict(), 30)
+            _, changes = await space.run("echo hi> b.txt", self.cwd, dict(os.environ), 30)
         self.assertFalse(changes.known)
 
     async def test_everything_a_long_command_printed_is_kept_for_the_file(self):
@@ -262,7 +266,11 @@ class CommandTests(SessionTestCase):
             "print('started')",
         )
         started = time.monotonic()
-        result = await self.use("shell", command=f"{PYTHON} start.py")
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            result = await self.use("shell", command=f"{PYTHON} start.py")
+            gc.collect()
+        self.assertEqual([str(w.message) for w in caught if "unclosed" in str(w)], [])
         self.assertLess(time.monotonic() - started, 3.5)
         self.assertIn("started", result.output)
         self.assertIn("still running", result.to_model_output())

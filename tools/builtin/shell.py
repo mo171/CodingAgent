@@ -142,7 +142,10 @@ class ShellTool(Tool):
     def _describe(self, ran: CommandResult, changes: FileChanges) -> list[str]:
         notes = []
         if ran.left_running:
-            notes.append("[Harness] Something this command started is still running.")
+            notes.append(
+                "[Harness] Something this command started is still running, but nobody "
+                "reads its output any more. If you need it, let it write to a file."
+            )
         for what, files in (("changed", changes.changed), ("deleted", changes.deleted)):
             if files:
                 more = f" and {len(files) - 10} more" if len(files) > 10 else ""

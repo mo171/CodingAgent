@@ -131,6 +131,7 @@ async def run_command(
         for reader in readers:
             reader.cancel()
         await asyncio.gather(*readers, return_exceptions=True)
+        _close_pipes(process)
 
     return CommandResult(
         stdout.text(),
@@ -154,7 +155,23 @@ async def _feed_and_wait(process: asyncio.subprocess.Process, stdin: str | None)
         except (BrokenPipeError, ConnectionResetError):
             pass  # it did not want to read all of it
         process.stdin.close()
-    await process.wait()
+    await _wait_for_exit(process)
+
+
+async def _wait_for_exit(process: asyncio.subprocess.Process) -> None:
+    """`process.wait()` is not enough: in many versions of Python it also waits until
+    everything the process started has closed the output, which a server never does."""
+    delay = 0.001
+    while process.returncode is None:
+        await asyncio.sleep(delay)
+        delay = min(delay * 2, 0.05)
+
+
+def _close_pipes(process: asyncio.subprocess.Process) -> None:
+    """Python closes them by itself only if nobody else holds the other end. There is
+    no public way to do it."""
+    if process.returncode is not None:
+        process._transport.close()
 
 
 async def kill_process_tree(process: asyncio.subprocess.Process) -> None:
@@ -184,4 +201,4 @@ async def kill_process_tree(process: asyncio.subprocess.Process) -> None:
         except ProcessLookupError:
             pass
 
-    await process.wait()
+    await _wait_for_exit(process)

@@ -256,6 +256,7 @@ See [07](07-context-engineering.md).
 | **B80** | An edit that left a syntax error looked like a plain success |
 | **B81** | `AGENTS.md` in a subfolder never reached the model |
 | **B82** | With `edit`, the question showed one replacement even if the text stood there several times. The edit then failed |
+| **B83** | A command that started a server blocked until the server ended. In many versions of Python `process.wait()` also waits for everybody who holds the output |
 
 See [06](06-tools.md).
 

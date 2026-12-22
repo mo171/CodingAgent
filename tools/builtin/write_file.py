@@ -1,3 +1,4 @@
+from pathlib import Path
 from tools.base import (
     FileDiff,
     Tool,
@@ -9,12 +10,8 @@ from tools.base import (
 from pydantic import BaseModel, Field
 
 from tools.search.usages import describe_usages
-from utils.paths import (
-    detect_newline,
-    ensure_parent_directory,
-    resolve_path,
-    write_text_file,
-)
+from utils.paths import resolve_path
+from workspace.workspace import Text, Unseen
 
 
 class WriteFileParams(BaseModel):
@@ -28,11 +25,15 @@ class WriteFileParams(BaseModel):
     )
 
 
+class CannotWrite(Exception):
+    pass
+
+
 class WriteFileTool(Tool):
     name = "write_file"
     description = (
         "Write content to a file. Creates the file if it doesn't exist, "
-        "or overwrites if it does. Parent directories are created automatically. "
+        "or overwrites if it does, which needs that you have read all of it. Parent directories are created automatically. "
         "Use this for creating new files or completely replacing file contents. "
         "For partial modifications, use the edit tool instead."
     )
@@ -42,83 +43,68 @@ class WriteFileTool(Tool):
     async def get_confirmation(
         self, invocation: ToolInvocation
     ) -> ToolConfirmation | None:
-        params = WriteFileParams(**invocation.params)
-        path = resolve_path(invocation.cwd, params.path)
+        try:
+            path, before, diff = self._prepare(invocation)
+        except CannotWrite:
+            return None  # nothing will happen, and execute() says why
 
-        is_new_file = not path.exists()
-
-        old_content = ""
-        if not is_new_file:
-            try:
-                old_content = path.read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError):
-                pass
-
-        diff = FileDiff(
-            path=path,
-            old_content=old_content,
-            new_content=params.content,
-            is_new_file=is_new_file,
-        )
-
-        action = "Created" if is_new_file else "Updated"
-
+        action = "Created" if before is None else "Updated"
         return ToolConfirmation(
             tool_name=self.name,
             params=invocation.params,
             description=f"{action} file: {path}",
             diff=diff,
             affected_paths=[path],
-            is_dangerous=not is_new_file,
+            is_dangerous=before is not None,
         )
 
     async def execute(self, invocation: ToolInvocation) -> ToolResult:
+        workspace = invocation.workspace
+        try:
+            path, before, diff = self._prepare(invocation)
+            workspace.write(path, diff.new_content, like=before)
+        except (CannotWrite, OSError, ValueError) as e:
+            return ToolResult.error_result(str(e))
+
+        content = diff.new_content
+        problem = workspace.describe_error(
+            path, before.content if before else None, content
+        )
+        action = "Created" if before is None else "Updated"
+        lines = len(content.splitlines())
+        usages = await describe_usages(
+            invocation.cwd, path, diff.old_content, content
+        )
+        return ToolResult.success_result(
+            f"{action} {path} {lines} lines{usages}",
+            diff=diff,
+            notes=[problem] if problem else [],
+            metadata={
+                "path": str(path),
+                "is_new_file": before is None,
+                "lines": lines,
+                "bytes": len(content.encode("utf-8")),
+            },
+        )
+
+    def _prepare(self, invocation: ToolInvocation) -> tuple[Path, Text | None, FileDiff]:
         params = WriteFileParams(**invocation.params)
         path = resolve_path(invocation.cwd, params.path)
 
-        is_new_file = not path.exists()
-        old_content = ""
-
-        if not is_new_file:
+        before = None
+        if path.exists():
             try:
-                old_content = path.read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError):
-                pass
+                before = invocation.workspace.read(path)
+                invocation.workspace.require_seen(path, before, complete=True)
+            except (Unseen, OSError, ValueError) as e:
+                raise CannotWrite(str(e)) from e
+        elif not params.create_directories and not path.parent.exists():
+            raise CannotWrite(f"Parent directory does not exist: {path.parent}")
 
-        try:
-            if params.create_directories:
-                ensure_parent_directory(path)
-            elif not path.parent.exists():
-                return ToolResult.error_result(
-                    f"Parent directory does not exist: {path.parent}"
-                )
-
-            write_text_file(
-                path,
-                params.content,
-                newline=None if is_new_file else detect_newline(path),
-            )
-
-            action = "Created" if is_new_file else "Updated"
-            line_count = len(params.content.splitlines())
-
-            usages = await describe_usages(
-                invocation.cwd, path, old_content, params.content
-            )
-            return ToolResult.success_result(
-                f"{action} {path} {line_count} lines{usages}",
-                diff=FileDiff(
-                    path=path,
-                    old_content=old_content,
-                    new_content=params.content,
-                    is_new_file=is_new_file,
-                ),
-                metadata={
-                    "path": str(path),
-                    "is_new_file": is_new_file,
-                    "lines": line_count,
-                    "bytes": len(params.content.encode("utf-8")),
-                },
-            )
-        except OSError as e:
-            return ToolResult.error_result(f"Failed to write file: {e}")
+        diff = FileDiff(
+            path=path,
+            old_content=before.content if before else "",
+            new_content=params.content,
+            is_new_file=before is None,
+        )
+        return path, before, diff

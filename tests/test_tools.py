@@ -79,8 +79,9 @@ class FileToolTests(AgentTestCase):
         self.assertEqual((self.cwd / "a.txt").read_bytes(), b"A\nb\nc\nd\n")
 
     async def test_files_that_cannot_be_edited_give_an_error(self):
-        (self.cwd / "latin.txt").write_bytes(b"caf\xe9")
-        for path in ("latin.txt", "."):
+        (self.cwd / "image.png").write_bytes(b"a\0b")
+        (self.cwd / "latin.txt").write_bytes(b"caf\xe9 a")
+        for path in ("image.png", "."):
             with self.subTest(path):
                 result = await self.invoke(
                     "edit",
@@ -88,6 +89,13 @@ class FileToolTests(AgentTestCase):
                     answer=True,
                 )
                 self.assertFalse(result.success)
+
+        # Its encoding is kept, and what does not exist in it is an error.
+        change = {"path": "latin.txt", "old_string": "a", "new_string": "\u20ac"}
+        result = await self.invoke("edit", {**change, "old_string": " a"})
+        self.assertIn("latin-1", result.error)
+        await self.invoke("edit", {**change, "old_string": " a", "new_string": "!"})
+        self.assertEqual((self.cwd / "latin.txt").read_bytes(), b"caf\xe9!")
 
 
 class SearchToolTests(AgentTestCase):

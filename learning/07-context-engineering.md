@@ -72,8 +72,8 @@ Optional ones cost nothing when absent. And text from outside is wrapped with a 
 came from, such as "provided by the project maintainers", so the model knows how to weigh it.
 
 **Project instructions:** the first of `AGENT.MD`, `AGENT.md` and `AGENTS.md` found in the working directory is used
-([`config/loader.py:15`](../config/loader.py#L15)). The prompt also describes nested `AGENTS.md` files. The code does not load those by itself:
-the model is told to look for them.
+([`config/loader.py:15`](../config/loader.py#L15)). Those of subfolders are not part of the prompt. The workspace
+adds them to a tool result when a file there is first touched.
 
 ### A log that is only added to
 The conversation is a list of `Entry`. **No entry is ever changed or removed.** Clearing an old result or summarising

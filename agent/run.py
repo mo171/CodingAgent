@@ -277,7 +277,9 @@ class Run:
         tools = self._count_tools(schemas)
 
         cleared = conversation.clear_old_results(tools)
+        workspace = self.session.tool_registry.workspace
         if cleared:
+            workspace.forget_instructions()
             self.trace.write("cleared", tokens=cleared)
         if conversation.fits(tools):
             return
@@ -294,6 +296,7 @@ class Run:
             )
             text = write_summary(story, log, until, self.session.open_todos, max_chars)
             conversation.add_summary(text, until)
+            workspace.forget_instructions()
             self.trace.write("summary", text=text, by_model=bool(story))
 
         if not conversation.fits(tools):
@@ -396,6 +399,7 @@ class Run:
                 call.call_id,
                 "\n\n".join([result.to_model_output(), *filter(None, notes)]),
                 result.success,
+                result.full_output,
             )
             self.trace.write(
                 "tool",

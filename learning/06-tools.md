@@ -223,47 +223,57 @@ Each file has the same shape: a `Params` class, then a `Tool` class with five me
 ### `read_file` (`tools/builtin/read_file.py`)
 **Params:** `path`, `offset` (first line, from 1), `limit`, `symbol` (read just one function or class).
 **How:** checks it exists, is a file, is under 10 MB and is not binary. Reads UTF-8, falling back to
-Latin-1. Takes the slice, adds line numbers, caps at 25,000 tokens.
+Latin-1. Takes the slice, adds line numbers, stops at 12,000 tokens and says where to go on.
 **Why line numbers?** The model can cite them, and ask for `offset=200` next.
 **Large code files** (over 5,000 tokens) return their outline first, unless a part was asked for.
 **Nice touch:** `Showing lines 1-50 of 900` tells the model there is more.
 Asking for lines past the end gives an error that says how long the file is.
 
+### The workspace: one door to files and commands
+[`workspace/`](../workspace/workspace.py) belongs to the session. `read_file`, `edit`, `write_file`, `shell` and the hooks all go through it.
+
+| It… | So that… |
+|---|---|
+| remembers what the model has seen of each file, with a fingerprint of the content | nothing is changed blindly. A file that was never read, or that you or a command changed since, must be read (again) first |
+| compares all files before and after a command | the model learns what a command changed, not only what it printed. About 0.15 seconds for 5,000 files. Files that git ignores are not watched |
+| parses a file after a change ([`workspace/syntax.py`](../workspace/syntax.py)) | a *new* syntax error is reported at once. A template that never parsed is not |
+| adds the `AGENTS.md` of a subfolder when a file there is first touched | its rules are known in time. After a summary they are shown again |
+
 ### `write_file` (`tools/builtin/write_file.py`)
 **Params:** `path`, `content`, `create_directories` (default true).
-**How:** remembers the old text, writes the new, returns a diff.
-**Safety:** overwriting sets `is_dangerous=True` ([`tools/builtin/write_file.py:72`](../tools/builtin/write_file.py#L72)), so you are asked.
-Creating a new file does not.
+**Safety:** overwriting asks you, and needs that the model has read **all** of the file. Creating a new file does neither.
 
 ### `edit` (`tools/builtin/edit_file.py`)
 **Params:** `path`, `old_string`, `new_string`, `replace_all`.
-**How:** exact text replacement, with three rules that protect against model mistakes:
+**How:** replaces text. [`workspace/match.py`](../workspace/match.py) looks for it in this order: exactly, without line numbers copied from
+`read_file`, then with different trailing spaces or *one* different indentation for all lines.
 
 | Situation | Response |
 |---|---|
-| Text not found | Error listing up to three **similar lines** with numbers ([`tools/builtin/edit_file.py:188`](../tools/builtin/edit_file.py#L188)) |
-| Found more than once | Error asking for more context, or `replace_all` |
+| Text not found | The most similar place, with its real lines to copy from |
+| Found more than once, in whatever way | Error asking for more context, or `replace_all`. **It never guesses** |
 | Empty `old_string` on an existing file | Error pointing to `write_file` |
+| Done | The changed place as it is now, so nobody has to read it again |
 
-**Why not line numbers?** They go stale after the first edit. Text is self-checking: if the file changed,
-the edit fails instead of damaging the wrong line. Also note that the error messages are the best in
-the repo. Copy their style.
-**Line endings:** the file keeps the ones it had. Otherwise git would show every line as changed. The helpers are
-[`utils/paths.py:48`](../utils/paths.py#L48) and [`utils/paths.py:59`](../utils/paths.py#L59).
+**Why not line numbers?** They go stale after the first edit. Text is self-checking.
+**What you approve is what happens:** the question and the edit use the same `_prepare`. An edit that cannot work does not ask.
+**Line endings, encoding and byte order mark** stay as they were. Otherwise git would show every line as changed.
 
 **Who uses this?** When a signature changes or a name disappears, the result lists the likely callers
 ([`tools/search/usages.py`](../tools/search/usages.py)). `write_file` does the same. See [18](18-code-search.md), Part 6.
 
 ### `shell` (`tools/builtin/shell.py`)
 **Params:** `command`, `timeout` (1 to 600, default 120), `cwd`.
-**How:** checks a blocked list, removes secrets from the environment, runs through `cmd.exe` or `bash`,
-enforces the timeout, returns output, errors and exit code.
-**Secrets:** any variable matching `*KEY*`, `*TOKEN*` or `*SECRET*` is dropped
-([`tools/builtin/shell.py:165-182`](../tools/builtin/shell.py#L165-L182)). Verified: an exported `API_KEY` is not
+**How:** checks a blocked list, removes secrets from the environment, runs the command, returns output, errors, exit code
+and the files it changed.
+**Which shell:** `cmd.exe` on Windows, `bash` elsewhere. `get_shell` in [`workspace/command.py`](../workspace/command.py) both starts it and tells the
+model its name and rules, so the two cannot differ.
+**Secrets:** any variable matching `*KEY*`, `*TOKEN*` or `*SECRET*` is dropped. Verified: an exported `API_KEY` is not
 visible to commands. A key in `config.toml` is never in the environment at all.
-**Cap:** 30,000 characters. The middle is cut, because the error or test result usually comes last.
-**Timeout and Ctrl+C** stop the whole process tree ([`utils/process.py:7`](../utils/process.py#L7)). Stopping only the shell would leave the
-real command running.
+**Cap:** 30,000 characters. The middle is cut, because the error or test result usually comes last. All of it goes into a file.
+**Timeout and Ctrl+C** stop the whole process tree. Stopping only the shell would leave the real command running. After a
+timeout the model still gets what was printed until then.
+**Something left running,** such as a server started in the background, does not block: the result comes after a second and says so.
 **Input:** commands get none. One that waits for an answer ends instead of hanging.
 
 ### `list_dir` (`tools/builtin/list_dir.py`)

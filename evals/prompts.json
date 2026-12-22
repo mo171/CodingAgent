@@ -14,9 +14,9 @@
     },
     {
       "type": "usage",
-      "prompt": "List every source file that calls kill_process_tree.",
-      "files": ["hooks/hook_system.py", "tools/builtin/shell.py"],
-      "words": ["hook_system.py", "shell.py"]
+      "prompt": "List every source file that calls run_command.",
+      "files": ["hooks/hook_system.py", "workspace/workspace.py"],
+      "words": ["hook_system.py", "workspace.py"]
     },
     {
       "type": "change",

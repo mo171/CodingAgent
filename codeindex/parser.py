@@ -166,3 +166,23 @@ def _get_signature(node: Node) -> str:
     if len(text) > MAX_SIGNATURE_CHARS:
         text = text[:MAX_SIGNATURE_CHARS] + "..."
     return text
+
+
+def find_syntax_error(path: str, text: str) -> int | None:
+    """The line of the first place that does not parse. None in unknown languages."""
+    language = language_of(path)
+    grammar = load_grammar(language) if language else None
+    if grammar is None:
+        return None
+
+    root = Parser(grammar[0]).parse(text.encode("utf-8", errors="replace")).root_node
+    if not root.has_error:
+        return None
+    node = root
+    while True:
+        if node.is_error or node.is_missing:
+            return node.start_point[0] + 1
+        inner = next((child for child in node.children if child.has_error), None)
+        if inner is None:
+            return node.start_point[0] + 1
+        node = inner

@@ -20,6 +20,7 @@ from hooks.hook_system import HookSystem
 from safety.approval import ApprovalManager
 from tools.base import ToolResult
 from tools.registry import create_default_registry
+from utils.paths import resolve_path
 
 
 def _chunk(content: str | None = None, tool_calls: list | None = None):
@@ -189,9 +190,21 @@ class AgentTestCase(unittest.IsolatedAsyncioTestCase):
 
         return events, model, messages
 
-    async def invoke(self, name, params, config=None, answer=None) -> ToolResult:
-        """Run one tool. With `answer`, go through approval and reply with it."""
+    async def invoke(
+        self, name, params, config=None, answer=None, seen=True
+    ) -> ToolResult:
+        """Run one tool. With `answer`, go through approval and reply with it. With
+        `seen`, a file to change counts as read by the model."""
         config = config or self.config()
+        registry = create_default_registry(config)
+        if seen and name in {"edit", "write_file"}:
+            path = resolve_path(config.cwd, params["path"])
+            if path.is_file():
+                try:
+                    content = registry.workspace.read(path)
+                    registry.workspace.mark_seen(path, content, 1, 10_000)
+                except ValueError:
+                    pass  # no text file
         self.questions = []
         approval_manager = None
 
@@ -203,6 +216,6 @@ class AgentTestCase(unittest.IsolatedAsyncioTestCase):
 
             approval_manager = ApprovalManager(config.approval, config.cwd, ask)
 
-        return await create_default_registry(config).invoke(
+        return await registry.invoke(
             name, params, config.cwd, HookSystem(config), approval_manager
         )

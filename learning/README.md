@@ -9,7 +9,7 @@ then walks your code line by line, then shows you how to change it.
 
 
 > **Under construction (Dec 2026).** The harness is being rebuilt step by step. The text follows each step, but links
-> with line numbers into `agent/`, `client/`, `context/`, `tools/` and `safety/` can point to the wrong line until it is done.
+> with line numbers into `agent/`, `client/`, `context/`, `tools/`, `hooks/` and `safety/` can point to the wrong line until it is done.
 
 ---
 

@@ -129,14 +129,21 @@ class ApprovalTests(AgentTestCase):
             with self.subTest(policy):
                 async with Agent(self.config(approval=policy)) as agent:
                     session = agent.session
-                    result = await session.tool_registry.invoke(
-                        "write_file",
-                        {"path": "a.txt", "content": "changed"},
-                        self.cwd,
-                        session.hook_system,
-                        session.approval_manager,
-                    )
+                    # Read first, or it is refused for another reason.
+                    for name, more in (
+                        ("read_file", {}),
+                        ("write_file", {"content": "changed"}),
+                    ):
+                        result = await session.tool_registry.invoke(
+                            name,
+                            {"path": "a.txt", **more},
+                            self.cwd,
+                            session.hook_system,
+                            session.approval_manager,
+                        )
                 self.assertEqual(result.success, expected)
+                if not expected:
+                    self.assertIn("rejected", result.error)
 
     async def test_tools_that_are_not_allowed_do_not_run(self):
         config = self.config(allowed_tools=["read_file"])

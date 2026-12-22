@@ -2,6 +2,7 @@ from datetime import datetime
 import platform
 from config.config import Config
 from tools.base import Tool
+from workspace.command import get_shell
 
 
 def get_system_prompt(
@@ -64,22 +65,9 @@ def _get_environment_section(config: Config) -> str:
 - **Current Date**: {now.strftime("%A, %B %d, %Y")}
 - **Operating System**: {os_info}
 - **Working Directory**: {config.cwd}
-- **Shell**: {_get_shell_info()}
+- **Shell**: {get_shell().name}
 
 The user has granted you access to run tools in service of their request. Use them when needed."""
-
-
-def _get_shell_info() -> str:
-    """Get shell information based on platform."""
-    import os
-    import sys
-
-    if sys.platform == "darwin":
-        return os.environ.get("SHELL", "/bin/zsh")
-    elif sys.platform == "win32":
-        return "PowerShell/cmd.exe"
-    else:
-        return os.environ.get("SHELL", "/bin/bash")
 
 
 def _get_agents_md_section() -> str:
@@ -95,7 +83,7 @@ def _get_agents_md_section() -> str:
     - Instructions about code style, structure, naming, etc. apply only to code within the AGENTS.md file's scope, unless the file states otherwise.
     - More-deeply-nested AGENTS.md files take precedence in the case of conflicting instructions.
     - Direct system/developer/user instructions (as part of a prompt) take precedence over AGENTS.md instructions.
-- The contents of the AGENTS.md file at the root of the repo and any directories from the CWD up to the root are included with the developer message and don't need to be re-read. When working in a subdirectory of CWD, or a directory outside the CWD, check for any AGENTS.md files that may be applicable."""
+- The contents of the AGENTS.md file at the root of the repo is part of this prompt. Those of subfolders are added to the result when you first read or change a file there. You do not need to look for them."""
 
 
 def _get_security_section() -> str:
@@ -253,7 +241,7 @@ You have access to the following tools to accomplish your tasks:
 ## Best Practices
 
 1. **File Operations**:
-   - Use `read_file` before editing to understand current content
+   - `read_file` a file before you change it. A change to a file you have not read, or that has changed since, is refused
    - Use `edit` for surgical changes (search/replace)
    - Use `write_file` for creating new files or complete rewrites
 

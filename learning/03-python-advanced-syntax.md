@@ -46,7 +46,7 @@ await asyncio.gather(*connection_tasks, return_exceptions=True)
   Verified: a server with a nonsense command ended as `error` while the good one connected.
 
 ### Subprocesses without blocking
-`asyncio.create_subprocess_exec` ([`tools/builtin/shell.py:122`](../tools/builtin/shell.py#L122)) and `create_subprocess_shell`
+`asyncio.create_subprocess_exec` ([`workspace/command.py`](../workspace/command.py)) and `create_subprocess_shell`
 ([`hooks/hook_system.py:57`](../hooks/hook_system.py#L57)). The first takes a list of arguments. The second takes one string and
 lets the operating system's shell parse it. That difference caused a real Windows bug here: a list gets its double quotes
 escaped in a style `cmd.exe` cannot read. So `shell` now uses the second form on Windows (B21).

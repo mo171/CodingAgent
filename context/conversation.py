@@ -105,9 +105,12 @@ class Conversation:
     ) -> None:
         self._log.append(Entry(Kind.ASSISTANT, content, calls, finished))
 
-    def add_result(self, call_id: str, content: str, success: bool = True) -> None:
-        if len(content) > MAX_RESULT_CHARS:
-            self.results.save(len(self._log), content)
+    def add_result(
+        self, call_id: str, content: str, success: bool = True, full: str | None = None
+    ) -> None:
+        """`full` is everything, if `content` is already shortened."""
+        if full or len(content) > MAX_RESULT_CHARS:
+            self.results.save(len(self._log), full or content)
         self._log.append(Entry(Kind.RESULT, content, call_id=call_id, success=success))
 
     def add_summary(self, content: str, until: int) -> None:
@@ -224,8 +227,8 @@ class Conversation:
             text = CLEARED
         elif len(text) > max_chars:
             text = truncate_middle(text, max_chars)
-            if file := self.results.get(index):
-                text = f"[Shortened. All of it is in {file}]\n{text}"
+        if max_chars and (file := self.results.get(index)):
+            text = f"[Shortened. All of it is in {file}]\n{text}"
         tokens = self._count(text)
         self._shown[index] = (max_chars, text, tokens)
         return text, tokens

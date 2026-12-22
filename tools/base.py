@@ -3,12 +3,15 @@ import abc
 from pathlib import Path
 from pydantic import BaseModel, ValidationError
 from enum import Enum
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 from dataclasses import dataclass, field
 from pydantic.json_schema import model_json_schema
 
 from config.config import Config
 from utils.text import truncate_middle
+
+if TYPE_CHECKING:
+    from workspace.workspace import Workspace
 
 # The most text one tool result may add to the context. Tools set lower limits of
 # their own. This one also covers MCP and custom tools, which may have none.
@@ -68,6 +71,11 @@ class ToolResult:
     diff: FileDiff | None = None
     exit_code: int | None = None
 
+    # What the harness adds for the model, below the output.
+    notes: list[str] = field(default_factory=list)
+    # Everything, if `output` had to be shortened. The model can look it up in a file.
+    full_output: str | None = None
+
     @classmethod
     def error_result(cls, error: str, output: str = "", **kwargs: Any):
         return cls(
@@ -94,13 +102,17 @@ class ToolResult:
         else:
             shown = f"Error: {self.error}\n\nOutput:\n{self.output}"
 
-        return truncate_middle(shown, MAX_MODEL_OUTPUT_CHARS)
+        shown = truncate_middle(shown, MAX_MODEL_OUTPUT_CHARS)
+        return "\n\n".join([shown, *self.notes])
 
 
 @dataclass
 class ToolInvocation:
     params: dict[str, Any]
     cwd: Path
+
+    # Files and commands of the project. Always there when the registry calls.
+    workspace: Workspace | None = None
 
     # How to ask the user, for tools that run an agent of their own.
     confirmation_callback: Callable[[ToolConfirmation], bool] | None = None

@@ -156,7 +156,7 @@ remote tool look like a local one. Course: [10](10-mcp.md).
 |---|---|---|---|
 | `read_file.py` | `read_file` | read | Numbered lines, one function, or the outline of a large file |
 | `write_file.py` | `write_file` | write | Create or overwrite a whole file |
-| `edit_file.py` | `edit` | write | Replace an exact, unique piece of text, and name who uses what changed |
+| `edit_file.py` | `edit` | write | Replace a unique piece of text, and name who uses what changed |
 | `shell.py` | `shell` | shell | Run a command with a timeout and a cleaned environment |
 | `list_dir.py` | `list_dir` | read | Folders first, then files |
 | `grep.py` | `grep` | read | Regex search in file contents, best files first |
@@ -201,14 +201,22 @@ as far as the agent is concerned.
 **Hidden contract:** `read_file` writes lines as `f"{i:6}|{line}"` ([`tools/builtin/read_file.py:135`](../tools/builtin/read_file.py#L135))
 and the UI parses exactly that at [`ui/tui.py:185`](../ui/tui.py#L185). Change one and you must change the other.
 
+### `workspace/`
+
+| File | What is in it |
+|---|---|
+| `workspace/workspace.py` | `Workspace`: reads and writes the files of the project, knows what the model has seen and what commands changed. |
+| `workspace/command.py` | `run_command`, `get_shell`, `kill_process_tree`. The only place that starts commands. |
+| `workspace/match.py` | `find_matches`: which text an edit means. `show_nearest` if there is none. |
+| `workspace/syntax.py` | `find_new_error`: does the file still parse? |
+
 ### `utils/`
 
 | File | What is in it |
 |---|---|
 | `utils/files.py` | `list_files`, `classify`, `glob_to_regex`: which files belong to a project, and what they are. |
 | `utils/text.py` | `count_tokens`, `truncate_text`, `truncate_middle`. Used by context, tools and UI. |
-| `utils/paths.py` | `resolve_path`, `is_binary_file`, `ensure_parent_directory`, `display_path_rel_to_cwd`, `detect_newline`, `write_text_file`. |
-| `utils/process.py` | `kill_process_tree`: stops a command *and* everything it started. Used by `shell` and hooks. |
+| `utils/paths.py` | `resolve_path`, `is_binary_file`, `display_path_rel_to_cwd`. |
 | `utils/errors.py` | `AgentError` and `ConfigError`, which carry extra details with the message. |
 
 ---

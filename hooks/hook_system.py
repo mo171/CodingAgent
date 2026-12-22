@@ -1,4 +1,3 @@
-import asyncio
 import json
 import os
 import shutil
@@ -7,7 +6,7 @@ import tempfile
 from typing import Any
 from config.config import Config, HookConfig, HookTrigger
 from tools.base import ToolResult
-from utils.process import kill_process_tree
+from workspace.command import run_command
 
 # Operating systems limit the size of one environment variable.
 MAX_ENV_VALUE_BYTES = 100_000
@@ -21,9 +20,10 @@ class HookSystem:
             self.hooks = [hook for hook in self.config.hooks if hook.enabled]
 
     async def _run_hook(self, hook: HookConfig, env: dict[str, str]) -> None:
+        cwd = self.config.cwd
         try:
             if hook.command:
-                await self._run_command(hook.command, hook.timeout_sec, env)
+                await run_command(hook.command, cwd, env, hook.timeout_sec)
             elif sys.platform == "win32":
                 # Windows cannot start a .sh file, so hand the script to bash.
                 if not shutil.which("bash"):
@@ -31,7 +31,7 @@ class HookSystem:
                         f"Hook '{hook.name}' uses 'script', which needs bash. "
                         "Install Git for Windows or use 'command'."
                     )
-                await self._run_command("bash -s", hook.timeout_sec, env, hook.script)
+                await run_command("bash -s", cwd, env, hook.timeout_sec, hook.script)
             else:
                 with tempfile.NamedTemporaryFile(
                     mode="w", suffix=".sh", delete=False, encoding="utf-8"
@@ -41,41 +41,11 @@ class HookSystem:
                     script_path = f.name
                 try:
                     os.chmod(script_path, 0o755)
-                    await self._run_command(script_path, hook.timeout_sec, env)
+                    await run_command(script_path, cwd, env, hook.timeout_sec)
                 finally:
                     os.unlink(script_path)
         except Exception as e:
             print(e)
-
-    async def _run_command(
-        self,
-        command: str,
-        timeout: float,
-        env: dict[str, str],
-        stdin_text: str | None = None,
-    ) -> None:
-        process = await asyncio.create_subprocess_shell(
-            command,
-            stdin=(
-                asyncio.subprocess.DEVNULL
-                if stdin_text is None
-                else asyncio.subprocess.PIPE
-            ),
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            cwd=self.config.cwd,
-            env=env,
-            start_new_session=True,
-        )
-
-        try:
-            stdin_data = None if stdin_text is None else stdin_text.encode("utf-8")
-            await asyncio.wait_for(process.communicate(stdin_data), timeout=timeout)
-        except asyncio.CancelledError:
-            await kill_process_tree(process)
-            raise
-        except asyncio.TimeoutError:
-            await kill_process_tree(process)
 
     @staticmethod
     def _env_value(value: str | None) -> str:

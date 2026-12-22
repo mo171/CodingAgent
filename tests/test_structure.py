@@ -20,7 +20,7 @@ from tests.helpers import open_fault
 
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGES = (
-    "agent client codeindex config context hooks prompts safety tools ui utils".split()
+    "agent client codeindex config context hooks prompts safety tools ui utils workspace".split()
 )
 
 
@@ -79,7 +79,7 @@ def writes_files(node: ast.AST) -> bool:
         return False
     name = dotted(node.func)
     last = name.rpartition(".")[2]
-    if last in {"write_text", "write_bytes", "unlink", "rmtree", "write_text_file"}:
+    if last in {"write_text", "write_bytes", "unlink", "rmtree"}:
         return True
     if name in {"os.remove", "os.rename", "os.replace", "shutil.move", "shutil.copy"}:
         return True
@@ -133,7 +133,7 @@ def hides_errors(node: ast.AST) -> bool:
 
 # The owners: code whose job this is.
 FILE_WRITERS = {
-    "utils/paths.py:write_text_file",
+    "workspace/workspace.py:Workspace.write",
     # The agent's own data, not the project.
     "agent/persistence.py:PersistenceManager.save_checkpoint",
     "agent/persistence.py:PersistenceManager.save_session",
@@ -146,7 +146,8 @@ FILE_WRITERS = {
     "tools/builtin/memory.py:MemoryTool._save_memory",
 }
 PROCESS_STARTERS = {
-    "utils/process.py:kill_process_tree",
+    "workspace/command.py:run_command",
+    "workspace/command.py:kill_process_tree",
     "utils/files.py:_ask_git",
 }
 MODEL_CALLERS = {
@@ -163,14 +164,8 @@ ERROR_HIDERS = {
 
 # Still to be ended, with the step of the plan that does it.
 EXCEPTIONS: dict[str, dict[str, int]] = {
-    "writes files": {
-        "tools/builtin/edit_file.py:EditTool.execute": 4,
-        "tools/builtin/write_file.py:WriteFileTool.execute": 4,
-    },
-    "starts processes": {
-        "hooks/hook_system.py:HookSystem._run_command": 4,
-        "tools/builtin/shell.py:ShellTool.execute": 4,
-    },
+    "writes files": {},
+    "starts processes": {},
     "hides errors": {},
     "tool without a kind": {
         "tools/subagents.py:SubagentTool": 5,

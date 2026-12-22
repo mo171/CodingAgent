@@ -248,7 +248,6 @@ class ConversationFaults(FaultTestCase):
 class WorkspaceFaults(FaultTestCase):
     """Tools say what really happened to files and commands."""
 
-    @open_fault(4)
     async def test_10_a_timeout_keeps_what_was_printed(self):
         code = "import time; print('test_a FAILED', flush=True); time.sleep(30)"
         result = await self.invoke(
@@ -257,7 +256,6 @@ class WorkspaceFaults(FaultTestCase):
         self.assertFalse(result.success)
         self.assertIn("test_a FAILED", result.to_model_output())
 
-    @open_fault(4)
     async def test_11_the_prompt_names_the_shell_that_runs(self):
         # A user may prefer a shell that the agent does not use.
         with mock.patch.dict(os.environ, {"SHELL": "/usr/bin/fish"}):
@@ -278,14 +276,12 @@ class WorkspaceFaults(FaultTestCase):
             result = await self.invoke("shell", {"command": command})
             self.assertEqual(result.output.strip(), expected, f"{name} does not run")
 
-    @open_fault(4)
     async def test_13_a_file_is_not_changed_unseen(self):
         self.write("a.txt", "old")
         change = {"path": "a.txt", "old_string": "old", "new_string": "new"}
         await self.run_agent(script([tool_call("edit", change)], [text("Done")]))
         self.assertEqual((self.cwd / "a.txt").read_text("utf-8"), "old")
 
-    @open_fault(4)
     async def test_13_a_file_that_changed_meanwhile_is_not_overwritten(self):
         self.write("a.txt", "old")
         change = {"path": "a.txt", "old_string": "old", "new_string": "new"}
@@ -300,7 +296,6 @@ class WorkspaceFaults(FaultTestCase):
         content = (self.cwd / "a.txt").read_text("utf-8")
         self.assertEqual(content, "old, and a line the user just typed")
 
-    @open_fault(4)
     async def test_14_a_new_syntax_error_is_reported(self):
         self.write("a.py", "x = 1\n")
         change = {"path": "a.py", "old_string": "x = 1", "new_string": "x = ("}
@@ -309,7 +304,6 @@ class WorkspaceFaults(FaultTestCase):
         )
         self.assertIn("syntax", self.tool_results(messages)[-1].lower())
 
-    @open_fault(4)
     async def test_18_instructions_in_a_subfolder_are_found(self):
         self.write("web/AGENTS.md", "THE-RULE")
         self.write("web/a.py", "x = 1\n")

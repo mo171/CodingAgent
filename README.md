@@ -228,6 +228,7 @@ Type these in interactive mode:
 │   ├── subagents.py     # codebase investigator, code reviewer
 │   └── discovery.py     # loads custom tools from .ai-agent/tools/
 ├── codeindex/           # syntax trees (tree-sitter) and the SQLite index
+├── workspace/           # the only door to files and commands: what was read, what changed
 ├── safety/              # approval policies + dangerous-command checks
 ├── hooks/               # hook runner
 ├── prompts/             # modular system prompt

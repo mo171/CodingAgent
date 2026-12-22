@@ -246,6 +246,19 @@ of them had to say why. See [05](05-agent-and-react-loop.md).
 
 See [07](07-context-engineering.md).
 
+### Fixed by one door to files and commands (22 Dec 2026)
+
+| Bug | Problem |
+|---|---|
+| **B77** | A command that timed out lost all its output, also the failing test it had already printed |
+| **B78** | The prompt said "PowerShell/cmd.exe" on Windows and named your own shell elsewhere. Neither was the one that ran |
+| **B79** | A file could be changed without having been read, and what you typed meanwhile was overwritten |
+| **B80** | An edit that left a syntax error looked like a plain success |
+| **B81** | `AGENTS.md` in a subfolder never reached the model |
+| **B82** | With `edit`, the question showed one replacement even if the text stood there several times. The edit then failed |
+
+See [06](06-tools.md).
+
 **B59 is the one to tell:** the first plan for fixing it would have been worse than the bug. That was caught by asking who has read a message, not how old it is.
 
 ## E. Small things

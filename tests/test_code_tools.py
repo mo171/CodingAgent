@@ -166,7 +166,10 @@ class WiringTests(CodeToolTestCase):
         self.write("a.py", "def old():\n    pass\n")
         _, _, messages = await self.run_agent(
             [
-                [tool_call("code_outline", {}, id="1")],
+                [
+                    tool_call("code_outline", {}, id="1"),
+                    tool_call("read_file", {"path": "a.py"}, id="0", index=1),
+                ],
                 [
                     tool_call(
                         "edit",
@@ -180,4 +183,4 @@ class WiringTests(CodeToolTestCase):
         )
         answers = [m["content"] for m in messages if m["role"] == "tool"]
         self.assertIn("a.py: old", answers[0])
-        self.assertIn("a.py: fresh", answers[2])
+        self.assertIn("a.py: fresh", answers[3])

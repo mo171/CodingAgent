@@ -94,10 +94,8 @@ class ReadFileTool(Tool):
             )
 
         try:
-            try:
-                content = path.read_text(encoding="utf-8")
-            except UnicodeDecodeError:
-                content = path.read_text(encoding="latin-1")
+            text = invocation.workspace.read(path)
+            content = text.content
 
             # Only "\n" ends a line, as for grep and the parser. The numbers must agree.
             lines = content.removesuffix("\n").split("\n") if content else []
@@ -112,10 +110,17 @@ class ReadFileTool(Tool):
                 )
 
             if params.symbol:
-                return self._read_symbol(path, content, lines, params.symbol)
+                result = self._read_symbol(path, content, lines, params.symbol)
+                if result.success:
+                    first, last = result.metadata["first_symbol"]
+                    last = 0 if result.truncated else last
+                    invocation.workspace.mark_seen(path, text, first, last)
+                return result
 
             if params.offset == 1 and params.limit is None:
                 if outline := self._outline_large_file(path, params.path, content):
+                    # It knows the file, but not a single line of it.
+                    invocation.workspace.mark_seen(path, text, 1, 0)
                     return outline
 
             if params.offset > total_lines:
@@ -134,6 +139,8 @@ class ReadFileTool(Tool):
             shown = self._number_lines(lines[start_idx:end_idx], start_idx + 1)
             truncated = len(shown) < end_idx - start_idx
             end_idx = start_idx + len(shown)
+
+            invocation.workspace.mark_seen(path, text, start_idx + 1, end_idx)
 
             output = "\n".join(shown)
             if start_idx > 0 or end_idx < total_lines:
@@ -238,5 +245,6 @@ class ReadFileTool(Tool):
                 "total_lines": len(lines),
                 "shown_start": found[0].start_line,
                 "shown_end": found[-1].end_line,
+                "first_symbol": (found[0].start_line, found[0].end_line),
             },
         )

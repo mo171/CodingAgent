@@ -8,6 +8,7 @@ from tools.base import Tool, ToolInvocation, ToolResult
 import logging
 from tools.builtin import CodeOutlineTool, get_all_builtin_tools
 from tools.subagents import SubagentTool, get_default_subagent_definitions
+from workspace.workspace import Workspace
 
 logger = logging.getLogger(__name__)
 
@@ -17,6 +18,7 @@ class ToolRegistry:
         self._tools: dict[str, Tool] = {}
         self._mcp_tools: dict[str, Tool] = {}
         self.config = config
+        self.workspace = Workspace(config)
 
     def register(self, tool: Tool) -> None:
         if tool.name in self._tools:
@@ -103,6 +105,7 @@ class ToolRegistry:
         invocation = ToolInvocation(
             params=params,
             cwd=cwd,
+            workspace=self.workspace,
             confirmation_callback=(
                 approval_manager.confirmation_callback if approval_manager else None
             ),
@@ -149,6 +152,9 @@ class ToolRegistry:
                 f"Internal error: {str(e)}",
                 metadata={"tool_name": name},
             )
+
+        if path := result.metadata.get("path"):
+            result.notes += self.workspace.get_new_instructions(Path(path))
 
         await hook_system.trigger_after_tool(name, params, result)
         return result

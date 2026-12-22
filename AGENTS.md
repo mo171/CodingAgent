@@ -14,8 +14,8 @@ Most faults here came back because a job was done in several places and a fix re
 
 | Job | Owner |
 |---|---|
-| Write files | `utils/paths.py`. The agent's own data has its own few places |
-| Start processes | `utils/process.py`, `utils/files.py` |
+| Read, write and watch files of the project | `workspace/workspace.py`. The agent's own data has its own few places |
+| Start processes | `workspace/command.py`. `utils/files.py` asks git |
 | Keep the history, and decide what the model sees | `context/conversation.py`. The log is only added to |
 | Ask the model | `agent/run.py`, through `client/llm_client.py` |
 | Name why the model stopped | `client/stop.py` |

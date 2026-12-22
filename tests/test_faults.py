@@ -114,7 +114,6 @@ class RunFaults(FaultTestCase):
         events, _, _ = await self.run_agent(script([error], [text("Done")]))
         self.assertEqual(self.answer_of(events), "Done", "the error ended the run")
 
-    @open_fault(3)
     async def test_04_a_request_that_is_too_long_is_shortened(self):
         for number in range(8):
             self.write(f"{number}.txt", f"{number} some words\n" * 1_000)
@@ -177,7 +176,6 @@ class RunFaults(FaultTestCase):
 class ConversationFaults(FaultTestCase):
     """Nothing the model still needs is lost, and every request fits."""
 
-    @open_fault(3)
     async def test_07_a_large_result_counts_at_once(self):
         self.write("big.txt", "\n".join(f"line {n} of many" for n in range(6_000)))
         _, model, _ = await self.run_agent(
@@ -188,7 +186,6 @@ class ConversationFaults(FaultTestCase):
         tokens = count_tokens(dump(last["messages"]) + dump(last["tools"]))
         self.assertLessEqual(tokens, 20_000)
 
-    @open_fault(3)
     async def test_08_a_result_is_not_dropped_before_it_was_read(self):
         self.write("a.txt", "some words\n" * 1_000 + "THE-END")
         _, model, _ = await self.run_agent(
@@ -197,7 +194,6 @@ class ConversationFaults(FaultTestCase):
         )
         self.assertTrue("THE-END" in dump(main_requests(model)[-1]), "result dropped")
 
-    @open_fault(3)
     async def test_09_a_long_request_is_kept_word_for_word(self):
         request = "Please do this. " + "Some detail. " * 300 + "And never touch b.py."
         self.write("a.txt", "short")
@@ -208,7 +204,6 @@ class ConversationFaults(FaultTestCase):
         )
         self.assertTrue(request in dump(main_requests(model)[-1]), "request shortened")
 
-    @open_fault(3)
     async def test_20_a_warning_does_not_replace_the_request(self):
         repeated = read("missing.txt")
         _, model, _ = await self.run_agent(
@@ -218,7 +213,6 @@ class ConversationFaults(FaultTestCase):
         )
         self.assertTrue("THE-REQUEST" in dump(main_requests(model)[-1]), "request lost")
 
-    @open_fault(3)
     async def test_21_a_failing_summary_is_not_paid_for_every_time(self):
         replies = [read(f"missing-{n}.txt", usage(19_000)) for n in range(5)]
         _, model, _ = await self.run_agent(
@@ -243,7 +237,7 @@ class ConversationFaults(FaultTestCase):
                         pass
             async for _ in agent.run("go on"):
                 pass
-            messages = agent.session.context_manager.get_messages()
+            messages = agent.session.conversation.messages()
 
         self.assertTrue((self.cwd / "a.txt").exists())
         written, interrupted = self.tool_results(messages)

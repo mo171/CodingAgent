@@ -30,8 +30,7 @@ This repo is a harness. The model is rented from an API and can be swapped in `c
                 │ everything the loop needs hangs off one object
 ┌───────────────▼──────────── agent/session.py (Session) ─────────┐
 │  client            talks to the model         client/           │
-│  context_manager   what the model sees        context/, prompts/│
-│  chat_compactor    summarises history         context/          │
+│  conversation      what the model sees        context/, prompts/│
 │  tool_registry     finds and runs tools       tools/            │
 │  discovery_manager loads custom tools         tools/discovery.py│
 │  mcp_manager       external tool servers      tools/mcp/        │
@@ -42,7 +41,7 @@ This repo is a harness. The model is rented from an API and can be swapped in `c
 ```
 
 **The one sentence to remember:** `Agent` is the behaviour, `Session` is the toolbox. `Agent` has
-one method that matters, the loop. `Session` builds and holds the eight services the loop uses.
+one method that matters, the loop. `Session` builds and holds the seven services the loop uses.
 
 Why split them? `/resume` needs to swap the whole state of a conversation while the agent keeps
 running. It does that with one line: `self.agent.session = session` at [`main.py:158`](../main.py#L158). If the state
@@ -64,10 +63,10 @@ Order matters here, and "why this order?" is a common follow-up question.
 | 8 | [`agent/agent.py:181`](../agent/agent.py#L181) | Entering `async with Agent(...)` calls `session.initialize()`. |
 | 9 | [`agent/session.py:42-43`](../agent/session.py#L42-L43) | MCP servers connect, and their tools join the registry. |
 | 10 | [`agent/session.py:45`](../agent/session.py#L45) | Custom tools are discovered and join the registry. |
-| 11 | [`agent/session.py:46-50`](../agent/session.py#L46-L50) | Only now is the `ContextManager` built, because the system prompt **lists the tools** and includes saved memory. |
+| 11 | [`agent/session.py:46-50`](../agent/session.py#L46-L50) | Only now is the `Conversation` built, because the system prompt **lists the tools** and includes saved memory. |
 
 Step 11 must be last. If the context were built in `__init__`, the prompt would not mention MCP or
-custom tools. That is also why `context_manager` starts as `None` at [`agent/session.py:22`](../agent/session.py#L22), and why
+custom tools. That is also why `conversation` starts as `None` at [`agent/session.py:22`](../agent/session.py#L22), and why
 `initialize` is separate from `__init__`: a constructor cannot `await`.
 
 ## 4. One request, start to finish
@@ -81,7 +80,7 @@ You type: *"what does config.py do?"*
 | 3 | [`agent/agent.py:23`](../agent/agent.py#L23) | `before_agent` hooks run. |
 | 4 | [`agent/agent.py:26`](../agent/agent.py#L26) | Your message joins the history. |
 | 5 | [`agent/agent.py:42`](../agent/agent.py#L42) | Turn 1 starts. |
-| 6 | [`agent/agent.py:47`](../agent/agent.py#L47) | Is the context over 80% full? No. |
+| 6 | [`agent/agent.py:47`](../agent/agent.py#L47) | Does the request still fit? Yes. |
 | 7 | [`agent/agent.py:56`](../agent/agent.py#L56) | All tool schemas are collected. |
 | 8 | [`agent/agent.py:61-64`](../agent/agent.py#L61-L64) | The messages and schemas are sent to the model. |
 | 9 | [`client/llm_client.py:207`](../client/llm_client.py#L207) | Chunks stream in. The model asks for `read_file`. |
@@ -134,8 +133,8 @@ The agent translates the first into the second. That is why changing provider ne
 |---|---|---|
 | Model, base URL, API key | `[model]` in `config.toml`, copied into `Config` | you edit the file |
 | Settings | `Config` object | the process ends |
-| Conversation | `ContextManager._messages` | the session ends, unless you `/save` |
-| System prompt | `ContextManager._system_prompt` | fixed when the session starts |
+| Conversation | `Conversation._log` | the session ends, unless you `/save` |
+| System prompt | `Conversation.system_prompt` | fixed when the session starts |
 | Todo list | `TodosTool._todos` | the session ends |
 | Recent tool results | `Progress`, in the `Run` | the run ends |
 | MCP connections | `MCPManager._clients` | the session ends |
@@ -173,7 +172,7 @@ delays it until the first call, when every module has finished loading.
 
 ## Recall check
 1. Why does `Session` have `initialize()` as well as `__init__`?
-2. Why must the `ContextManager` be created last?
+2. Why must the `Conversation` be created last?
 3. What exactly tells the loop to stop?
 4. Why is `Agent` imported inside a function in `tools/subagents.py`?
 5. Which layer would you change to support a provider with a different API?

@@ -127,8 +127,8 @@ class CLI:
             created_at=session.created_at,
             updated_at=session.updated_at,
             turn_count=session.turn_count,
-            messages=session.context_manager.get_messages(),
-            total_usage=session.context_manager.total_usage,
+            log=session.conversation.to_list(),
+            total_usage=session.conversation.total_usage,
         )
 
     async def _load_snapshot(self, snapshot: SessionSnapshot) -> Session:
@@ -141,18 +141,8 @@ class CLI:
         session.updated_at = snapshot.updated_at
         session.turn_count = snapshot.turn_count
 
-        context_manager = session.context_manager
-        context_manager.total_usage = snapshot.total_usage
-
-        # The system message is skipped: the new session has a fresh one.
-        for msg in snapshot.messages:
-            content = msg.get("content") or ""
-            if msg["role"] == "user":
-                context_manager.add_user_message(content)
-            elif msg["role"] == "assistant":
-                context_manager.add_assistant_message(content, msg.get("tool_calls"))
-            elif msg["role"] == "tool":
-                context_manager.add_tool_result(msg.get("tool_call_id", ""), content)
+        session.conversation.load(snapshot.log)
+        session.conversation.total_usage = snapshot.total_usage
 
         previous_session = self.agent.session
         self.agent.session = session
@@ -225,7 +215,7 @@ class CLI:
         elif cmd_name == "/help":
             self.tui.show_help()
         elif cmd_name == "/clear":
-            self.agent.session.context_manager.clear()
+            self.agent.session.conversation.clear()
             console.print("[success]Conversation cleared [/success]")
         elif cmd_name == "/config":
             console.print("\n[bold]Current Configuration[/bold]")

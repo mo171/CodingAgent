@@ -54,7 +54,10 @@ class ReadFileTool(Tool):
     schema = ReadFileParams
 
     MAX_FILE_SIZE = 1024 * 1024 * 10
-    MAX_OUTPUT_TOKENS = 25000
+    # Less than the conversation shows of one result, so nothing is cut twice.
+    MAX_OUTPUT_TOKENS = 12_000
+    MAX_OUTPUT_CHARS = 45_000
+    MAX_LINE_CHARS = 5_000
 
     # Most of a large file does not matter for the question. Measured on real
     # commits: the functions that change are about a third of their files.
@@ -128,34 +131,20 @@ class ReadFileTool(Tool):
             else:
                 end_idx = total_lines
 
-            selected_lines = lines[start_idx:end_idx]
-            formatted_lines = []
+            shown = self._number_lines(lines[start_idx:end_idx], start_idx + 1)
+            truncated = len(shown) < end_idx - start_idx
+            end_idx = start_idx + len(shown)
 
-            for i, line in enumerate(selected_lines, start=start_idx + 1):
-                formatted_lines.append(f"{i:6}|{line}")
-
-            output = "\n".join(formatted_lines)
-            token_count = count_tokens(output, self.config.model_name)
-
-            truncated = False
-            if token_count > self.MAX_OUTPUT_TOKENS:
-                output = truncate_text(
-                    output,
-                    self.config.model_name,
-                    self.MAX_OUTPUT_TOKENS,
-                    suffix=f"\n... [truncated {total_lines} total lines]",
-                )
-                truncated = True
-
-            metadata_lines = []
+            output = "\n".join(shown)
             if start_idx > 0 or end_idx < total_lines:
-                metadata_lines.append(
-                    f"Showing lines {start_idx+1}-{end_idx} of {total_lines}"
+                output = (
+                    f"Showing lines {start_idx+1}-{end_idx} of {total_lines}\n\n{output}"
                 )
-
-            if metadata_lines:
-                header = " | ".join(metadata_lines) + "\n\n"
-                output = header + output
+            if truncated:
+                output += (
+                    f"\n... [{total_lines - end_idx} more lines. "
+                    f"Go on with offset={end_idx + 1}]"
+                )
 
             return ToolResult.success_result(
                 output=output,
@@ -169,6 +158,22 @@ class ReadFileTool(Tool):
             )
         except Exception as e:
             return ToolResult.error_result(f"Failed to read file: {e}")
+
+    def _number_lines(self, lines: list[str], first: int) -> list[str]:
+        """The lines with their numbers, as many as fit. At least one."""
+        shown: list[str] = []
+        tokens = characters = 0
+        for number, line in enumerate(lines, first):
+            # A single line can be a whole minified program.
+            line = truncate_middle(f"{number:6}|{line}", self.MAX_LINE_CHARS)
+            tokens += count_tokens(line, self.config.model_name) + 1
+            characters += len(line) + 1
+            if shown and (
+                tokens > self.MAX_OUTPUT_TOKENS or characters > self.MAX_OUTPUT_CHARS
+            ):
+                break
+            shown.append(line)
+        return shown
 
     def _outline_large_file(
         self, path: Path, shown_path: str, content: str

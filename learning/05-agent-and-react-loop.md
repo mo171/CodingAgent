@@ -150,7 +150,7 @@ before each call hid every repetition.
 | Allow more or fewer repairs | `Limits.ALLOWED` in `agent/run.py` |
 | Handle a new way to stop | A name in `Stop`, a `case` in `next_step`. The test of all combinations fails until both exist |
 | Add a spending limit | In `Run._work`, compare `history.total_usage.total_tokens` with a limit and set a `STOPPED` outcome |
-| Show token usage after each answer | Handle `AGENT_END` in `main.py` and read `session.context_manager.total_usage` |
+| Show token usage after each answer | Handle `AGENT_END` in `main.py` and read `session.conversation.total_usage` |
 
 ---
 

@@ -108,7 +108,7 @@ def starts_processes(node: ast.AST) -> bool:
 
 
 def touches_history(node: ast.AST) -> bool:
-    return isinstance(node, ast.Attribute) and node.attr == "_messages"
+    return isinstance(node, ast.Attribute) and node.attr == "_log"
 
 
 def asks_the_model(node: ast.AST) -> bool:
@@ -139,6 +139,8 @@ FILE_WRITERS = {
     "agent/persistence.py:PersistenceManager.save_session",
     "agent/trace.py:Trace._remove_old",
     "agent/trace.py:Trace.write",
+    "context/results.py:ResultStore._remove_old",
+    "context/results.py:ResultStore.save",
     "codeindex/store.py:Store.delete",
     "hooks/hook_system.py:HookSystem._run_hook",
     "tools/builtin/memory.py:MemoryTool._save_memory",
@@ -151,7 +153,7 @@ MODEL_CALLERS = {
     "agent/run.py:Run._ask",
     "client/llm_client.py:LLMClient._non_stream_response",
     "client/llm_client.py:LLMClient._stream_response",
-    "context/compaction.py:ChatCompactor.compress",
+    "agent/run.py:Run._summarise",
 }
 # Both fall back to something that works just as well.
 ERROR_HIDERS = {
@@ -169,9 +171,7 @@ EXCEPTIONS: dict[str, dict[str, int]] = {
         "hooks/hook_system.py:HookSystem._run_command": 4,
         "tools/builtin/shell.py:ShellTool.execute": 4,
     },
-    "hides errors": {
-        "context/compaction.py:ChatCompactor.compress": 3,
-    },
+    "hides errors": {},
     "tool without a kind": {
         "tools/subagents.py:SubagentTool": 5,
     },
@@ -218,7 +218,7 @@ class StructureTests(unittest.TestCase):
 
     def test_only_the_conversation_touches_the_history(self):
         files = {place.partition(":")[0] for place in self.places(touches_history)}
-        self.assertEqual(files, {"context/manager.py"})
+        self.assertEqual(files, {"context/conversation.py"})
 
     def test_the_model_is_asked_in_known_places(self):
         self.assertEqual(set(self.places(asks_the_model)), MODEL_CALLERS)

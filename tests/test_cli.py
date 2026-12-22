@@ -1,5 +1,6 @@
 import asyncio
 import io
+import json
 import os
 from pathlib import Path
 import signal
@@ -95,7 +96,7 @@ class CommandTests(CliTestCase):
             [tool_call("list_dir")], [text("Answer")], [text("Again")]
         )
         await self.cli._process_message("question")
-        before = agent.session.context_manager.get_messages()
+        before = agent.session.conversation.messages()
         session_id = agent.session.session_id
 
         await self.run_command("/save")
@@ -103,7 +104,7 @@ class CommandTests(CliTestCase):
         output = await self.run_command(f"/resume {session_id}")
 
         self.assertIn("Resumed session", output)
-        self.assertEqual(agent.session.context_manager.get_messages()[1:], before[1:])
+        self.assertEqual(agent.session.conversation.messages()[1:], before[1:])
         self.assertEqual(
             agent.session.approval_manager.confirmation_callback,
             self.cli._ask_for_approval,
@@ -121,7 +122,29 @@ class CommandTests(CliTestCase):
         await self.run_command("/clear")
         output = await self.run_command(f"/restore {checkpoint_id}")
         self.assertIn(checkpoint_id, output)
-        self.assertEqual(agent.session.context_manager.message_count, 2)
+        self.assertEqual(agent.session.conversation.message_count, 2)
+
+    async def test_sessions_from_before_the_log_can_be_resumed(self):
+        agent = await self.start([text("Answer")])
+        await self.cli._process_message("question")
+        await self.run_command("/save")
+        file = self.data / "sessions" / f"{agent.session.session_id}.json"
+        saved = json.loads(file.read_text("utf-8"))
+        del saved["log"]
+        call = {"id": "1", "type": "function", "function": {"name": "x", "arguments": "{}"}}
+        saved["messages"] = [
+            {"role": "system", "content": "old"},
+            {"role": "user", "content": "question"},
+            {"role": "assistant", "tool_calls": [call]},
+            {"role": "tool", "tool_call_id": "1", "content": "result"},
+            {"role": "assistant", "content": "Answer"},
+        ]
+        file.write_text(json.dumps(saved), encoding="utf-8")
+
+        await self.run_command(f"/resume {agent.session.session_id}")
+        messages = agent.session.conversation.messages()
+        self.assertNotEqual(messages[0]["content"], "old")
+        self.assertEqual(messages[1:], saved["messages"][1:])
 
     async def test_damaged_session_files_are_skipped(self):
         await self.start()

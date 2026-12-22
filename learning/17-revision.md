@@ -16,7 +16,7 @@ approve, run, hook) → results to history → repeat. No tool call means done. 
 | `max_turns` | 100. Investigator 20, reviewer 10 |
 | Subagent time limit | 600 s / 300 s |
 | Context window default | 256,000 tokens |
-| Summarise above | 80% = 204,800 |
+| Summarise above | 240,000 of 256,000: room for the reply stays free |
 | Prune: protect / minimum | 40,000 / 20,000 |
 | Model attempts | 4, waiting 1, 2, 4 s |
 | `read_file` limits | 10 MB, 25,000 tokens |
@@ -39,8 +39,8 @@ approve, run, hook) → results to history → repeat. No tool call means done. 
 | `agent/persistence.py` | save and load |
 | `client/llm_client.py` | API, streaming, retries |
 | `client/response.py` | shapes of model output |
-| `context/manager.py` | the message list, pruning |
-| `context/compaction.py` | summarising |
+| `context/conversation.py` | the message list, pruning |
+| `context/summary.py` | summarising |
 | `agent/progress.py` | repetition |
 | `prompts/system.py` | all instructions |
 | `tools/base.py` | what a tool is |
@@ -92,7 +92,7 @@ approve, run, hook) → results to history → repeat. No tool call means done. 
 | `ToolResultMessage` | `client/response.py` | tool_call_id, content, is_error |
 | `AgentEvent` | `agent/events.py` | type, data |
 | `SessionSnapshot` | `agent/persistence.py` | session_id, created_at, updated_at, turn_count, messages, total_usage |
-| `MessageItem` | `context/manager.py` | role, content, tool_call_id, tool_calls, token_count, pruned_at |
+| `Entry` | `context/conversation.py` | kind, content, calls, finished, call_id, success, until, max_chars |
 | `ToolInvocation` | `tools/base.py` | params, cwd, confirmation_callback |
 | `ToolResult` | `tools/base.py` | success, output, error, metadata, truncated, diff, exit_code |
 | `ToolConfirmation` | `tools/base.py` | tool_name, params, description, diff, affected_paths, command, is_dangerous |
@@ -124,8 +124,8 @@ Set by `name` under `[model]` in `config.toml`, next to `base_url` and `api_key`
 | `Agent`, `Run` | `run`; `go`, `_work`, `_ask`, `_run_tools`; and `next_step` |
 | `Session` | `initialize`, `_load_memory`, `get_stats` |
 | `LLMClient` | `chat_completion`, `_stream_response`, `_non_stream_response` |
-| `ContextManager` | `get_messages`, `add_…`, `needs_compression`, `replace_with_summary`, `prune_tool_outputs` |
-| `ChatCompactor` | `compress` |
+| `Conversation` | `messages`, `add_…`, `limit`, `fits`, `clear_old_results`, `find_cut`, `shorten_results`, `find_broken_rules` |
+| `Run._make_room` | `compress` |
 | `Progress` | `start_turn`, `record`, `end_turn` |
 | `Tool` | `execute`, `validate_params`, `is_mutating`, `get_confirmation`, `to_openai_schema` |
 | `ToolRegistry` | `register`, `get_schemas`, `invoke` |
@@ -224,7 +224,7 @@ Each has a symptom, a cause, a proof, a fix and a test. That is a complete inter
 | add a command | `main.py`, `_handle_command` + `show_help` |
 | add an event | `agent/events.py` → `agent/agent.py` → `main.py` → `ui/tui.py` |
 | change behaviour | `prompts/system.py` |
-| change context rules | `context/manager.py` |
+| change context rules | `context/conversation.py` |
 | change search results | `tools/search/ranking.py`, then `evals/run_commits.py` |
 | change permissions | `safety/approval.py` |
 | change the loop | `agent/run.py` |

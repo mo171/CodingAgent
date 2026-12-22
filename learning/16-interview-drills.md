@@ -14,9 +14,9 @@ Cover the answer, say yours aloud, then check. Four skills: **locate, predict, b
 | 4 | Where are tool fragments collected? | [`client/llm_client.py:226`](../client/llm_client.py#L226) |
 | 5 | Where is the retry delay? | [`client/llm_client.py:146`](../client/llm_client.py#L146) |
 | 6 | Where does JSON text become a dictionary? | [`client/response.py:85`](../client/response.py#L85) |
-| 7 | Where is the final message list built? | [`context/manager.py:144`](../context/manager.py#L144) |
-| 8 | Where is the 80% threshold? | [`context/manager.py:165`](../context/manager.py#L165) |
-| 9 | Where are old tool results cleared? | [`context/manager.py:240`](../context/manager.py#L240) |
+| 7 | Where is the final message list built? | [`context/conversation.py`](../context/conversation.py) |
+| 8 | Where is it decided that a request is too long? | [`context/conversation.py`](../context/conversation.py) |
+| 9 | Where are old tool results cleared? | [`context/conversation.py`](../context/conversation.py) |
 | 10 | Where is the summary template? | [`prompts/system.py:301`](../prompts/system.py#L301) |
 | 11 | Where is the order of prompt sections? | [`prompts/system.py:7`](../prompts/system.py#L7) |
 | 12 | Where is a tool's schema generated? | [`tools/base.py:176`](../tools/base.py#L176) |
@@ -208,7 +208,7 @@ Do each in two minutes, naming files:
 2. The model calls `edit` and the text is not unique.
 3. The model calls an MCP tool.
 4. The model delegates to `code_reviewer`.
-5. The history passes 80%.
+5. The next request would not fit.
 6. You say "remember that I use pnpm", quit, and come back tomorrow.
 7. You type `/resume <id>`.
 

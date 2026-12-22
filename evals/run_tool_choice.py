@@ -119,7 +119,7 @@ async def ask(prompt: Prompt, model: str | None) -> Result:
             elif event.type == AgentEventType.AGENT_ERROR:
                 raise RuntimeError(event.data.get("error"))
         result.requests = agent.session.turn_count
-        result.tokens = agent.session.context_manager.total_usage.prompt_tokens
+        result.tokens = agent.session.conversation.total_usage.prompt_tokens
 
     answer = result.answer.replace("\\", "/").lower()
     result.correct = all(word.lower() in answer for word in prompt.words)

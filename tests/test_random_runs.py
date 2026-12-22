@@ -27,7 +27,6 @@ from tests.helpers import (
     FakeModel,
     finish,
     full_response,
-    open_fault,
     text,
     tool_call,
     usage,
@@ -150,7 +149,11 @@ class Run:
         return [usage(self.size(request) + 10)]
 
     def size(self, request) -> int:
-        return count_tokens(json.dumps(request["messages"]) + json.dumps(request["tools"]))
+        """As a provider counts: the texts, the calls and the tools."""
+        parts = [json.dumps(request["tools"])]
+        for message in request["messages"]:
+            parts += [message.get("content") or "", json.dumps(message.get("tool_calls"))]
+        return sum(map(count_tokens, parts))
 
     def check(self, request) -> None:
         messages = request["messages"]
@@ -249,14 +252,11 @@ class RandomRunTests(AgentTestCase):
     async def test_every_call_has_exactly_one_result(self):
         await self.assert_rule("pairs")
 
-    @open_fault(3)
     async def test_every_result_reaches_the_model(self):
         await self.assert_rule("unread")
 
-    @open_fault(3)
     async def test_the_request_is_always_there_word_for_word(self):
         await self.assert_rule("prompt")
 
-    @open_fault(3)
     async def test_every_request_fits_the_window(self):
         await self.assert_rule("fits")

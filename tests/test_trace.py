@@ -50,13 +50,15 @@ class TraceTests(AgentTestCase):
     async def test_errors_and_summaries_are_in_it(self):
         request = httpx.Request("POST", "http://x")
         error = openai.APIError("model is down", request, body=None)
-        config = self.config(model=ModelConfig(name="test/model", context_window=10_000))
+        config = self.config(model=ModelConfig(name="test/model", context_window=12_000))
         await self.run_agent(
-            [[tool_call("list_dir"), usage(9_000)], full_response("SHORT"), error],
+            [[text("word " * 5_000)], full_response("SHORT"), error],
+            "one",
+            "two",
             config=config,
         )
         lines = {line["event"]: line for line in self.lines()}
-        self.assertEqual(lines["summary"]["text"], "SHORT")
+        self.assertIn("SHORT", lines["summary"]["text"])
         self.assertIn("model is down", lines["reply"]["error"])
         self.assertEqual(lines["again"]["why"], "retryable")
         self.assertEqual(lines["end"]["status"], "failed")

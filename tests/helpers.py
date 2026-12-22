@@ -15,6 +15,7 @@ os.environ["MODEL"] = "test/model"
 
 from agent.agent import Agent
 from config.config import Config
+from context.conversation import Conversation
 from hooks.hook_system import HookSystem
 from safety.approval import ApprovalManager
 from tools.base import ToolResult
@@ -167,6 +168,11 @@ class AgentTestCase(unittest.IsolatedAsyncioTestCase):
         self.pause = patcher.start()
         self.addCleanup(patcher.stop)
 
+        # A request that breaks a rule is an error here, not only a line in the log.
+        patcher = mock.patch.object(Conversation, "strict", True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def config(self, **settings) -> Config:
         return Config(**{"cwd": self.cwd, "data_dir": self.data, **settings})
 
@@ -179,7 +185,7 @@ class AgentTestCase(unittest.IsolatedAsyncioTestCase):
             agent.session.client._client = model
             for prompt in prompts or ["hello"]:
                 events += [event async for event in agent.run(prompt)]
-            messages = agent.session.context_manager.get_messages()
+            messages = agent.session.conversation.messages()
 
         return events, model, messages
 

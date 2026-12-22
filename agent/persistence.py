@@ -14,13 +14,29 @@ from config.loader import get_data_dir
 logger = logging.getLogger(__name__)
 
 
+def _upgrade(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Sessions saved before Dec 2026 hold the messages of the last request."""
+    log = []
+    for message in messages:
+        content = message.get("content") or ""
+        if message["role"] == "user":
+            log.append({"kind": "user", "content": content})
+        elif message["role"] == "assistant":
+            calls = message.get("tool_calls") or []
+            log.append({"kind": "assistant", "content": content, "calls": calls})
+        elif message["role"] == "tool":
+            call_id = message.get("tool_call_id", "")
+            log.append({"kind": "result", "content": content, "call_id": call_id})
+    return log
+
+
 @dataclass
 class SessionSnapshot:
     session_id: str
     created_at: datetime
     updated_at: datetime
     turn_count: int
-    messages: list[dict[str, Any]]
+    log: list[dict[str, Any]]  # Conversation.to_list()
     total_usage: TokenUsage
 
     def to_dict(self) -> dict[str, Any]:
@@ -29,7 +45,7 @@ class SessionSnapshot:
             "created_at": self.created_at.isoformat(),
             "updated_at": self.updated_at.isoformat(),
             "turn_count": self.turn_count,
-            "messages": self.messages,
+            "log": self.log,
             "total_usage": self.total_usage.__dict__,
         }
 
@@ -40,7 +56,7 @@ class SessionSnapshot:
             created_at=datetime.fromisoformat(data["created_at"]),
             updated_at=datetime.fromisoformat(data["updated_at"]),
             turn_count=data["turn_count"],
-            messages=data["messages"],
+            log=data["log"] if "log" in data else _upgrade(data["messages"]),
             total_usage=TokenUsage(**data["total_usage"]),
         )
 

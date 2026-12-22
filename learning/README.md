@@ -69,9 +69,9 @@ Learn this table by heart. It is the fastest way to look like you own the repo.
 | Change the agent's personality or rules | `prompts/system.py` | nothing |
 | Give project-specific instructions | `AGENT.MD` in the working directory | nothing |
 | Change the loop (turn limit, parallel tools, stop rule) | `agent/run.py`, `next_step` | `config/config.py` for `max_turns` |
-| Change when old tool output is cleared | `context/manager.py`, the two `PRUNE_` constants | nothing |
-| Change when history is summarised | `context/manager.py`, `needs_compression` | `context_window` in `config/config.py` |
-| Change how it is summarised | `prompts/system.py`, `get_compression_prompt` | `context/compaction.py` |
+| Change when old tool output is cleared | `context/conversation.py`, the two `PRUNE_` constants | nothing |
+| Change when history is summarised | `Run._make_room` in `agent/run.py`, `Conversation.limit` | `context_window` in `config/config.py` |
+| Change how it is summarised | `prompts/system.py`, `get_compression_prompt` | `context/summary.py` |
 | Change what is remembered across sessions | `tools/builtin/memory.py` (write) | `agent/session.py`, `_load_memory` (read) |
 | Change what is saved by `/save` | `agent/persistence.py`, `SessionSnapshot` | `main.py` (`/save`, `/checkpoint`, `/resume`, `/restore`) |
 | Change which files a search shows first | `tools/search/ranking.py` | check with `evals/run_commits.py` |

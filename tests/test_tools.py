@@ -26,7 +26,21 @@ class FileToolTests(AgentTestCase):
 
         self.assertTrue(result.success, result.error)
         self.assertTrue(result.truncated)
-        self.assertTrue(result.output.endswith("[truncated 3000 total lines]"))
+
+        # It says how far it came, so that the rest can be read as well.
+        end = result.metadata["shown_end"]
+        self.assertIn(f"Showing lines 1-{end} of 3000", result.output)
+        self.assertIn(f"{end}|line {end - 1} word", result.output)
+        self.assertTrue(result.output.endswith(f"Go on with offset={end + 1}]"))
+
+        rest = await self.invoke("read_file", {"path": "big.txt", "offset": end + 1})
+        self.assertIn(f"{end + 1}|line {end} word", rest.output)
+
+    async def test_a_very_long_line_does_not_fill_everything(self):
+        (self.cwd / "a.txt").write_text("x" * 100_000 + "\nnext line", encoding="utf-8")
+        result = await self.invoke("read_file", {"path": "a.txt"})
+        self.assertLess(len(result.output), 10_000)
+        self.assertIn("next line", result.output)
 
     async def test_reading_past_the_end_explains_the_problem(self):
         (self.cwd / "a.txt").write_text("one\ntwo", encoding="utf-8")

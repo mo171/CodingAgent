@@ -4,9 +4,10 @@ import uuid
 from agent.trace import Trace
 from client.llm_client import LLMClient
 from config.config import Config
-from context.compaction import ChatCompactor
-from context.manager import ContextManager
+from context.conversation import Conversation
+from context.results import ResultStore
 from hooks.hook_system import HookSystem
+from prompts.system import get_system_prompt
 from safety.approval import ApprovalManager
 from tools.builtin.memory import load_user_memory
 from tools.discovery import ToolDiscoveryManager
@@ -19,13 +20,12 @@ class Session:
         self.config = config
         self.client = LLMClient(config=config)
         self.tool_registry = create_default_registry(config)
-        self.context_manager: ContextManager | None = None
+        self.conversation: Conversation | None = None
         self.discovery_manager = ToolDiscoveryManager(
             self.config,
             self.tool_registry,
         )
         self.mcp_manager = MCPManager(self.config)
-        self.chat_compactor = ChatCompactor(self.client)
         self.approval_manager = ApprovalManager(
             self.config.approval,
             self.config.cwd,
@@ -43,11 +43,15 @@ class Session:
         self.mcp_manager.register_tools(self.tool_registry)
 
         self.discovery_manager.discover_all()
-        self.context_manager = ContextManager(
-            config=self.config,
-            user_memory=self._load_memory(),
-            tools=self.tool_registry.get_tools(),
+        prompt = get_system_prompt(
+            self.config, self._load_memory(), self.tool_registry.get_tools()
         )
+        results = ResultStore(self.config, self.session_id)
+        self.conversation = Conversation(self.config, prompt, results)
+
+    @property
+    def open_todos(self) -> list[str]:
+        return getattr(self.tool_registry.get("todos"), "open_items", [])
 
     def _load_memory(self) -> str | None:
         try:
@@ -75,8 +79,8 @@ class Session:
             "session_id": self.session_id,
             "created_at": self.created_at.isoformat(),
             "turn_count": self.turn_count,
-            "message_count": self.context_manager.message_count,
-            "token_usage": self.context_manager.total_usage,
+            "message_count": self.conversation.message_count,
+            "token_usage": self.conversation.total_usage,
             "tools_count": len(self.tool_registry.get_tools()),
             "mcp_servers": self.mcp_manager.connected_count,
         }

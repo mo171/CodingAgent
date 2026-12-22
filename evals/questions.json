@@ -1,6 +1,6 @@
 [
   {"type": "concept", "question": "where do we stop the agent from doing the same thing over and over", "files": ["agent/progress.py"], "symbol": "end_turn"},
-  {"type": "concept", "question": "how is an old conversation shortened when it gets too long", "files": ["context/compaction.py"], "symbol": "compress"},
+  {"type": "concept", "question": "how is an old conversation shortened when it gets too long", "files": ["agent/run.py", "context/summary.py"], "symbol": "_make_room"},
   {"type": "concept", "question": "what keeps passwords and tokens away from the commands the agent runs", "files": ["tools/builtin/shell.py"], "symbol": "_build_environment"},
   {"type": "concept", "question": "where do we decide whether the user has to confirm an action", "files": ["safety/approval.py"], "symbol": "check_approval"},
   {"type": "concept", "question": "how do we recover when the provider is busy or the network drops", "files": ["agent/run.py", "client/stop.py"], "symbol": "next_step"},
@@ -12,7 +12,7 @@
   {"type": "concept", "question": "giving a smaller job to a helper with fewer permissions", "files": ["tools/subagents.py"], "symbol": "SubagentTool"},
   {"type": "concept", "question": "storing a conversation so it can be continued tomorrow", "files": ["agent/persistence.py"], "symbol": "save_session"},
   {"type": "concept", "question": "starting the external tool servers when the program begins", "files": ["tools/mcp/mcp_manager.py"], "symbol": "initialize"},
-  {"type": "concept", "question": "throwing away bulky old results that are no longer needed", "files": ["context/manager.py"], "symbol": "prune_tool_outputs"},
+  {"type": "concept", "question": "throwing away bulky old results that are no longer needed", "files": ["context/conversation.py"], "symbol": "clear_old_results"},
   {"type": "concept", "question": "putting the pieces of a streamed function call back together", "files": ["client/llm_client.py"], "symbol": "_stream_response"},
   {"type": "concept", "question": "instructions that tell the model how to behave", "files": ["prompts/system.py"], "symbol": "get_system_prompt"},
 
@@ -27,7 +27,7 @@
 
   {"type": "usage", "question": "what calls next_step", "files": ["agent/run.py"], "symbol": null},
   {"type": "usage", "question": "who uses kill_process_tree", "files": ["hooks/hook_system.py", "tools/builtin/shell.py"], "symbol": null},
-  {"type": "usage", "question": "what uses count_tokens", "files": ["context/manager.py", "tools/builtin/read_file.py"], "symbol": null},
+  {"type": "usage", "question": "what uses count_tokens", "files": ["agent/run.py", "context/conversation.py", "tools/builtin/read_file.py"], "symbol": null},
   {"type": "usage", "question": "where is get_data_dir used", "files": ["agent/persistence.py", "tools/builtin/memory.py"], "symbol": null},
   {"type": "usage", "question": "which code creates a PersistenceManager", "files": ["main.py"], "symbol": null},
   {"type": "usage", "question": "who calls resolve_path", "files": ["tools/builtin/edit_file.py", "tools/builtin/glob.py", "tools/builtin/grep.py", "tools/builtin/list_dir.py", "tools/builtin/read_file.py", "tools/builtin/write_file.py"], "symbol": null}

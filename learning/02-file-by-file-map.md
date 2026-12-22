@@ -87,7 +87,7 @@ data; `PersistenceManager` ([`agent/persistence.py:48`](../agent/persistence.py#
 | [`client/llm_client.py:86`](../client/llm_client.py#L86) | `_build_tools` | Wraps each schema as `{"type": "function", "function": …}`. |
 | [`client/llm_client.py:105`](../client/llm_client.py#L105) | `chat_completion` | Public method. One request. Failures become `ERROR` events. |
 | [`client/llm_client.py:195`](../client/llm_client.py#L195) | `_stream_response` | Parses chunks and joins tool arguments that arrive in fragments. |
-| [`client/llm_client.py:291`](../client/llm_client.py#L291) | `_non_stream_response` | Used only for compaction. |
+| [`client/llm_client.py:291`](../client/llm_client.py#L291) | `_non_stream_response` | Used only for summaries. |
 
 ### `client/stop.py`
 **Job:** names why the model stopped, for every finish reason and every error.
@@ -101,20 +101,19 @@ turns the model's JSON string into a dictionary.
 
 ## `context/` and `prompts/`: what the model sees
 
-### `context/manager.py` (278 lines)
-**Job:** owns the message list. Course: [07](07-context-engineering.md).
+### `context/conversation.py`
+**Job:** owns the log of the conversation and decides what the model sees. Course: [07](07-context-engineering.md).
 
-| Where | Symbol | Notes |
-|---|---|---|
-| [`context/manager.py:14`](../context/manager.py#L14) | `MessageItem` | One message, plus bookkeeping the model never sees. |
-| [`context/manager.py:144`](../context/manager.py#L144) | `get_messages` | **The final word on what the model knows.** |
-| [`context/manager.py:160`](../context/manager.py#L160) | `needs_compression` | Over 80% of the window? |
-| [`context/manager.py:178`](../context/manager.py#L178) | `replace_with_summary` | Swaps the history for three messages. |
-| [`context/manager.py:240`](../context/manager.py#L240) | `prune_tool_outputs` | Blanks old tool results. |
+| Symbol | Notes |
+|---|---|
+| `Entry`, `Kind` | One thing that happened, or one decision about what to show. Never changed. |
+| `messages` | **The final word on what the model knows.** Changes nothing. |
+| `limit`, `fits` | How large a request may be. |
+| `clear_old_results`, `find_cut`, `shorten_results` | Ways to make room. |
+| `find_broken_rules` | What must hold for every request. |
 
-### `context/compaction.py` (93 lines)
-**Job:** asks the model to summarise the conversation. `compress` returns `(summary, usage)`, or
-`(None, None)` if anything goes wrong, so a failed summary never breaks the agent.
+### `context/summary.py`, `context/results.py`
+The text that stands for the start of a long conversation. Files with the full text of long results.
 
 ### `prompts/system.py` (344 lines)
 **Job:** every word of instruction. `get_system_prompt` ([`prompts/system.py:7`](../prompts/system.py#L7)) joins up to nine
@@ -233,7 +232,7 @@ Cover the right side and name the file:
 | Question | File |
 |---|---|
 | Where is the list of built-in tools? | `tools/builtin/__init__.py` |
-| Where is the 80% rule? | [`context/manager.py:165`](../context/manager.py#L165) |
+| Where is the limit of a request? | [`context/conversation.py`](../context/conversation.py) |
 | Where does the loop stop? | [`agent/agent.py:117`](../agent/agent.py#L117) |
 | Where are tool schemas built? | [`tools/base.py:176`](../tools/base.py#L176) |
 | Where are secrets removed from the shell's environment? | [`tools/builtin/shell.py:165`](../tools/builtin/shell.py#L165) |

@@ -149,7 +149,7 @@ It can write and run commands, so the normal approval rules apply, and you will 
 | I want to… | How |
 |---|---|
 | Use a cheaper model for children | Add `model: str \| None` to the definition. In `execute`: `subagent_config.model_name = …` |
-| Count the child's tokens | Before the `async with` ends, read `agent.session.context_manager.total_usage` and put it in `metadata` |
+| Count the child's tokens | Before the `async with` ends, read `agent.session.conversation.total_usage` and put it in `metadata` |
 | Avoid reconnecting MCP | `subagent_config.mcp_servers = {}` |
 | Show progress | Give `SubagentTool` a callback, and call it for each child event |
 

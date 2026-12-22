@@ -31,8 +31,8 @@ show, what should the model see *right now*?
 |---|---|---|
 | **Write** | Keep it outside the window | `memory`, `todos`, saved sessions |
 | **Select** | Bring in only what is needed | The model calls `grep` and `read_file` when it needs to |
-| **Trim** | Remove what is stale | `prune_tool_outputs` |
-| **Compress** | Replace with a summary | `ChatCompactor` |
+| **Trim** | Remove what is stale | `clear_old_results`, `shorten_results` |
+| **Compress** | Replace with a summary | `Run._make_room`, `context/summary.py` |
 | **Isolate** | Give a job its own window | Subagents |
 
 You can place every technique you hear about in one of these five.
@@ -41,7 +41,7 @@ You can place every technique you hear about in one of these five.
 
 ## Part 2: What is in the window
 
-`get_messages` ([`context/manager.py:144-158`](../context/manager.py#L144-L158)) builds it: the system prompt, then every message in order.
+`Conversation.messages` in [`context/conversation.py`](../context/conversation.py) builds it: the system prompt, then what the log says should be shown.
 Tool schemas travel beside it in the `tools` field and cost tokens too.
 
 | Piece | Measured size | Changes? |
@@ -75,9 +75,29 @@ came from, such as "provided by the project maintainers", so the model knows how
 ([`config/loader.py:15`](../config/loader.py#L15)). The prompt also describes nested `AGENTS.md` files. The code does not load those by itself:
 the model is told to look for them.
 
-### What each message carries
-`MessageItem` ([`context/manager.py:14-20`](../context/manager.py#L14-L20)) has fields the model gets (`role`, `content`, `tool_calls`,
-`tool_call_id`) and fields only we use (`token_count`, `pruned_at`). `to_dict` sends the first group.
+### A log that is only added to
+The conversation is a list of `Entry`. **No entry is ever changed or removed.** Clearing an old result or summarising
+the start adds an entry that *says so*, and `messages()` obeys it:
+
+```
+log                                      what the model sees
+ 0 USER       "fix the tests"            system prompt
+ 1 ASSISTANT  calls read_file            user: summary of 0-3, facts,
+ 2 RESULT     9,000 tokens                     and "fix the tests" word for word
+ 3 ASSISTANT  calls read_file            assistant: calls shell
+ 4 ...                                   tool: result
+ 9 SUMMARY    until=4  "..."
+```
+
+Why? Before, five functions edited one list. Each was careful, and together they lost things: a result nobody had
+read, the end of a long request, or the request itself. Now one function decides what is shown, and looking changes nothing.
+
+It also keeps apart what looks the same to the API. A `NOTE` from the harness and a message of the `USER` are both sent as
+*user*, but only one of them is your request.
+
+### Rules that are checked before every request
+`find_broken_rules`: every call has exactly one result, every unread result is there, the current request is there word
+for word. In the tests a broken rule is an error, in real use a line in the log. `tests/test_random_runs.py` tries to break them.
 
 ---
 
@@ -92,108 +112,84 @@ the model is told to look for them.
 | Summarising | Replace history with a summary | Keeps the goal and decisions | Costs a model call, loses detail |
 | Retrieval | Store everything, fetch by relevance | Scales far | Needs search infrastructure |
 
-**This repo uses pruning first, then summarising.** Pruning does have a sliding flavour: a moving line
-protects the newest tool output and clears what is behind it. But messages are never dropped, only
-emptied.
+**This repo clears old results first, then summarises.** Clearing does have a sliding flavour: a moving line
+protects the newest tool output. But the messages stay, only emptied.
 
 ```
 tokens in use
  100% ┤ the API would refuse
-  80% ┤━━━━━━━━━━━ SUMMARISE: history becomes 3 messages (rare, costs a call)
+  94% ┤━━━━━━━━━━━ SUMMARISE the start, keep the last 20,000 tokens (rare, costs a call)
       │      ╱╲
-      │    ╱   ╲ ╱   PRUNE: after every turn, cheap, only touches old tool results
+      │    ╱   ╲ ╱   CLEAR: before a request, cheap, only old tool results
       │  ╱      ╳
    0% ┼───────────────────────▶ turns
 ```
 
 ---
 
-## Part 4: Pruning, line by line
+## Part 4: Making room
 
-`prune_tool_outputs` ([`context/manager.py:240-274`](../context/manager.py#L240-L274)). Runs at the end of every turn. No model call.
+`Run._make_room` in [`agent/run.py`](../agent/run.py) runs before **every** request. Cheap ways first:
 
-**Why tool results?** They are the bulkiest messages and the first to go stale. And they can be fetched
-again: the file is still on disk. The model keeps the record *that* it read the file, and loses only the
-content.
+| # | Way | When | Costs |
+|---|---|---|---|
+| 1 | `clear_old_results` | Read results beyond the newest 40,000 tokens make up at least 20,000 | Nothing |
+| 2 | Summarise the start | The request does not fit, and the part to replace is large enough to be worth it | One model call |
+| 3 | `shorten_results` | It still does not fit, for example after three huge results at once | Nothing |
 
-**The rules:**
-1. Results after the last assistant message are never cleared: the model asked for them and has not read them yet.
-2. Walk **backwards**, newest first, adding up tool tokens.
-3. The newest **40,000** are protected (`PRUNE_PROTECT_TOKENS`, [`context/manager.py:40`](../context/manager.py#L40)).
-4. Anything older is a candidate.
-5. If the candidates total less than **20,000**, do nothing (`PRUNE_MINIMUM_TOKENS`).
-6. Otherwise replace each one's content with `[Old tool result content cleared]`.
+In a small window the numbers shrink with the free room.
 
-**Measured:** eight results of about 10,000 tokens each. The newest three stayed, the oldest five were
-cleared, and calling it again cleared nothing.
+**Why tool results?** They are the bulkiest messages and the first to go stale. And they can be fetched again: the file
+is still on disk. The model keeps the record *that* it read the file.
 
-Why three and not four? Each measured 10,001 tokens, so the fourth took the total to 40,004, just over
-the line.
+**Why clear in bulk?** Providers cache the unchanged *beginning* of a request and charge much less for it. Changing an
+old message breaks the cache from that point on. So rarely and a lot, not a little every turn.
 
-**Why have a minimum (rule 5)?** Because of caching. Providers cache the unchanged *beginning* of a
-request and charge much less for it. Changing an old message breaks the cache from that point on. So
-prune rarely and in bulk, not a little every turn.
+**Never cleared:** results the model has not answered yet. It asked for them. A reply that broke off with an error does
+not count as an answer.
 
-**Why stop at an already pruned message ([`context/manager.py:253`](../context/manager.py#L253))?** Everything older was handled last
-time.
+**Shortened, not lost:** a long result keeps its start and its end, where errors stand. The whole text goes into a file in
+`data_dir/results`, and its path stands on top, so the model can look up the part it needs.
+
+### What a summary consists of
+The model writes the story ([`prompts/system.py`](../prompts/system.py) has the template). The harness adds what it knows for sure
+([`context/summary.py`](../context/summary.py)): earlier requests, files changed, files read, the last command and whether it worked, open
+to-dos. *A summary can forget these. A list cannot.* Your current request is not summarised at all.
+
+**If no summary can be written,** the last 15 steps take its place, by rule. So there is always room afterwards, and
+nobody pays for a new attempt on every turn.
+
+**Where the cut may be:** before a message of the user or the model, never between a call and its result, never past an
+unread result.
 
 ---
 
-## Part 5: Compaction, line by line
+## Part 5: How large may a request be?
 
-**When:** `needs_compression` ([`context/manager.py:160-165`](../context/manager.py#L160-L165)): the last reported total exceeds 80% of
-`context_window`. With the default 256,000 that is above 204,800. Verified at the exact boundary.
+`Conversation.limit`. The window, minus room for the reply (15%, at most 16,000 tokens). Two corrections:
 
-**Why 80% and not 100%?** You need space for the summary request, the model's reply, and the tool
-results of the coming turn. And the number is from the *previous* call, so it is always a little behind.
-
-**How:** `ChatCompactor.compress` ([`context/compaction.py:57`](../context/compaction.py#L57)):
-1. Turn the history into plain text, each piece shortened: tool results to 2,000 characters, assistant
-   text to 3,000, user text to 1,500, arguments to 500 ([`context/compaction.py:12-55`](../context/compaction.py#L12-L55)).
-2. Ask the model for a summary using a strict template, without streaming or tools.
-3. On any failure, return nothing, and carry on with the full history.
-
-**The template** ([`prompts/system.py:301`](../prompts/system.py#L301)) has seven headings: original goal, completed actions, current
-state, work in progress, remaining tasks, next step, key context. Each prevents a known failure:
-
-| Without it the agent would… | Heading |
+| Correction | Why |
 |---|---|
-| forget what you asked | ORIGINAL GOAL |
-| do finished work again | COMPLETED ACTIONS (DO NOT REPEAT) |
-| ignore your constraints | KEY CONTEXT |
-| hesitate | NEXT STEP |
+| The provider counted more than we did → the limit falls by that factor | We count with OpenAI's tokenizer. Others count differently |
+| The provider refused a request as too long → 70% of its size is the new limit, make room, ask again, at most twice | `context_window` in the settings may simply be wrong |
 
-**What replaces the history** ([`context/manager.py:178-238`](../context/manager.py#L178-L238)): three messages.
-1. *user*: "Here is the summary of earlier work."
-2. *assistant*: "I understand, I will not repeat completed actions."
-3. *user*: "Continue with the remaining work."
+Neither ever makes it *less* careful than our own count. Both are forgotten when you switch the model.
 
-Why invent the assistant message? Roles should alternate, and a model tends to stay consistent with what
-it appears to have said already.
-
-If your new message is what filled the window, it is kept **word for word** as the third message, in place of
-the generic "continue" ([`context/manager.py:224`](../context/manager.py#L224)).
-
-**Three lessons from bugs that were here** (details in [15](15-bugs-and-gaps.md)):
+**Lessons from bugs that were here** (details in [15](15-bugs-and-gaps.md)):
 
 | # | What went wrong | What protects it now |
 |---|---|---|
-| B15 | Usage was never requested, so with some providers compaction **never** started | It is requested. If a provider still reports none, `_estimate_tokens` uses our own count |
-| B16 | Your newest question was replaced by the summary | The last user message is kept |
+| B15 | Usage was never requested, so with some providers compaction **never** started | Our own count is the basis. Usage only corrects it |
+| B16 | Your newest question was replaced by the summary | The current request is a rule, checked before each request |
 | B31 | Only text was counted. A 5,000-word tool *call* measured **0** tokens | Tool calls are counted too |
+| B70 | New results were not counted until the next reply | Everything is counted before it is sent |
 
 ---
 
 ## Part 6: Counting tokens
 
 `utils/text.py`. `tiktoken` is OpenAI's tokenizer. For other models it falls back to `cl100k_base`, so
-the counts are **estimates**. This repo therefore uses two sources:
-
-| Decision | Number used | Why |
-|---|---|---|
-| Prune? | local estimate per message | Needed per message, before any call |
-| Summarise? | the provider's reported total, else our own estimate | The provider's figure is exact and includes the schemas |
-| Cut a file? | local estimate | Must be decided before sending |
+the counts are **estimates**. That is why the limit learns from what the provider reports (Part 5).
 
 `truncate_text` ([`utils/text.py:35`](../utils/text.py#L35)) cuts on whole lines and adds a note. If not even one line fits, it
 uses binary search to find the longest prefix that does.
@@ -204,41 +200,19 @@ uses binary search to find the longest prefix that does.
 
 | I want to… | Change |
 |---|---|
-| Prune sooner or later | `PRUNE_PROTECT_TOKENS`, `PRUNE_MINIMUM_TOKENS` at [`context/manager.py:40-41`](../context/manager.py#L40-L41) |
-| Summarise at 70% | `0.8` at [`context/manager.py:165`](../context/manager.py#L165) |
+| Clear sooner or later | `KEEP_RESULT_TOKENS`, `CLEAR_AT_LEAST_TOKENS` in `context/conversation.py` |
+| Keep more word for word | `KEEP_RECENT_TOKENS` there |
 | Match a smaller model | `[model]` `context_window = 32000` in `config.toml`. **Do this whenever you change model** |
-| Change what a summary keeps | `get_compression_prompt`, [`prompts/system.py:301`](../prompts/system.py#L301) |
-| Never prune one tool's results | Store the tool name on `MessageItem` and skip it at [`context/manager.py:252`](../context/manager.py#L252) |
+| Change what a summary keeps | The template is `get_compression_prompt` in `prompts/system.py`, the facts are `_describe_facts` in `context/summary.py` |
 | Add a section to the system prompt | Write `_get_x_section()` in `prompts/system.py` and append it in `get_system_prompt` |
-| Add something to every request | `get_messages`, [`context/manager.py:144`](../context/manager.py#L144) |
-
-### Add a real sliding window (tested)
-In `context/manager.py`, add `WINDOW_TOKENS = 100_000` beside the other constants, use
-`for item in self._window():` in `get_messages`, and add:
-```python
-def _window(self) -> list[MessageItem]:
-    kept: list[MessageItem] = []
-    total = 0
-    for item in reversed(self._messages):
-        total += item.token_count or 0
-        if kept and total > self.WINDOW_TOKENS:
-            break
-        kept.append(item)
-    kept.reverse()
-    while kept and kept[0].role != "user":
-        kept.pop(0)
-    return kept
-```
-The last loop matters most. The window must start at a **user** message. If it began with a `tool`
-message whose request was cut off, the API would reject it. Tested with 12 messages and a small budget:
-it kept the last two complete exchanges.
+| Add something to every request | `Conversation._build` |
 
 ---
 
 ## Part 8: Interview questions
 
-**How do you handle long conversations?** Two levels. Cheap pruning of old tool output after every turn,
-then a structured summary at 80% of the window. Subagents also keep exploration out of the main window.
+**How do you handle long conversations?** Two levels. Old tool output is cleared in bulk,
+then the start is summarised when a request would not fit. The last part stays word for word. Subagents also keep exploration out of the main window.
 
 **Why not just buy a bigger window?** Cost grows every turn, and quality drops as it fills.
 
@@ -253,18 +227,18 @@ attention, and putting changing content last protects the cache.
 
 ## Recall check
 1. Name the five moves with one example each from this repo.
-2. What do 40,000 and 20,000 mean?
-3. Why is pruning done in bulk?
-4. What three messages replace the history?
-5. Why must a sliding window start at a user message?
+2. What do 40,000 and 20,000 mean in `clear_old_results`?
+3. Why are results cleared in bulk?
+4. Which parts of a summary does the harness write itself, and why?
+5. Why is nothing in the log ever changed?
 
 <details><summary>Answers</summary>
 
-1. Write (`memory`), select (`grep`), trim (pruning), compress (compaction), isolate (subagents).
-2. The newest 40,000 tool tokens are protected; pruning runs only if it frees at least 20,000.
+1. Write (`memory`), select (`grep`), trim (clearing), compress (summary), isolate (subagents).
+2. The newest 40,000 tool tokens are protected; clearing happens only if it frees at least 20,000.
 3. Each change to old messages breaks the provider's cache from that point.
-4. A user message with the summary, an assistant acknowledgement, a user "continue".
-5. A `tool` message without its request is an API error.
+4. Earlier requests, files, the last command, to-dos. It knows them for sure, and a model could forget them.
+5. So that only one function decides what the model sees, and nothing can be lost on the way.
 </details>
 
 **Sources:** [Anthropic, Effective context engineering for AI agents](https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents) ·

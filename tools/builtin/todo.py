@@ -20,6 +20,10 @@ class TodosTool(Tool):
         super().__init__(config)
         self._todos: dict[str, str] = {}
 
+    @property
+    def open_items(self) -> list[str]:
+        return list(self._todos.values())
+
     async def execute(self, invocation: ToolInvocation) -> ToolResult:
         params = TodosParams(**invocation.params)
         action = params.action.lower()

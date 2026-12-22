@@ -220,7 +220,7 @@ Type these in interactive mode:
 ├── main.py              # CLI entry point and interactive loop
 ├── agent/               # the run and its outcome, events, sessions, trace
 ├── client/              # streaming LLM client + response types
-├── context/             # context manager, compaction
+├── context/             # the conversation, summaries, long results
 ├── tools/
 │   ├── builtin/         # the 12 built-in tools
 │   ├── search/          # ranking, outlines, who uses a function
@@ -271,6 +271,7 @@ the searches, with 949 tokens on average. How it works, what was tried and what 
 - The agent's `grep` never shows lines of `.env`, key files or `.ai-agent/config.toml`, but `read_file` or a shell command can still open them.
 - Each session is written to `data_dir/traces` (the newest 50 are kept): requests, replies, commands and their output, without your
   API key. They stay on your computer, but can hold anything the agent has read. Turn it off with `trace = false`.
+  Results too long to show are kept in `data_dir/results` for the newest 20 sessions.
 - The code index in `data_dir` holds the names and signatures of your functions, not their code. It stays on your computer. Turn it off
   with `[code_index] enabled = false`.
 - A project's `config.toml` can run hooks and choose where your key is sent. Only use `--cwd` on folders you trust.

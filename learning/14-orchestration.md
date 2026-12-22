@@ -16,7 +16,7 @@ safety or draw. It only decides *who plays next*:
                           └┬───────┬────────┬────────┬───────┬────┘
         "what does it see?"│       │"think" │"act"   │"stuck?"│"too big?"
                            ▼       ▼        ▼        ▼        ▼
-                    ContextManager LLMClient Registry  Progress    ChatCompactor
+                    Conversation LLMClient Registry  Progress    Run._make_room
                            ▲                 │
                            │      ┌──────────┼───────────┬──────────────┐
                     prompts/system │          │           │              │
@@ -45,16 +45,16 @@ changing what the model sees next.
 | Phase | Who acts | What changes |
 |---|---|---|
 | 0 | `Session.increment_turn` | turn count |
-| 1 | `ContextManager.needs_compression` → `ChatCompactor` | perhaps the whole history |
+| 1 | `Run._make_room` | perhaps + 1 entry: cleared, summarised or shortened |
 | 2 | `ToolRegistry.get_schemas` | nothing: reads the tools |
-| 3 | `ContextManager.get_messages` | nothing: reads the history |
+| 3 | `Conversation.messages` | nothing: reads the history |
 | 4 | `LLMClient.chat_completion` → events → `TUI` | the screen |
-| 5 | `ContextManager.add_assistant_message` | + 1 message |
+| 5 | `Conversation.add_assistant` | + 1 message |
 | 6 | `next_step`: finish, ask again, or go on with the tools | perhaps + 1 note, or the outcome |
 | 8 | `ToolRegistry.invoke`: validate → `HookSystem` → `ApprovalManager` → tool → `HookSystem` | the outside world |
-| 9 | `Progress.record`, then `ContextManager.add_tool_result` | + 1 message per call, perhaps with a warning |
+| 9 | `Progress.record`, then `Conversation.add_result` | + 1 message per call, perhaps with a warning |
 | 10 | `Progress.end_turn` | perhaps the outcome *stopped* |
-| 11 | `set_latest_usage`, `prune_tool_outputs` | perhaps old results emptied |
+| 11 | `Conversation.received` | the usage, and what the provider counts |
 
 Then back to 0.
 
@@ -112,7 +112,7 @@ CLI and `SubagentTool` can use it in different ways without it knowing.
 ```
 start-up   config.toml → MCPManager → MCPClient → server process starts
            server lists "create_issue" → MCPTool named "github__create_issue" → registry
-           the ContextManager is built AFTER this, so the prompt lists it too
+           the Conversation is built AFTER this, so the prompt lists it too
 turn       model → github__create_issue({…})
            registry.invoke → MCPTool.execute → MCPClient.call_tool("create_issue") → server → text
            ToolResult → tool message
@@ -127,17 +127,16 @@ From the registry onwards, nothing knows that this tool lives in another program
 ```
 turn 1…30   history grows. Every result is counted as it arrives.
 turn 31     tool results pass 40,000 tokens, with more than 20,000 behind them
-            PRUNE: the oldest are emptied. The model still sees that it read those files.
+            CLEAR: the oldest are emptied. The model still sees that it read those files.
 turn 32     it needs one again → it simply calls read_file again
-turn 70     the provider reports 205,000 tokens, above 80% of 256,000
-turn 71     before thinking: COMPACT
-              history → text → model writes a structured summary
-              history becomes: summary · "understood" · "continue"
-            then the same turn goes on normally with a small history
+turn 71     before asking: 241,000 tokens would not fit into 256,000 with room for a reply
+              the start → text → the model writes a structured summary
+              it sees from now on: summary + facts + your request, and the last 20,000 tokens
+            then the same turn goes on normally with a small request
 tomorrow    memory.set("test_framework") from turn 12 is in the new session's system prompt
             /resume brings back the conversation, if you used /save
 ```
-**Four lifetimes work together:** pruning handles minutes, compaction handles hours, saved sessions handle
+**Four lifetimes work together:** clearing handles minutes, summaries handle hours, saved sessions handle
 days, user memory handles everything after.
 
 ---
@@ -155,7 +154,7 @@ days, user memory handles everything after.
 | The reply is cut off or empty | `next_step` | Asked to go on | 3 times, or twice |
 | It never finishes | `max_turns` | Error event | Stops |
 | You press Ctrl+C | `CLI._handle_ctrl_c` | The request's task is cancelled and its processes are stopped | Back to the prompt |
-| Summarising fails | `ChatCompactor` | Carries on with the full history | Yes |
+| Summarising fails | `Run._make_room` | Carries on with the full history | Yes |
 | An MCP server is down | `gather(return_exceptions=True)` | Its tools are missing | Yes |
 | A hook fails | `_run_hook` | The error is printed | Yes |
 
@@ -193,15 +192,15 @@ When a bug appears, this table tells you where to look.
 
 | State | Changed only by |
 |---|---|
-| `_messages` | `ContextManager`, called by the loop, and by `main.py` during resume |
-| `_system_prompt` | `ContextManager.__init__` |
+| `_messages` | `Conversation`, called by the loop, and by `main.py` during resume |
+| `_system_prompt` | `Conversation.__init__` |
 | `_tools` | `create_default_registry`, `discover_all` |
 | `_mcp_tools` | `MCPManager.register_tools` |
 | `total_usage` | `add_usage`, from the loop |
 | `config` | `load_config`, then `/model` and `/approval` |
 | `agent.session` | `Agent.__init__`, `/resume`, `/restore`, `__aexit__` |
 
-So: *"The model has forgotten something"* is a question for `ContextManager` only. *"A tool is missing"* is
+So: *"The model has forgotten something"* is a question for `Conversation` only. *"A tool is missing"* is
 a question for registration only. That is what good separation buys you.
 
 ---

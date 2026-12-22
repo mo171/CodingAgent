@@ -16,8 +16,8 @@ Most faults here came back because a job was done in several places and a fix re
 |---|---|
 | Write files | `utils/paths.py`. The agent's own data has its own few places |
 | Start processes | `utils/process.py`, `utils/files.py` |
-| Change the history | `context/manager.py` |
-| Ask the model | `agent/run.py`, `context/compaction.py`, through `client/llm_client.py` |
+| Keep the history, and decide what the model sees | `context/conversation.py`. The log is only added to |
+| Ask the model | `agent/run.py`, through `client/llm_client.py` |
 | Name why the model stopped | `client/stop.py` |
 | Decide whether a run goes on or ends | `next_step` in `agent/run.py` |
 

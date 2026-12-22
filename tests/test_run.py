@@ -7,7 +7,7 @@ import openai
 
 from agent.outcome import Status
 from agent.progress import Progress
-from agent.run import AskAgain, Finish, Limits, RunTools, Turn, next_step
+from agent.run import AskAgain, AskShorter, Finish, Limits, RunTools, Turn, next_step
 from client.llm_client import LLMClient
 from client.response import ToolCall
 from client.stop import Stop
@@ -39,6 +39,8 @@ class DecisionTests(unittest.TestCase):
                     self.assertEqual(step.outcome.answer, words)
                 elif stop in {Stop.CUT_OFF, Stop.EMPTY}:
                     self.assertIsInstance(step, AskAgain)
+                elif stop is Stop.OVERFLOW and not words:
+                    self.assertEqual(step, AskShorter())
                 elif stop is Stop.RETRYABLE and not words:
                     self.assertIsInstance(step, AskAgain)
                     self.assertGreater(step.wait, 0)
@@ -56,13 +58,12 @@ class DecisionTests(unittest.TestCase):
             with self.subTest(stop):
                 limits = Limits()
                 steps = [next_step(Turn(stop=stop), limits) for _ in range(allowed + 1)]
-                self.assertEqual(
-                    [type(step) for step in steps], [AskAgain] * allowed + [Finish]
-                )
+                self.assertFalse([s for s in steps[:-1] if isinstance(s, Finish)])
+                self.assertIsInstance(steps[-1], Finish)
                 self.assertFalse(steps[-1].outcome.completed)
 
                 limits.refill()
-                self.assertIsInstance(next_step(Turn(stop=stop), limits), AskAgain)
+                self.assertNotIsInstance(next_step(Turn(stop=stop), limits), Finish)
 
     def test_waits_as_long_as_the_provider_asks(self):
         turn = Turn(stop=Stop.RETRYABLE, error="busy", retry_after=7)

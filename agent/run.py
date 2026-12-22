@@ -14,12 +14,15 @@ from agent.progress import Progress
 from agent.session import Session
 from client.response import (
     RAW_ARGUMENTS_KEY,
+    StreamEvent,
     StreamEventType,
     TokenUsage,
     ToolCall,
 )
 from client.stop import Stop
 from config.config import Config
+from context.summary import build_summary_request, write_summary
+from utils.text import count_tokens
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +55,20 @@ class Turn:
     retry_after: float | None = None
     usage: TokenUsage | None = None
 
+    def read(self, event: StreamEvent) -> None:
+        if event.text_delta:
+            self.text += event.text_delta.content
+        if event.type == StreamEventType.TOOL_CALL_COMPLETE and event.tool_call:
+            self.calls.append(event.tool_call)
+        elif event.type == StreamEventType.ERROR:
+            self.stop = event.stop
+            self.error = event.error or "Unknown error occurred."
+            self.retry_after = event.retry_after
+        elif event.type == StreamEventType.MESSAGE_COMPLETE:
+            self.stop = event.stop
+            self.finish_reason = event.finish_reason
+            self.usage = event.usage
+
 
 @dataclass(frozen=True)
 class RunTools:
@@ -65,18 +82,23 @@ class AskAgain:
 
 
 @dataclass(frozen=True)
+class AskShorter:
+    """The provider says the request is too long. Make room and ask again."""
+
+
+@dataclass(frozen=True)
 class Finish:
     outcome: Outcome
 
 
-Step = RunTools | AskAgain | Finish
+Step = RunTools | AskAgain | AskShorter | Finish
 
 
 class Limits:
     """How often a problem may happen before the run ends. Only progress refills them,
     so a run cannot go on forever without getting anywhere."""
 
-    ALLOWED = {Stop.CUT_OFF: 3, Stop.EMPTY: 2, Stop.RETRYABLE: 3}
+    ALLOWED = {Stop.CUT_OFF: 3, Stop.EMPTY: 2, Stop.RETRYABLE: 3, Stop.OVERFLOW: 2}
 
     def __init__(self) -> None:
         self._used: Counter[Stop] = Counter()
@@ -136,7 +158,12 @@ def next_step(turn: Turn, limits: Limits) -> Step:
                 "hardly help. Say it differently"
             )
 
-        case Stop.OVERFLOW | Stop.AUTH | Stop.FAILED:
+        case Stop.OVERFLOW:
+            if not turn.text and limits.use(Stop.OVERFLOW):
+                return AskShorter()
+            return fail(f"The request is too long, even shortened. {turn.error}")
+
+        case Stop.AUTH | Stop.FAILED:
             return fail(turn.error or f"Unknown finish reason: {turn.finish_reason}")
 
     raise ValueError(f"No decision for {turn.stop}")
@@ -152,7 +179,7 @@ class Run:
     def __init__(self, config: Config, session: Session):
         self.config = config
         self.session = session
-        self.history = session.context_manager
+        self.conversation = session.conversation
         self.trace = session.trace
         self.limits = Limits()
         self.progress = Progress()
@@ -166,8 +193,7 @@ class Run:
         try:
             await hooks.trigger_before_agent(message)
             yield AgentEvent.agent_start(message)
-            self.history.close_open_tool_calls()
-            self.history.add_user_message(message)
+            self.conversation.add_user(message)
 
             async for event in self._work():
                 yield event
@@ -196,10 +222,11 @@ class Run:
 
         for _ in range(max_turns):
             self.session.increment_turn()
-            await self._make_room()
+            schemas = self.session.tool_registry.get_schemas()
+            await self._make_room(schemas)
 
             turn = Turn()
-            async for event in self._ask(turn):
+            async for event in self._ask(turn, schemas):
                 yield event
             self._remember(turn)
             if turn.text:
@@ -212,7 +239,6 @@ class Run:
                     self._outcome = replace(step.outcome, answer=full_answer)
                 else:
                     self._outcome = step.outcome
-                self.history.prune_tool_outputs()
                 return
 
             if isinstance(step, RunTools):
@@ -225,52 +251,92 @@ class Run:
                     return
                 if self.progress.moved:
                     self.limits.refill()
-                self.history.prune_tool_outputs()
+                continue
+
+            if isinstance(step, AskShorter):
+                self.trace.write("again", why=turn.stop, error=turn.error)
+                self.conversation.refused()
                 continue
 
             answer += turn.text
             self.trace.write("again", why=turn.stop, wait=step.wait, error=turn.error)
             if step.note:
-                self.history.add_user_message(step.note)
+                self.conversation.add_note(step.note)
             if step.wait:
                 await pause(step.wait)
 
         reason = f"Maximum turns ({max_turns}) reached"
         self._outcome = Outcome(Status.STOPPED, reason)
 
-    async def _make_room(self) -> None:
-        if not self.history.needs_compression():
+    def _count_tools(self, schemas: list[dict]) -> int:
+        return count_tokens(json.dumps(schemas), self.config.model_name)
+
+    async def _make_room(self, schemas: list[dict]) -> None:
+        """Before every request: the cheap ways first, a summary only if needed."""
+        conversation = self.conversation
+        tools = self._count_tools(schemas)
+
+        cleared = conversation.clear_old_results(tools)
+        if cleared:
+            self.trace.write("cleared", tokens=cleared)
+        if conversation.fits(tools):
             return
 
-        summary, usage = await self.session.chat_compactor.compress(self.history)
-        self.trace.write("summary", text=summary)
-        if summary:
-            self.history.replace_with_summary(summary)
-            self.history.add_usage(usage)
+        until = conversation.find_cut(tools)
+        if until is not None:
+            # About three characters are a token.
+            max_chars = max(3_000, int(conversation.free(tools) * 0.2 * 3))
+            log = conversation.log
+            story = await self._summarise(
+                build_summary_request(
+                    log, conversation.summarised, until, conversation.limit() * 2
+                )
+            )
+            text = write_summary(story, log, until, self.session.open_todos, max_chars)
+            conversation.add_summary(text, until)
+            self.trace.write("summary", text=text, by_model=bool(story))
 
-    async def _ask(self, turn: Turn) -> AsyncGenerator[AgentEvent, None]:
+        if not conversation.fits(tools):
+            max_chars = conversation.shorten_results(tools)
+            self.trace.write("shortened", max_chars=max_chars)
+
+    async def _summarise(self, messages: list[dict]) -> str | None:
+        """The model's summary, or None. It is tried again only if waiting can help."""
+        limits = Limits()
+        while True:
+            turn = Turn()
+            async for event in self.session.client.chat_completion(messages, stream=False):
+                turn.read(event)
+            if turn.usage:
+                self.conversation.total_usage += turn.usage
+
+            step = next_step(turn, limits)
+            if isinstance(step, Finish):
+                return step.outcome.answer
+            if not (isinstance(step, AskAgain) and step.wait):
+                return None
+            await pause(step.wait)
+
+    async def _ask(
+        self, turn: Turn, schemas: list[dict]
+    ) -> AsyncGenerator[AgentEvent, None]:
         """One request. Fills in `turn` and passes the text on while it arrives."""
-        messages = self.history.get_messages()
-        characters = len(json.dumps(messages))
-        self.trace.write("request", messages=len(messages), characters=characters)
+        messages = self.conversation.messages()
+        self.conversation.sending(self._count_tools(schemas))
+        self.trace.write(
+            "request",
+            messages=len(messages),
+            tokens=self.conversation.size(),
+            limit=self.conversation.limit(),
+        )
         started = monotonic()
 
         async for event in self.session.client.chat_completion(
-            messages, tools=self.session.tool_registry.get_schemas() or None
+            messages, tools=schemas or None
         ):
+            turn.read(event)
             if event.type == StreamEventType.TEXT_DELTA and event.text_delta:
-                turn.text += event.text_delta.content
                 yield AgentEvent.text_delta(event.text_delta.content)
-            elif event.type == StreamEventType.TOOL_CALL_COMPLETE and event.tool_call:
-                turn.calls.append(event.tool_call)
-            elif event.type == StreamEventType.ERROR:
-                turn.stop = event.stop
-                turn.error = event.error or "Unknown error occurred."
-                turn.retry_after = event.retry_after
-            elif event.type == StreamEventType.MESSAGE_COMPLETE:
-                turn.stop = event.stop
-                turn.finish_reason = event.finish_reason
-                turn.usage = event.usage
 
         self.trace.write(
             "reply",
@@ -286,10 +352,11 @@ class Run:
     def _remember(self, turn: Turn) -> None:
         # Never a reply without content: the API would reject the next request. And
         # never calls that will not run: they would stay without an answer.
-        calls = turn.calls if turn.stop in {Stop.TOOL_CALLS, Stop.CUT_OFF} else []
+        finished = turn.stop in {Stop.DONE, Stop.TOOL_CALLS, Stop.CUT_OFF}
+        calls = turn.calls if finished else []
         if turn.text or calls:
-            self.history.add_assistant_message(
-                turn.text or None,
+            self.conversation.add_assistant(
+                turn.text,
                 [
                     {
                         "id": call.call_id,
@@ -301,10 +368,10 @@ class Run:
                     }
                     for call in calls
                 ],
+                finished,
             )
         if turn.usage:
-            self.history.set_latest_usage(turn.usage)
-            self.history.add_usage(turn.usage)
+            self.conversation.received(turn.usage)
 
     async def _run_tools(self, turn: Turn) -> AsyncGenerator[AgentEvent, None]:
         self.progress.start_turn()
@@ -325,9 +392,10 @@ class Run:
             if turn.stop is Stop.CUT_OFF and RAW_ARGUMENTS_KEY in call.arguments:
                 notes.append(CUT_CALL_NOTE)
             # At once, so that Ctrl+C during the next call cannot lose it.
-            self.history.add_tool_result(
+            self.conversation.add_result(
                 call.call_id,
                 "\n\n".join([result.to_model_output(), *filter(None, notes)]),
+                result.success,
             )
             self.trace.write(
                 "tool",

@@ -127,7 +127,7 @@ Python has no reason to complain. The fixed line is [`config/config.py:182`](../
 
 ### Operator overloading
 `TokenUsage.__add__` ([`client/response.py:37`](../client/response.py#L37)) is what makes `self.total_usage += usage` work at
-[`context/manager.py:176`](../context/manager.py#L176). With no `__iadd__`, Python falls back to `a = a + b`.
+[`context/conversation.py`](../context/conversation.py). With no `__iadd__`, Python falls back to `a = a + b`.
 
 ---
 
@@ -217,7 +217,7 @@ now has an empty `__init__.py`, which makes it a regular package, so ours is fou
 | `Callable[[ToolConfirmation], bool] \| None` ([`agent/agent.py:16`](../agent/agent.py#L16)) | A function taking a confirmation and returning true or false, or nothing |
 | `AsyncGenerator[AgentEvent, None]` ([`agent/agent.py:39`](../agent/agent.py#L39)) | Yields events; nothing can be sent into it |
 | `dict[str, Any] \| type["BaseModel"]` ([`tools/base.py:131`](../tools/base.py#L131)) | A dictionary, or a Pydantic **class**, not an instance |
-| `tuple[str \| None, TokenUsage \| None]` ([`context/compaction.py:59`](../context/compaction.py#L59)) | A pair, where either may be missing |
+| `tuple[str \| None, TokenUsage \| None]` ([`context/conversation.py`](../context/conversation.py)) | A pair, where either may be missing |
 
 `from __future__ import annotations` ([`agent/agent.py:1`](../agent/agent.py#L1)) lets a class mention itself in its own
 hints, such as `-> Agent` inside `Agent`.

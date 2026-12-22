@@ -16,7 +16,7 @@ A widely used framework (CoALA) borrows its names from psychology:
 
 | Type | Question | In this repo |
 |---|---|---|
-| **Working** (short-term) | What am I doing now? | `ContextManager._messages` |
+| **Working** (short-term) | What am I doing now? | `Conversation._log` |
 | **Episodic** | What happened before? | Saved sessions and checkpoints |
 | **Semantic** | What facts do I know? | `user_memory.json` |
 | **Procedural** | How do I do things? | The system prompt, `AGENT.MD`, the tools' code |
@@ -44,7 +44,7 @@ JSON file that I inject into the system prompt."*
 
 | # | What | Stored in | Lifetime | Written by | The model sees it |
 |---|---|---|---|---|---|
-| 1 | Conversation | RAM: `ContextManager._messages` | Session | The loop | Always |
+| 1 | Conversation | RAM: `Conversation._log` | Session | The loop | Always |
 | 2 | Todo list | RAM: `TodosTool._todos` | Session | The model | When it calls `todos` |
 | 3 | Recent tool results | RAM: `Progress` | One run | The loop | Only as a warning |
 | 4 | User memory | Disk: `user_memory.json` | Until deleted | The model | In the system prompt, **at the next start** |
@@ -92,7 +92,7 @@ conversations may contain private code. On Windows `chmod` has little effect, so
 ### Reading
 1. At the next start, `Session._load_memory` ([`agent/session.py:52-65`](../agent/session.py#L52-L65)) reads the file.
 2. It becomes a short list: `- test_framework: pytest`.
-3. `ContextManager` passes it to the prompt, under *Remembered Context* ([`prompts/system.py:215`](../prompts/system.py#L215)).
+3. `Conversation` passes it to the prompt, under *Remembered Context* ([`prompts/system.py:215`](../prompts/system.py#L215)).
 
 ### The timing people get wrong
 Memory enters the prompt **once, at start**. Verified: after saving `editor: vim`, this session's prompt
@@ -161,7 +161,7 @@ against copied code: *bugs get copied too.*
 ## Part 6: Change it yourself
 
 ### Make new memories visible immediately (tested)
-Add to `ContextManager`:
+Add to `Conversation`:
 ```python
 def refresh_system_prompt(self, user_memory: str | None, tools: list[Tool]) -> None:
     self._system_prompt = get_system_prompt(self.config, user_memory, tools)
@@ -169,7 +169,7 @@ def refresh_system_prompt(self, user_memory: str | None, tools: list[Tool]) -> N
 and in the loop, after the tool results are stored ([`agent/agent.py:166`](../agent/agent.py#L166)):
 ```python
 if any(tc.name == "memory" for tc in tool_calls):
-    self.session.context_manager.refresh_system_prompt(
+    self.session.conversation.refresh_system_prompt(
         self.session._load_memory(), self.session.tool_registry.get_tools()
     )
 ```

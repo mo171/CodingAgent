@@ -232,6 +232,20 @@ Links would not help here: the code is gone. `git show 5f0231f` and `git show 76
 The first idea would have been five small patches. The cause was one: the loop could end in several places, and none
 of them had to say why. See [05](05-agent-and-react-loop.md).
 
+### Fixed by a log that is only added to (22 Dec 2026)
+
+| Bug | Problem |
+|---|---|
+| **B70** | A large tool result was not counted until the next reply. 23,000 tokens went into a window of 10,000 |
+| **B71** | Compaction dropped results the model had not read. The same rule as B59, which had been fixed for pruning only |
+| **B72** | The end of a request longer than 1,500 characters was lost in a summary |
+| **B73** | After a loop warning, compaction kept the warning as "the user's message" and dropped the real one |
+| **B74** | A summary that failed was paid for again on every turn |
+| **B75** | A request refused as too long ended the run |
+| **B76** | `read_file` cut a long file at the end without saying where to go on |
+
+See [07](07-context-engineering.md).
+
 **B59 is the one to tell:** the first plan for fixing it would have been worse than the bug. That was caught by asking who has read a message, not how old it is.
 
 ## E. Small things

@@ -21,8 +21,8 @@
     {
       "type": "change",
       "prompt": "I want old tool results to be cleared later, at 60,000 tokens instead of 40,000. Do not edit anything. Tell me exactly what to change, and which test would notice.",
-      "files": ["context/manager.py", "tests/test_context.py"],
-      "words": ["PRUNE_PROTECT_TOKENS", "test_context.py"]
+      "files": ["context/conversation.py", "tests/test_context.py"],
+      "words": ["KEEP_RESULT_TOKENS", "test_context.py"]
     }
   ]
 }

@@ -69,7 +69,7 @@ class LargeFileTests(FileTestCase):
         super().setUp()
         self.functions = "".join(
             f"def step{number}(value):\n" + "    value = value + 1\n" * 20
-            for number in range(60)
+            for number in range(45)
         )
 
     async def test_a_large_file_is_outlined_first(self):
@@ -78,7 +78,7 @@ class LargeFileTests(FileTestCase):
 
         self.assertTrue(result.success)
         self.assertTrue(result.truncated)
-        self.assertIn("a.py (1,260 lines)", result.output)
+        self.assertIn("a.py (945 lines)", result.output)
         self.assertIn("  22-42  def step1(value)", result.output)
         self.assertIn("symbol", result.output)
         self.assertNotIn("value = value", result.output)
@@ -87,11 +87,11 @@ class LargeFileTests(FileTestCase):
         self.write("a.py", self.functions)
         part = await self.invoke("read_file", {"path": "a.py", "offset": 22, "limit": 2})
         everything = await self.invoke("read_file", {"path": "a.py", "limit": 5000})
-        rest = await self.invoke("read_file", {"path": "a.py", "offset": 1200})
+        rest = await self.invoke("read_file", {"path": "a.py", "offset": 900})
 
         self.assertIn("    22|def step1(value):", part.output)
-        self.assertIn("  1260|", everything.output)
-        self.assertIn("  1260|", rest.output)
+        self.assertIn("   945|", everything.output)
+        self.assertIn("   945|", rest.output)
 
     async def test_small_files_and_other_files_are_read_as_before(self):
         self.write("a.py", DETECTOR)
@@ -102,5 +102,5 @@ class LargeFileTests(FileTestCase):
         no_functions = await self.invoke("read_file", {"path": "data.py"})
 
         self.assertIn("     1|class LoopDetector:", small.output)
-        self.assertIn("  1260|", text.output)
+        self.assertIn("   945|", text.output)
         self.assertIn("     2|    'some value',", no_functions.output)

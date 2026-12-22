@@ -89,6 +89,7 @@ live in `config.toml`, and `.env` keeps only the project name and objective.
 | `developer_instructions` | from `AGENT.MD` | System prompt |
 | `user_instructions` | none | System prompt |
 | `debug` | false | **Nothing** |
+| `trace` | true | Writes every run to `data_dir/traces`, so a failure can be explained afterwards |
 
 And from `.env` or the environment only: `PROJECT_NAME`, `PROJECT_OBJECTIVE`, `HOOK_LOG_PATH`.
 

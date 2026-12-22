@@ -1,6 +1,7 @@
 from datetime import datetime
 from typing import Any
 import uuid
+from agent.trace import Trace
 from client.llm_client import LLMClient
 from config.config import Config
 from context.compaction import ChatCompactor
@@ -33,6 +34,7 @@ class Session:
         self.loop_detector = LoopDetector()
         self.hook_system = HookSystem(config)
         self.session_id = str(uuid.uuid4())
+        self.trace = Trace(config, self.session_id)
         self.created_at = datetime.now()
         self.updated_at = datetime.now()
 

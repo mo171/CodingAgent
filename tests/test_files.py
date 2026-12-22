@@ -74,6 +74,16 @@ class ListFilesTests(FileTestCase):
         self.git("submodule", "add", "-q", url, "lib", folder="app")
         self.assertEqual(self.listed("app"), {".gitmodules", "a.py", "lib/b.py"})
 
+    def test_a_submodule_that_was_never_downloaded(self):
+        self.git("init", "-q")
+        self.write("a.py")
+        self.write(".gitmodules", '[submodule "lib"]\n\tpath = lib\n\turl = x\n')
+        entry = f"160000,{'1' * 40},lib"
+        self.git("update-index", "--add", "--cacheinfo", entry)
+        (self.cwd / "lib").mkdir()
+        self.assertEqual(self.listed(), {".gitmodules", "a.py"})
+        self.assertEqual(self.listed("lib"), set())
+
     def test_without_git(self):
         for path in ("a.py", "node_modules/x.js", ".cache/y", ".github/ci.yml", ".env"):
             self.write(path)

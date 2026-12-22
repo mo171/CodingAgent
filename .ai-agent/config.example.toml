@@ -6,8 +6,9 @@
 hooks_enabled = false
 approval = "on-request"
 max_turns = 100
+trace = true              # write each run to data_dir/traces, to explain failures
 
-# Where memory (user_memory.json), sessions and checkpoints are saved.
+# Where memory (user_memory.json), sessions, checkpoints and traces are saved.
 # Absolute, ~/..., or relative to the working directory. Omit to use the
 # OS default (Windows: %LOCALAPPDATA%\ai-agent\ai-agent).
 # data_dir = "~/my-agent-data"

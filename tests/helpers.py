@@ -1,11 +1,12 @@
 """A scripted language model, so the agent can be tested without a network."""
 
+import functools
 import json
 import os
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Callable
 import unittest
 
 os.environ["API_KEY"] = "test-key"
@@ -44,6 +45,13 @@ def tool_call(name: str, arguments: dict | str | None = None, id="call_1", index
     return tool_fragment(arguments, name=name, id=id, index=index)
 
 
+def finish(reason: str):
+    """The last chunk of a reply: why the model stopped."""
+    chunk = _chunk()
+    chunk.choices[0].finish_reason = reason
+    return chunk
+
+
 def usage(total_tokens: int = 110, details: bool = True):
     return SimpleNamespace(
         choices=[],
@@ -71,20 +79,22 @@ class FakeModel:
     """Answers each request with the next scripted reply.
 
     A reply is a list of chunks, a full response, or an exception to raise. An
-    exception inside a list is raised in the middle of the stream.
+    exception inside a list is raised in the middle of the stream. Instead of a list
+    of replies, a function can answer: it gets the request and returns the reply.
     """
 
-    def __init__(self, replies: list[Any]):
-        self.replies = list(replies)
+    def __init__(self, replies: list[Any] | Callable[[dict[str, Any]], Any]):
+        self.answer = replies if callable(replies) else None
+        self.replies = [] if callable(replies) else list(replies)
         self.requests: list[dict[str, Any]] = []
         self.chat = SimpleNamespace(completions=self)
 
     async def create(self, **kwargs):
         # A copy, because the agent keeps changing the same message list.
         self.requests.append(json.loads(json.dumps(kwargs)))
-        reply = self.replies.pop(0)
+        reply = self.answer(self.requests[-1]) if self.answer else self.replies.pop(0)
 
-        if isinstance(reply, Exception):
+        if isinstance(reply, BaseException):
             raise reply
         if isinstance(reply, list):
             return self._stream(reply)
@@ -92,12 +102,37 @@ class FakeModel:
 
     async def _stream(self, chunks: list[Any]):
         for chunk in chunks:
-            if isinstance(chunk, Exception):
+            if isinstance(chunk, BaseException):
                 raise chunk
             yield chunk
 
     async def close(self):
         pass
+
+
+def open_fault(step: int):
+    """Marks a test for a known fault that is not fixed yet.
+
+    The fault shows as a skipped test. Once it is fixed the test fails until this
+    mark is removed, and from then on the fault cannot come back unnoticed. Only a
+    failed assertion counts as the fault: a test that crashes is a broken test.
+    """
+
+    def decorate(test):
+        @functools.wraps(test)
+        async def run(self, *args):
+            try:
+                await test(self, *args)
+            except AssertionError as fault:
+                if os.environ.get("SHOW_OPEN_FAULTS"):
+                    raise
+                message = " ".join(str(fault).split())[-120:]
+                raise unittest.SkipTest(f"open fault, step {step}: {message}")
+            raise AssertionError("This fault is fixed. Remove @open_fault to keep it so.")
+
+        return run
+
+    return decorate
 
 
 class AgentTestCase(unittest.IsolatedAsyncioTestCase):

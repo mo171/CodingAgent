@@ -1,5 +1,7 @@
 from __future__ import annotations
+import asyncio
 import json
+from time import monotonic
 from typing import AsyncGenerator, Callable
 from agent.events import AgentEvent, AgentEventType
 from agent.session import Session
@@ -20,6 +22,23 @@ class Agent:
         self.session.approval_manager.confirmation_callback = confirmation_callback
 
     async def run(self, message: str):
+        trace = self.session.trace
+        trace.write("run", message=message, model=self.config.model_name)
+        try:
+            async for event in self._run(message):
+                if event.type == AgentEventType.AGENT_ERROR:
+                    trace.write("error", error=event.data["error"])
+                elif event.type == AgentEventType.AGENT_END:
+                    trace.write("end", response=event.data["response"])
+                yield event
+        except asyncio.CancelledError:
+            trace.write("cancelled")
+            raise
+        except Exception as e:
+            trace.write("crash", error=f"{type(e).__name__}: {e}")
+            raise
+
+    async def _run(self, message: str) -> AsyncGenerator[AgentEvent, None]:
         await self.session.hook_system.trigger_before_agent(message)
         yield AgentEvent.agent_start(message)
         self.session.context_manager.close_open_tool_calls()
@@ -38,6 +57,7 @@ class Agent:
 
     async def _agentic_loop(self) -> AsyncGenerator[AgentEvent, None]:
         max_turns = self.config.max_turns
+        trace = self.session.trace
 
         for turn_num in range(max_turns):
             self.session.increment_turn()
@@ -48,6 +68,7 @@ class Agent:
                 summary, usage = await self.session.chat_compactor.compress(
                     self.session.context_manager
                 )
+                trace.write("summary", text=summary)
 
                 if summary:
                     self.session.context_manager.replace_with_summary(summary)
@@ -57,9 +78,18 @@ class Agent:
 
             tool_calls: list[ToolCall] = []
             usage: TokenUsage | None = None
+            finish_reason: str | None = None
+
+            messages = self.session.context_manager.get_messages()
+            trace.write(
+                "request",
+                messages=len(messages),
+                characters=len(json.dumps(messages)),
+            )
+            started = monotonic()
 
             async for event in self.session.client.chat_completion(
-                self.session.context_manager.get_messages(),
+                messages,
                 tools=tool_schemas if tool_schemas else None,
             ):
                 if event.type == StreamEventType.TEXT_DELTA:
@@ -76,6 +106,7 @@ class Agent:
                     # Keep what was already shown, but never store an empty
                     # reply: the API would reject the next request.
                     if response_text:
+                        trace.write("reply", text=response_text, finish_reason="error")
                         self.session.context_manager.add_assistant_message(
                             response_text
                         )
@@ -87,6 +118,16 @@ class Agent:
                     return
                 elif event.type == StreamEventType.MESSAGE_COMPLETE:
                     usage = event.usage
+                    finish_reason = event.finish_reason
+
+            trace.write(
+                "reply",
+                text=response_text,
+                calls=[{"name": tc.name, "arguments": tc.arguments} for tc in tool_calls],
+                finish_reason=finish_reason,
+                usage=usage.__dict__ if usage else None,
+                seconds=round(monotonic() - started, 2),
+            )
 
             if response_text or tool_calls:
                 self.session.context_manager.add_assistant_message(
@@ -137,12 +178,21 @@ class Agent:
                     args=tool_call.arguments,
                 )
 
+                started = monotonic()
                 result = await self.session.tool_registry.invoke(
                     tool_call.name,
                     tool_call.arguments,
                     self.config.cwd,
                     self.session.hook_system,
                     self.session.approval_manager,
+                )
+
+                trace.write(
+                    "tool",
+                    name=tool_call.name,
+                    success=result.success,
+                    output=result.to_model_output(),
+                    seconds=round(monotonic() - started, 2),
                 )
 
                 yield AgentEvent.tool_call_complete(

@@ -213,6 +213,12 @@ Links would not help here: the code is gone. `git show 5f0231f` and `git show 76
 | **B62** | `grep` listed further files by name only. For a vague question, the model opened ten files to find one function | Name the two best functions of each listed file |
 | **B63** | Asked how the project does something, the model described functions that only tests call | The prompt says to `grep` a function's name before saying how the project uses it |
 
+### Found while building the safety net (22 Dec 2026)
+
+| Bug | Problem | Fix |
+|---|---|---|
+| **B64** | In a project with a submodule that was never downloaded, `grep` and `glob` ran for 20 seconds and failed: in the empty folder git answers for the project around it, so the search went in circles | Only enter a folder that is a repository of its own ([`utils/files.py`](../utils/files.py)) |
+
 **B59 is the one to tell:** the first plan for fixing it would have been worse than the bug. That was caught by asking who has read a message, not how old it is.
 
 ## E. Small things
@@ -243,7 +249,7 @@ Links would not help here: the code is gone. `git show 5f0231f` and `git show 76
 | Spending limit | `max_turns = 100` can be expensive | `total_usage` in the loop |
 | Autosave | Closing loses the conversation | `run_interactive` |
 | Evaluation with a real model | A model has answered 11 of 20 prompts with the current `grep`, and one edit. The line added for B63 is not yet tested | `evals/run_tool_choice.py`. All 20 need about 80 requests |
-| Logging | Errors inside tools are hard to see | Write each event to a JSONL file |
+| Known faults of the loop | 25 are found and not fixed yet | `python -m unittest tests.test_faults -v` lists them |
 | Asking before MCP tools | They run without a question | Recipe in [13](13-safety-and-approval.md) |
 | Tests on macOS | The suite passes on Windows (Python 3.14) and Linux (3.10 and 3.13). Nobody has run it on a Mac | Run `python -m unittest` there once |
 

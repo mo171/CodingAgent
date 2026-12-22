@@ -1,0 +1,34 @@
+# Working on this code
+
+A coding agent in async Python: the loop in `agent/`, the history in `context/`, the tools in `tools/`.
+
+## Before you change something
+
+Most faults here came back because a job was done in several places and a fix reached only one. So:
+
+1. **Find every place that does the same job.** Fix the cause in the one place that owns it, and delete the others.
+2. **A forgotten case must be loud.** Raise, ask or log. Never treat "unknown" as fine.
+3. **A fault gets a test first**, in `tests/test_faults.py`. Test the rule, not only the example.
+
+`tests/test_structure.py` checks who may do what:
+
+| Job | Owner |
+|---|---|
+| Write files | `utils/paths.py`. The agent's own data has its own few places |
+| Start processes | `utils/process.py`, `utils/files.py` |
+| Change the history | `context/manager.py` |
+| Ask the model | `agent/agent.py`, `context/compaction.py`, through `client/llm_client.py` |
+
+If that test fails after your change, use the owner. Do not add an exception to make it pass.
+
+## Tests
+
+- `python -m unittest` runs everything, without a network or an API key. Finish with it.
+- `@open_fault(step)` marks a fault that is known and not fixed. When you fix it, remove the mark. Never add the
+  mark to a test that used to pass.
+- A failure in `tests/test_random_runs.py` names a seed. Repeat it with `RANDOM_SEED=<seed>`.
+- `data_dir/traces` holds one file per session, with every request, reply and tool result.
+
+## Style
+
+Python 3.10 and later. Plain names, short functions, comments only for reasons that the code cannot show.

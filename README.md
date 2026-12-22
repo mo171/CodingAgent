@@ -176,7 +176,8 @@ Settings are merged in this order, last wins:
 approval = "on-request"     # on-request · on-failure · auto · auto-edit · never · yolo
 max_turns = 100
 hooks_enabled = true
-data_dir = "~/my-agent-data" # memory, sessions, checkpoints (default: OS user data dir)
+data_dir = "~/my-agent-data" # memory, sessions, checkpoints, traces (default: OS user data dir)
+trace = true                # write every run to data_dir/traces, to explain failures afterwards
 
 [model]
 temperature = 0
@@ -217,7 +218,7 @@ Type these in interactive mode:
 
 ```
 ├── main.py              # CLI entry point and interactive loop
-├── agent/               # agent loop, events, sessions, persistence
+├── agent/               # agent loop, events, sessions, persistence, trace
 ├── client/              # streaming LLM client + response types
 ├── context/             # context manager, compaction, loop detection
 ├── tools/
@@ -245,7 +246,16 @@ Type these in interactive mode:
 python -m unittest
 ```
 
-The language model is replaced by a script, so the tests are fast, free and need no API key.
+The language model is replaced by a script, so the tests are fast, free and need no API key. GitHub runs them on
+Windows and Linux after every push.
+
+Three of them guard against old faults coming back:
+
+| File | What it does |
+|---|---|
+| `tests/test_faults.py` | One test per known fault. Those not fixed yet show as *skipped: open fault*. When one is fixed, its test fails until the mark is removed |
+| `tests/test_random_runs.py` | Random trouble (cut-off replies, errors, huge results, Ctrl+C) against fixed rules. `RANDOM_RUNS=2000` tries more, `RANDOM_SEED=7` repeats one |
+| `tests/test_structure.py` | Reads the code: who may write files, start processes, change the history |
 
 **Is the search any good?** `python evals/run_commits.py <path to a git project>` takes real commits as an exam: the message is
 the request, the changed files are the right answer. On 105 commits that were not used for tuning, a needed file is shown in 70% of
@@ -259,6 +269,8 @@ the searches, with 949 tokens on average. How it works, what was tried and what 
 - Your API key comes from `config.toml`, or from an exported `API_KEY`. None are hardcoded.
 - The local `.ai-agent/config.toml`, `.env` and `.env.*` are git-ignored.
 - The agent's `grep` never shows lines of `.env`, key files or `.ai-agent/config.toml`, but `read_file` or a shell command can still open them.
+- Each session is written to `data_dir/traces` (the newest 50 are kept): requests, replies, commands and their output, without your
+  API key. They stay on your computer, but can hold anything the agent has read. Turn it off with `trace = false`.
 - The code index in `data_dir` holds the names and signatures of your functions, not their code. It stays on your computer. Turn it off
   with `[code_index] enabled = false`.
 - A project's `config.toml` can run hooks and choose where your key is sent. Only use `--cwd` on folders you trust.

@@ -54,7 +54,10 @@ def _ask_git(root: Path) -> list[str]:
         # Git shows a repository inside this one as a single name.
         if name.endswith("/") or (has_submodules and (root / name).is_dir()):
             folder = name.rstrip("/")
-            files += [f"{folder}/{inner}" for inner in list_files(root / folder)]
+            # A submodule that was never downloaded is an empty folder. Git would
+            # answer for the repository around it, and this would never end.
+            if (root / folder / ".git").exists():
+                files += [f"{folder}/{inner}" for inner in list_files(root / folder)]
         else:
             files.append(name)
     return files

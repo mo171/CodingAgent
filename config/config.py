@@ -143,6 +143,8 @@ class Config(BaseModel):
     user_instructions: str | None = None
 
     debug: bool = False
+    # Write down every run in data_dir/traces, so that a failure can be explained.
+    trace: bool = True
 
     @field_validator("cwd")
     @classmethod

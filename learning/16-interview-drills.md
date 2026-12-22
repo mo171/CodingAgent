@@ -8,8 +8,8 @@ Cover the answer, say yours aloud, then check. Four skills: **locate, predict, b
 
 | # | Question | Answer |
 |---|---|---|
-| 1 | Where is the agent loop? | [`agent/agent.py:39`](../agent/agent.py#L39) |
-| 2 | Where does it decide to stop? | [`agent/agent.py:117`](../agent/agent.py#L117) |
+| 1 | Where is the agent loop? | `Run._work` in [`agent/run.py`](../agent/run.py) |
+| 2 | Where does it decide to stop? | `next_step` in [`agent/run.py`](../agent/run.py) |
 | 3 | Where is the HTTP request sent? | [`client/llm_client.py:200`](../client/llm_client.py#L200) |
 | 4 | Where are tool fragments collected? | [`client/llm_client.py:226`](../client/llm_client.py#L226) |
 | 5 | Where is the retry delay? | [`client/llm_client.py:146`](../client/llm_client.py#L146) |
@@ -37,7 +37,7 @@ Cover the answer, say yours aloud, then check. Four skills: **locate, predict, b
 | 27 | Where is a session saved to disk? | [`agent/persistence.py:58`](../agent/persistence.py#L58) |
 | 28 | Where are slash commands handled? | [`main.py:216`](../main.py#L216) |
 | 29 | Where do events become screen output? | [`main.py:171`](../main.py#L171) |
-| 30 | Where is repetition detected? | [`context/loop_detector.py:27`](../context/loop_detector.py#L27) |
+| 30 | Where is repetition detected? | [`agent/progress.py`](../agent/progress.py) |
 
 ---
 
@@ -47,7 +47,7 @@ Cover the answer, say yours aloud, then check. Four skills: **locate, predict, b
 |---|---|
 | `tool_choice` becomes `"required"` | The model must call a tool every turn, so it never finishes. It runs until `max_turns` |
 | `max_turns = 1` | One model call and its tools, then "Maximum turns reached". It can never use a tool and then answer |
-| The `_agentic_loop` line that adds tool results is removed | The next call fails: requested tools have no answers |
+| The `_run_tools` line that adds tool results is removed | The next call fails: requested tools have no answers |
 | `PRUNE_MINIMUM_TOKENS = 0` | Pruning happens on almost every turn. The provider's cache is broken again and again, so cost goes up |
 | `context_window` stays at 256,000 for a 32,000 model | It never summarises in time, and the API rejects the request |
 | A custom tool is named `grep` | It replaces the built-in one, with a warning in the log |

@@ -1,4 +1,3 @@
-import asyncio
 import json
 from typing import Any, AsyncGenerator
 import uuid
@@ -19,6 +18,7 @@ from client.response import (
     ToolCallDelta,
     parse_tool_call_arguments,
 )
+from client.stop import Stop, get_retry_after, read_error, read_finish_reason
 from config.config import Config
 
 MAX_DETAIL_CHARS = 300
@@ -66,8 +66,8 @@ def _describe(error: APIError) -> str:
 class LLMClient:
     def __init__(self, config: Config) -> None:
         self._client: AsyncOpenAI | None = None
-        self._max_retries: int = 3
         self._supports_stream_usage: bool = True
+        self._gives_reasons: bool = False
         self.config = config
 
     def get_client(self) -> AsyncOpenAI:
@@ -75,6 +75,8 @@ class LLMClient:
             self._client = AsyncOpenAI(
                 api_key=self.config.api_key,
                 base_url=self.config.base_url,
+                # agent/run.py tries again. Two of them would multiply.
+                max_retries=0,
             )
         return self._client
 
@@ -131,58 +133,49 @@ class LLMClient:
 
         respond = self._stream_response if stream else self._non_stream_response
 
-        for attempt in range(self._max_retries + 1):
-            # Once something was passed on, a retry would repeat it.
-            started = False
-            can_retry = attempt < self._max_retries
-
+        # One request, one answer. Whether to try again is decided in agent/run.py.
+        try:
             try:
                 async for event in respond(client, kwargs):
-                    started = True
                     yield event
-                return
-            except RateLimitError as e:
-                if can_retry and not started:
-                    wait_time = 2**attempt
-                    await asyncio.sleep(wait_time)
-                else:
-                    yield StreamEvent(
-                        type=StreamEventType.ERROR,
-                        error=f"Rate limit exceeded: {_describe(e)}",
-                    )
-                    return
-            except APIConnectionError as e:
-                if can_retry and not started:
-                    wait_time = 2**attempt
-                    await asyncio.sleep(wait_time)
-                else:
-                    yield StreamEvent(
-                        type=StreamEventType.ERROR,
-                        error=f"Connection error: {e}",
-                    )
-                    return
             except APIError as e:
-                if (
-                    can_retry
-                    and not started
-                    and self._rejects_stream_options(e, kwargs)
-                ):
-                    self._supports_stream_usage = False
-                    del kwargs["stream_options"]
-                    continue
+                # Rejected before anything arrived, and it works without this option.
+                if not self._rejects_stream_options(e, kwargs):
+                    raise
+                self._supports_stream_usage = False
+                del kwargs["stream_options"]
+                async for event in respond(client, kwargs):
+                    yield event
+        except Exception as e:
+            yield self._error_event(e)
 
-                yield StreamEvent(
-                    type=StreamEventType.ERROR,
-                    error=f"API error: {_describe(e)}",
-                )
-                return
-            except Exception as e:
-                # For example the network library failing in the middle of a stream.
-                yield StreamEvent(
-                    type=StreamEventType.ERROR,
-                    error=f"Request failed: {type(e).__name__}: {e}",
-                )
-                return
+    @staticmethod
+    def _error_event(error: Exception) -> StreamEvent:
+        if isinstance(error, RateLimitError):
+            message = f"Rate limit exceeded: {_describe(error)}"
+        elif isinstance(error, APIConnectionError):
+            message = f"Connection error: {error}"
+        elif isinstance(error, APIError):
+            message = f"API error: {_describe(error)}"
+        else:
+            # For example the network library failing in the middle of a stream.
+            message = f"Request failed: {type(error).__name__}: {error}"
+
+        return StreamEvent(
+            type=StreamEventType.ERROR,
+            error=message,
+            stop=read_error(error, message),
+            retry_after=get_retry_after(error),
+        )
+
+    def _read_stop(self, reason: str | None, has_text: bool, has_calls: bool) -> Stop:
+        if reason:
+            self._gives_reasons = True
+        elif not self._gives_reasons:
+            # A provider that never says why it stopped. For any other, a missing
+            # reason means that the reply broke off.
+            reason = "stop"
+        return read_finish_reason(reason, has_text, has_calls)
 
     def _rejects_stream_options(self, error: APIError, kwargs: dict[str, Any]) -> bool:
         return (
@@ -200,6 +193,7 @@ class LLMClient:
         response = await client.chat.completions.create(**kwargs)
 
         finish_reason: str | None = None
+        has_text = False
         usage: TokenUsage | None = None
         tool_calls: list[dict[str, Any]] = []
         current_calls: dict[int | None, dict[str, Any]] = {}
@@ -218,6 +212,7 @@ class LLMClient:
                 finish_reason = choice.finish_reason
 
             if delta.content:
+                has_text = True
                 yield StreamEvent(
                     type=StreamEventType.TEXT_DELTA,
                     text_delta=TextDelta(delta.content),
@@ -285,6 +280,7 @@ class LLMClient:
         yield StreamEvent(
             type=StreamEventType.MESSAGE_COMPLETE,
             finish_reason=finish_reason,
+            stop=self._read_stop(finish_reason, has_text, bool(tool_calls)),
             usage=usage,
         )
 
@@ -317,5 +313,8 @@ class LLMClient:
             type=StreamEventType.MESSAGE_COMPLETE,
             text_delta=text_delta,
             finish_reason=choice.finish_reason,
+            stop=self._read_stop(
+                choice.finish_reason, bool(text_delta), bool(message.tool_calls)
+            ),
             usage=usage,
         )

@@ -7,6 +7,10 @@ then walks your code line by line, then shows you how to change it.
 > Written on 15 Dec 2026, after a bug-fixing round. Course 18 and the changes it describes are from 19 Dec. Behaviour described as "measured" or "verified" comes from
 > running this code with a scripted model. Recipes marked "tested" were run on a copy of the repo.
 
+
+> **Under construction (Dec 2026).** The harness is being rebuilt step by step. The text follows each step, but links
+> with line numbers into `agent/`, `client/`, `context/`, `tools/` and `safety/` can point to the wrong line until it is done.
+
 ---
 
 ## Run it
@@ -17,7 +21,7 @@ then walks your code line by line, then shows you how to change it.
 ```powershell
 .venv\Scripts\python.exe -m unittest
 ```
-The second command runs the 220 tests. Run it after every change you make while learning.
+The second command runs all tests. Run it after every change you make while learning.
 
 ---
 
@@ -64,7 +68,7 @@ Learn this table by heart. It is the fastest way to look like you own the repo.
 | Change what the model is told about a tool | the tool's `description` and its `Field(description=…)` | nothing |
 | Change the agent's personality or rules | `prompts/system.py` | nothing |
 | Give project-specific instructions | `AGENT.MD` in the working directory | nothing |
-| Change the loop (turn limit, parallel tools, stop rule) | `agent/agent.py`, `_agentic_loop` | `config/config.py` for `max_turns` |
+| Change the loop (turn limit, parallel tools, stop rule) | `agent/run.py`, `next_step` | `config/config.py` for `max_turns` |
 | Change when old tool output is cleared | `context/manager.py`, the two `PRUNE_` constants | nothing |
 | Change when history is summarised | `context/manager.py`, `needs_compression` | `context_window` in `config/config.py` |
 | Change how it is summarised | `prompts/system.py`, `get_compression_prompt` | `context/compaction.py` |

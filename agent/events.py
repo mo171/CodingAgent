@@ -3,7 +3,7 @@ from enum import Enum
 from dataclasses import dataclass, field
 from typing import Any
 
-from client.response import TokenUsage
+from agent.outcome import Outcome
 from tools.base import ToolResult
 
 
@@ -37,14 +37,13 @@ class AgentEvent:
     @classmethod
     def agent_end(
         cls,
-        response: str | None = None,
-        usage: TokenUsage | None = None,
+        outcome: Outcome,
     ) -> AgentEvent:
         return cls(
             type=AgentEventType.AGENT_END,
             data={
-                "response": response,
-                "usage": usage.__dict__ if usage else None,
+                "response": outcome.answer,
+                "outcome": outcome,
             },
         )
 

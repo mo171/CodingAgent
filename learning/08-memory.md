@@ -46,7 +46,7 @@ JSON file that I inject into the system prompt."*
 |---|---|---|---|---|---|
 | 1 | Conversation | RAM: `ContextManager._messages` | Session | The loop | Always |
 | 2 | Todo list | RAM: `TodosTool._todos` | Session | The model | When it calls `todos` |
-| 3 | Recent actions | RAM: `LoopDetector._history` | Last 20 actions | The loop | Only as a warning |
+| 3 | Recent tool results | RAM: `Progress` | One run | The loop | Only as a warning |
 | 4 | User memory | Disk: `user_memory.json` | Until deleted | The model | In the system prompt, **at the next start** |
 | 5 | Sessions and checkpoints | Disk: JSON files | Until deleted | You: `/save`, `/checkpoint` | After `/resume` or `/restore` |
 
@@ -126,7 +126,7 @@ aside as `user_memory.damaged.json` rather than overwriting it.
 `SessionSnapshot` ([`agent/persistence.py:18-24`](../agent/persistence.py#L18-L24)): id, created and updated times, turn count, all messages,
 and token totals.
 
-**What is not saved:** todos, the loop detector's history, the model name, the approval mode, the working
+**What is not saved:** todos, the model name, the approval mode, the working
 directory, and your files. So `/restore` rolls back the **conversation, not your code**. Use git for that.
 
 ### Session or checkpoint?

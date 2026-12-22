@@ -2,15 +2,15 @@
   "prompts": [
     {
       "type": "exact",
-      "prompt": "In the function check_for_loop, how many times may an action repeat before it counts as a loop? Say in which file the number is set.",
-      "files": ["context/loop_detector.py"],
-      "words": ["loop_detector.py", "3"]
+      "prompt": "How many times may the same tool call give the same result before Progress stops the run? Say in which file the number is set.",
+      "files": ["agent/progress.py"],
+      "words": ["progress.py", "5"]
     },
     {
       "type": "idea",
       "prompt": "What happens when the model provider says we are sending too many requests?",
-      "files": ["client/llm_client.py"],
-      "words": ["llm_client.py", "retr"]
+      "files": ["agent/run.py", "client/stop.py"],
+      "words": ["run.py", "wait"]
     },
     {
       "type": "usage",

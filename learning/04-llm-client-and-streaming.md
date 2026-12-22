@@ -107,24 +107,25 @@ level of indentation** (B2). Tell it as: *a bug that depended on who you talked 
 ([`tools/registry.py:82`](../tools/registry.py#L82)) and answers *"Arguments must be a JSON object"*. The model reads that and can try
 again. **A model mistake should become a message to the model, not a crash.**
 
-### Retries
-[`client/llm_client.py:134-178`](../client/llm_client.py#L134-L178):
+### Errors and retries
+The client makes **one** request. It does not try again. It names the problem (`Stop`, in [`client/stop.py`](../client/stop.py)) and sends
+an `ERROR` event. Whether to try again is decided in [`agent/run.py`](../agent/run.py), together with everything else that can go wrong.
 
-| Error | Action |
-|---|---|
-| `RateLimitError` (429) | Wait 1, 2, 4 seconds, then give up with an `ERROR` event |
-| `APIConnectionError` | Same |
-| Any other `APIError` | No retry: emit `ERROR` at once |
-| Anything else, such as the network library failing in mid-stream | The same |
+| Problem | `Stop` | What the run does |
+|---|---|---|
+| 429, 408, 5xx, lost connection, an error inside the stream | `RETRYABLE` | Waits 1, 2, 4 seconds and a little more, or as long as `Retry-After` says |
+| 401, 403 | `AUTH` | Fails |
+| Longer than the context window | `OVERFLOW` | Fails |
+| Everything else | `FAILED` | Fails |
 
-That is 4 attempts in total: 1 try plus `_max_retries = 3`. The order of the `except` lines matters.
-The first two are subclasses of `APIError`, so they must come first.
+**Why not two layers of retries?** The OpenAI library tries again by itself, twice. With 4 attempts here that made up to
+12 requests for one. Its own retries are now off (`max_retries=0`).
 
-Errors leave as **events**, not exceptions. The loop handles failure in the same place as success.
+**When not to retry:** once something was shown. A retry starts from the beginning, so the screen and the history
+would hold `"Hello Hello world"` (B20).
 
-**When not to retry:** once something was shown. A retry starts from the beginning, so the screen and the
-history would hold `"Hello Hello world"` (B20). The variable `started` ([`client/llm_client.py:136`](../client/llm_client.py#L136)) records whether anything was
-passed on. If so, the client reports the error and keeps what you already saw.
+**When the provider gives no finish reason:** if it gave one before, the reply broke off and is continued. If it never
+does, the reply is taken as it is.
 
 ### The non-streaming path
 [`client/llm_client.py:291-321`](../client/llm_client.py#L291-L321) is used by compaction only. It yields one `TOOL_CALL_COMPLETE` per tool
@@ -143,8 +144,7 @@ call, and then a `MESSAGE_COMPLETE` with the text attached.
 | Use another provider | `[model]` `name`, `base_url`, `api_key` in `config.toml`. No code. |
 | Limit reply length | Add `"max_tokens": 4096` to `kwargs` at [`client/llm_client.py:113`](../client/llm_client.py#L113) |
 | Choose a temperature | `[model]` `temperature = 0` in `config.toml`. No code. |
-| Retry server errors too | Add `InternalServerError` to the imports and an `except` before `APIError` |
-| Avoid everyone retrying together | Add jitter: `wait_time = 2**attempt + random.random()` |
+| Change which errors are tried again | `read_error` in `client/stop.py` |
 | Support a provider with a different format | New client class with the same `chat_completion` signature, yielding the same `StreamEvent`s. Swap it at [`agent/session.py:20`](../agent/session.py#L20). |
 
 ---

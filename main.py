@@ -176,10 +176,12 @@ class CLI:
                     assistant_streaming = True
                 self.tui.stream_assistant_delta(content)
             elif event.type == AgentEventType.TEXT_COMPLETE:
-                final_response = event.data.get("content")
                 if assistant_streaming:
                     self.tui.end_assistant()
                     assistant_streaming = False
+            elif event.type == AgentEventType.AGENT_END:
+                # None unless the run was completed, whatever it said before.
+                final_response = event.data.get("response")
             elif event.type == AgentEventType.AGENT_ERROR:
                 error = event.data.get("error", "Unknown error")
                 if assistant_streaming:
@@ -224,7 +226,6 @@ class CLI:
             self.tui.show_help()
         elif cmd_name == "/clear":
             self.agent.session.context_manager.clear()
-            self.agent.session.loop_detector.clear()
             console.print("[success]Conversation cleared [/success]")
         elif cmd_name == "/config":
             console.print("\n[bold]Current Configuration[/bold]")

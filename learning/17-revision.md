@@ -23,7 +23,7 @@ approve, run, hook) → results to history → repeat. No tool call means done. 
 | `shell` limits | 120 s default, 600 s most, 30,000 characters (start and end kept) |
 | `web_fetch` limit | 100 KB |
 | `grep` / `glob` limits | about 1,500 tokens, best files first / 100 names |
-| Loop detector | last 20 actions, 3 repeats, cycles of 2 or 3 |
+| Repetition | same call and same result: warning at 3, stop at 5. 6 failed turns: stop |
 | Tests | 230 |
 | Hook / MCP start time limit | 30 s / 10 s |
 | System prompt / tool schemas | about 3,200 / 2,400 tokens |
@@ -33,7 +33,7 @@ approve, run, hook) → results to history → repeat. No tool call means done. 
 | File | Remember it as |
 |---|---|
 | `main.py` | input, commands, event router |
-| `agent/agent.py` | **the loop** |
+| `agent/run.py` | **the loop** |
 | `agent/session.py` | the toolbox |
 | `agent/events.py` | what the agent announces |
 | `agent/persistence.py` | save and load |
@@ -41,7 +41,7 @@ approve, run, hook) → results to history → repeat. No tool call means done. 
 | `client/response.py` | shapes of model output |
 | `context/manager.py` | the message list, pruning |
 | `context/compaction.py` | summarising |
-| `context/loop_detector.py` | repetition |
+| `agent/progress.py` | repetition |
 | `prompts/system.py` | all instructions |
 | `tools/base.py` | what a tool is |
 | `tools/registry.py` | find, check, run |
@@ -121,12 +121,12 @@ Set by `name` under `[model]` in `config.toml`, next to `base_url` and `api_key`
 | Class | Key methods |
 |---|---|
 | `CLI` | `run_single`, `run_interactive`, `_process_message`, `_handle_command`, `_load_snapshot` |
-| `Agent` | `run`, `_agentic_loop` |
+| `Agent`, `Run` | `run`; `go`, `_work`, `_ask`, `_run_tools`; and `next_step` |
 | `Session` | `initialize`, `_load_memory`, `get_stats` |
 | `LLMClient` | `chat_completion`, `_stream_response`, `_non_stream_response` |
 | `ContextManager` | `get_messages`, `add_…`, `needs_compression`, `replace_with_summary`, `prune_tool_outputs` |
 | `ChatCompactor` | `compress` |
-| `LoopDetector` | `record_action`, `check_for_loop` |
+| `Progress` | `start_turn`, `record`, `end_turn` |
 | `Tool` | `execute`, `validate_params`, `is_mutating`, `get_confirmation`, `to_openai_schema` |
 | `ToolRegistry` | `register`, `get_schemas`, `invoke` |
 | `ToolDiscoveryManager` | `discover_all` |
@@ -227,4 +227,4 @@ Each has a symptom, a cause, a proof, a fix and a test. That is a complete inter
 | change context rules | `context/manager.py` |
 | change search results | `tools/search/ranking.py`, then `evals/run_commits.py` |
 | change permissions | `safety/approval.py` |
-| change the loop | `agent/agent.py` |
+| change the loop | `agent/run.py` |

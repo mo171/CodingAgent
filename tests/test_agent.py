@@ -175,7 +175,8 @@ class LoopTests(AgentTestCase):
         _, _, messages = await self.run_agent(
             [[tool_call("list_dir")]] * 3 + [[text("Done")]]
         )
-        self.assertIn("Loop Detected", messages[-2]["content"])
+        results = [m["content"] for m in messages if m["role"] == "tool"]
+        self.assertEqual(["[Harness]" in r for r in results], [False, False, True])
 
     async def test_special_token_text_is_ordinary_text(self):
         (self.cwd / "a.txt").write_text("a <|endoftext|> b", encoding="utf-8")
@@ -208,12 +209,6 @@ class LoopTests(AgentTestCase):
 
 
 class ClientTests(AgentTestCase):
-    def setUp(self):
-        super().setUp()
-        patcher = mock.patch("client.llm_client.asyncio.sleep", mock.AsyncMock())
-        self.sleep = patcher.start()
-        self.addCleanup(patcher.stop)
-
     async def test_usage_without_cache_details(self):
         events, _, _ = await self.run_agent([[text("Hi"), usage(details=False)]])
         self.assertEqual(events[-1].data["response"], "Hi")
@@ -283,7 +278,9 @@ class ClientTests(AgentTestCase):
         events, _, _ = await self.run_agent([lost, lost, [text("Hi")]])
 
         self.assertEqual(events[-1].data["response"], "Hi")
-        self.assertEqual([call.args[0] for call in self.sleep.call_args_list], [1, 2])
+        waits = [call.args[0] for call in self.pause.call_args_list]
+        for wait, shortest in zip(waits, [1, 2], strict=True):
+            self.assertTrue(shortest <= wait <= shortest * 1.25, waits)
 
     async def test_does_not_repeat_text_after_a_lost_connection(self):
         for error in (
@@ -417,4 +414,5 @@ class SubagentTests(AgentTestCase):
         with mock.patch.object(LLMClient, "chat_completion", hang):
             result = await asyncio.wait_for(tool.execute(invocation), 10)
 
-        self.assertIn("timed out", result.output)
+        self.assertFalse(result.success)
+        self.assertIn("timed out", result.error)

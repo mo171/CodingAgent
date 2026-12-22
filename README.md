@@ -218,9 +218,9 @@ Type these in interactive mode:
 
 ```
 ├── main.py              # CLI entry point and interactive loop
-├── agent/               # agent loop, events, sessions, persistence, trace
+├── agent/               # the run and its outcome, events, sessions, trace
 ├── client/              # streaming LLM client + response types
-├── context/             # context manager, compaction, loop detection
+├── context/             # context manager, compaction
 ├── tools/
 │   ├── builtin/         # the 12 built-in tools
 │   ├── search/          # ranking, outlines, who uses a function

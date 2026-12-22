@@ -219,6 +219,19 @@ Links would not help here: the code is gone. `git show 5f0231f` and `git show 76
 |---|---|---|
 | **B64** | In a project with a submodule that was never downloaded, `grep` and `glob` ran for 20 seconds and failed: in the empty folder git answers for the project around it, so the search went in circles | Only enter a folder that is a repository of its own ([`utils/files.py`](../utils/files.py)) |
 
+### Fixed by giving the run one place that decides (22 Dec 2026)
+
+| Bug | Problem |
+|---|---|
+| **B65** | A reply that was cut off, or empty, counted as the finished answer |
+| **B66** | An error inside the stream ended the run, although nothing had been shown and a new try would have worked |
+| **B67** | The same failing call could go on until `max_turns`. One different sentence before each call even hid the warning |
+| **B68** | A subagent that timed out was reported as a success, and a failed run ended with exit code 0 |
+| **B69** | After Ctrl+C, tools that had already finished were reported as interrupted |
+
+The first idea would have been five small patches. The cause was one: the loop could end in several places, and none
+of them had to say why. See [05](05-agent-and-react-loop.md).
+
 **B59 is the one to tell:** the first plan for fixing it would have been worse than the bug. That was caught by asking who has read a message, not how old it is.
 
 ## E. Small things
@@ -249,7 +262,7 @@ Links would not help here: the code is gone. `git show 5f0231f` and `git show 76
 | Spending limit | `max_turns = 100` can be expensive | `total_usage` in the loop |
 | Autosave | Closing loses the conversation | `run_interactive` |
 | Evaluation with a real model | A model has answered 11 of 20 prompts with the current `grep`, and one edit. The line added for B63 is not yet tested | `evals/run_tool_choice.py`. All 20 need about 80 requests |
-| Known faults of the loop | 25 are found and not fixed yet | `python -m unittest tests.test_faults -v` lists them |
+| Known faults of the loop | Some are found and not fixed yet | `python -m unittest tests.test_faults -v` lists them |
 | Asking before MCP tools | They run without a question | Recipe in [13](13-safety-and-approval.md) |
 | Tests on macOS | The suite passes on Windows (Python 3.14) and Linux (3.10 and 3.13). Nobody has run it on a Mac | Run `python -m unittest` there once |
 

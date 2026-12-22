@@ -4,6 +4,8 @@ from enum import Enum
 from typing import Any
 import json
 
+from client.stop import Stop
+
 # Marks tool arguments that were not a valid JSON object. The registry turns
 # this into an error the model can read and correct.
 RAW_ARGUMENTS_KEY = "raw_arguments"
@@ -62,7 +64,10 @@ class StreamEvent:
     type: StreamEventType
     text_delta: TextDelta | None = None
     error: str | None = None
+    retry_after: float | None = None
     finish_reason: str | None = None
+    # Set for MESSAGE_COMPLETE and ERROR: why nothing more comes.
+    stop: Stop | None = None
     tool_call_delta: ToolCallDelta | None = None
     tool_call: ToolCall | None = None
     usage: TokenUsage | None = None

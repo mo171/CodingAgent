@@ -112,6 +112,7 @@ class Run:
         return openai.APIError("Provider returned error", REQUEST, body={"code": 502})
 
     def reply(self, request):
+        self.last_reply = "trouble"
         choice = self.random.random()
         if choice < 0.05:
             return self.error()
@@ -126,6 +127,7 @@ class Run:
         if choice < 0.30:
             return [tool_call("trouble", '{"kind": "o'), finish("length")]
         if choice < 0.40:
+            self.last_reply = "done"
             return [text("Done"), finish("stop"), *self.usage(request)]
 
         calls = []
@@ -192,7 +194,7 @@ class Run:
         events = []
         try:
             async for event in agent.run(self.prompt):
-                events.append(event.type)
+                events.append(event)
         except asyncio.CancelledError:
             return
         except Exception as e:
@@ -202,9 +204,16 @@ class Run:
             used = self.requests - before
             if used > MAX_REQUESTS:
                 self.breaks("ends", f"{used} requests for one prompt")
-        ends = events.count(AgentEventType.AGENT_END)
-        if ends != 1 or events[-1] != AgentEventType.AGENT_END:
-            self.breaks("ends", f"{ends} ends, the last event is {events[-1]}")
+        ends = sum(event.type == AgentEventType.AGENT_END for event in events)
+        if ends != 1 or events[-1].type != AgentEventType.AGENT_END:
+            self.breaks("ends", f"{ends} ends, the last event is {events[-1].type}")
+            return
+
+        outcome = events[-1].data["outcome"]
+        if outcome.completed != (self.last_reply == "done"):
+            self.breaks("honest", f"{outcome} after the reply '{self.last_reply}'")
+        if outcome.completed != bool(outcome.answer) or outcome.completed == bool(outcome.reason):
+            self.breaks("honest", f"{outcome}")
 
 
 class RandomRunTests(AgentTestCase):
@@ -222,12 +231,8 @@ class RandomRunTests(AgentTestCase):
             seeds = [int(ONLY_SEED)] if ONLY_SEED else range(RUNS)
             model = ModelConfig(name="test/model", context_window=WINDOW)
             config = self.config(model=model, max_turns=MAX_TURNS)
-            real_sleep = asyncio.sleep
             results = []
-            with (
-                mock.patch("asyncio.sleep", lambda *_: real_sleep(0)),
-                mock.patch("logging.Logger.exception"),
-            ):
+            with mock.patch("logging.Logger.exception"):
                 for seed in seeds:
                     run = Run(seed)
                     await run.go(config)
@@ -237,6 +242,9 @@ class RandomRunTests(AgentTestCase):
 
     async def test_every_run_ends_once_and_does_not_go_on_forever(self):
         await self.assert_rule("ends")
+
+    async def test_only_a_finished_answer_counts_as_completed(self):
+        await self.assert_rule("honest")
 
     async def test_every_call_has_exactly_one_result(self):
         await self.assert_rule("pairs")

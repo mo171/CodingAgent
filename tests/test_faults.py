@@ -79,14 +79,6 @@ def read(name: str, *more):
 
 
 class FaultTestCase(AgentTestCase):
-    def setUp(self):
-        super().setUp()
-        # The agent waits before it tries again. The tests do not.
-        real_sleep = asyncio.sleep
-        patcher = mock.patch("asyncio.sleep", lambda *_: real_sleep(0))
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
     def write(self, name: str, content: str) -> None:
         file = self.cwd / name
         file.parent.mkdir(parents=True, exist_ok=True)
@@ -107,19 +99,16 @@ class FaultTestCase(AgentTestCase):
 class RunFaults(FaultTestCase):
     """A run ends, or goes on, only because somebody decided it."""
 
-    @open_fault(2)
     async def test_01_a_reply_that_was_cut_off_is_continued(self):
         _, model, _ = await self.run_agent(
             script([text("I will now change the fi"), finish("length")], [text("Done")])
         )
         self.assertEqual(len(model.requests), 2, "the cut-off reply ended the run")
 
-    @open_fault(2)
     async def test_02_an_empty_reply_is_tried_again(self):
         events, _, _ = await self.run_agent(script([finish("stop")], [text("Done")]))
         self.assertEqual(self.answer_of(events), "Done", "it ended without an answer")
 
-    @open_fault(2)
     async def test_03_an_error_inside_the_stream_is_tried_again(self):
         error = openai.APIError("Provider returned error", REQUEST, body={"code": 502})
         events, _, _ = await self.run_agent(script([error], [text("Done")]))
@@ -143,14 +132,12 @@ class RunFaults(FaultTestCase):
         events, _, _ = await self.run_agent(answer)
         self.assertEqual(self.answer_of(events), "Done", "the error ended the run")
 
-    @open_fault(2)
     async def test_05_the_same_failing_call_does_not_go_on(self):
         _, model, _ = await self.run_agent(
             script(read("missing.txt")), config=self.config(max_turns=30)
         )
         self.assertLessEqual(len(model.requests), FEW_REQUESTS)
 
-    @open_fault(2)
     async def test_06_other_words_do_not_hide_a_repetition(self):
         replies = [[text(f"Attempt {n}. "), *read("missing.txt")] for n in range(30)]
         _, model, _ = await self.run_agent(
@@ -158,7 +145,6 @@ class RunFaults(FaultTestCase):
         )
         self.assertLessEqual(len(model.requests), FEW_REQUESTS)
 
-    @open_fault(2)
     async def test_22_a_subagent_that_timed_out_did_not_succeed(self):
         async def hang(*_):
             await asyncio.Event().wait()
@@ -171,7 +157,6 @@ class RunFaults(FaultTestCase):
             )
         self.assertFalse(result.success, "reported as a success")
 
-    @open_fault(2)
     async def test_23_a_failed_run_has_a_failing_exit_code(self):
         response = httpx.Response(401, request=REQUEST)
         error = openai.AuthenticationError("bad key", response=response, body=None)
@@ -242,7 +227,6 @@ class ConversationFaults(FaultTestCase):
         self.assertLessEqual(sum(map(is_summary, model.requests)), 2)
 
 
-    @open_fault(3)
     async def test_26_ctrl_c_does_not_hide_what_was_already_done(self):
         write = {"path": "a.txt", "content": "x"}
         calls = [

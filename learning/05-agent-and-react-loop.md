@@ -64,176 +64,93 @@ The **callback** is a key design choice. The agent needs a human's yes or no, bu
 about terminals. So the CLI passes in a function ([`main.py:54`](../main.py#L54)). A web app would pass a different
 one. This is **dependency injection**.
 
-### `run()`: the wrapper
-[`agent/agent.py:22-37`](../agent/agent.py#L22-L37): before-hook, start event, add the user message, run the loop while passing
-every event upward, after-hook, end event.
-
-Before adding your message, it calls `close_open_tool_calls` ([`context/manager.py:103`](../context/manager.py#L103)). If you pressed Ctrl+C
-while a tool was running, the history holds a request without an answer, which the API rejects. This adds
-the answer *"Tool call was interrupted"*, so the conversation can go on.
-
-It also watches the stream for `TEXT_COMPLETE` to remember the final answer ([`agent/agent.py:33`](../agent/agent.py#L33)). If
-the model speaks several times, the **last** text wins.
+### `run()`: a thin door
+`Agent.run` creates a `Run` for each message and passes its events on. The work is in [`agent/run.py`](../agent/run.py).
 
 ---
 
-## Part 3: The loop, phase by phase
+## Part 3: The run
 
-[`agent/agent.py:39-178`](../agent/agent.py#L39-L178). One pass of the `for` is one **turn**: one model call plus the tools it asked
-for.
+[`agent/run.py`](../agent/run.py). A **run** works on one message until there is an **outcome**. One pass of its `for` is one
+**turn**: one model call plus the tools it asked for.
 
 ```
- ┌──▶ A. make room      too full? summarise
- │    B. THINK          send history + tool schemas, stream the reply
- │    C. remember       save the assistant message
- │    D. finished?      no tool calls → return
- │    E. ACT            run each tool
- │    F. OBSERVE        save the results
- │    G. look after     loop check, usage, prune
- └────┘
+ ┌──▶ make room       too full? summarise
+ │    ask             send history + tool schemas, stream the reply     → Turn
+ │    remember        save the assistant message and the usage
+ │    next_step()     THE decision
+ │       ├─ RunTools   run them, save each result at once ─────────┐
+ │       ├─ AskAgain   wait, or add a note ────────────────────────┤
+ │       └─ Finish     the outcome → end                           │
+ └─────────────────────────────────────────────────────────────────┘
 ```
 
-### A. Make room ([`agent/agent.py:47-54`](../agent/agent.py#L47-L54))
-If the last reported usage passed 80% of the window, summarise first. Details in
-[07](07-context-engineering.md).
+### Why one place decides
+Before, the loop ended wherever a `return` stood, and "no tool calls" meant "done". So a reply that was cut off in
+the middle of a sentence counted as an answer, and so did an empty one. Now:
 
-### B. Think ([`agent/agent.py:56-89`](../agent/agent.py#L56-L89))
-Schemas are fetched **every turn**, so a tool added mid-session would be picked up. Four events matter:
+1. The client gives every way to stop a name: `Stop`, in [`client/stop.py`](../client/stop.py).
+2. `next_step(turn, limits)` turns it into a step. It does no I/O, so a test can check **every** combination.
+3. `Run.go` has one exit, and `agent_end` always carries an `Outcome`.
 
-| Event | Action |
-|---|---|
-| `TEXT_DELTA` | add to `response_text` **and** yield to the screen |
-| `TOOL_CALL_COMPLETE` | add to `tool_calls` |
-| `ERROR` | keep any text already shown, run `on_error` hooks, yield an `AGENT_ERROR`, and **return** |
-| `MESSAGE_COMPLETE` | keep the usage |
+| `Stop` | Meaning | Step |
+|---|---|---|
+| `TOOL_CALLS` | It asked for tools | Run them |
+| `DONE` | An answer | Completed |
+| `CUT_OFF` | The output limit, or a stream that broke off | "Continue exactly where it stopped", 3 times at most. The parts are joined |
+| `EMPTY` | No text, no calls | Ask again, twice at most |
+| `RETRYABLE` | 429, 5xx, a lost connection, an error inside the stream | Wait and try again, 3 times, but only if nothing was shown yet |
+| `FILTERED`, `OVERFLOW`, `AUTH`, `FAILED` | The same request would fail again | Failed, with the reason |
 
-Text and tool calls can arrive **in the same reply**: "Let me check that file" plus a `read_file`.
+An unknown finish reason is `FAILED`, never `DONE`: *a forgotten case must be loud*.
 
-### C. Remember what the model said ([`agent/agent.py:91`](../agent/agent.py#L91))
-The assistant message is saved with its tool requests, **before** the tools run. The API insists that
-a `tool` message follows the assistant message that asked for it.
+### Why it always ends
+Every recovery uses up a counter in `Limits`. Only progress refills them: a tool that succeeded with a new result.
+Behind that stands `max_turns`, which counts every request.
 
-One detail matters a lot: [`agent/agent.py:101`](../agent/agent.py#L101) uses `json.dumps(tc.arguments)`. It used to be `str(...)`, which writes
-Python text and not JSON:
-```
-{'path': 'a.txt'}      str()         ✗ single quotes: not JSON
-{"path": "a.txt"}      json.dumps()  ✓
-```
-Strict providers could reject the request. Others accepted it and quietly showed the model malformed examples
-of its own calls (B3).
+### The outcome
+`completed`, `stopped` (a limit, or no progress), `failed` or `cancelled`, in [`agent/outcome.py`](../agent/outcome.py). Everybody who wants
+to know whether it worked reads this and not the text: the exit code of the program, the parent of a subagent, the
+`after_agent` hook, the trace.
 
-A completely empty reply is not stored, because the API would reject it in the next request.
-
-### D. Finished? ([`agent/agent.py:117-123`](../agent/agent.py#L117-L123))
-No tool calls: record usage, prune, `return`. **The absence of an action is the stop signal.** There is
-no "done" tool.
-
-### E. Act ([`agent/agent.py:127-160`](../agent/agent.py#L127-L160))
-For each call: yield start, record it for the loop detector, `invoke`, yield complete, keep the result.
-
-- Tools run **one after another**, even when independent. Measured: two 0.3 second reads took 0.6
-  seconds. The system prompt encourages parallel calls ([`prompts/system.py:156`](../prompts/system.py#L156)), and the model can
-  ask for several at once, but the harness runs them in sequence. Recipe in Part 5.
+### Details that matter
+- **Results are saved one by one**, right after each tool. If you press Ctrl+C during the second tool, the model still
+  knows what the first one did. `close_open_tool_calls` answers only those that never finished.
+- **Arguments go back as JSON** (`json.dumps`). It used to be `str(...)`, which writes Python text with single quotes (B3).
+- **An empty reply is not stored**, because the API would reject it in the next request. Nor are calls that will never run.
 - `invoke` never raises. A failed tool gives a `ToolResult` with `success=False`.
-
-### F. Observe ([`agent/agent.py:162-166`](../agent/agent.py#L162-L166))
-Results join the history as `tool` messages, each linked by its call id. The next turn's model call
-includes them. **This is the only way a tool's output reaches the model.**
-
-### G. Look after the loop ([`agent/agent.py:168-177`](../agent/agent.py#L168-L177))
-1. **Loop check.** If the detector complains, a *user* message is added telling the model to change
-   approach.
-2. **Usage** is added to the totals.
-3. **Prune** old tool output.
-
-### After the loop ([`agent/agent.py:178`](../agent/agent.py#L178))
-This line is reached only if `max_turns` ran out. Every normal finish used `return`.
+- Tools run **one after another**, even when independent.
 
 ---
 
-## Part 4: The loop detector
+## Part 4: Going in circles
 
-`context/loop_detector.py`. Every action becomes one line of text, such as
-`tool_call|read_file|path=a.txt`. Argument names are sorted ([`context/loop_detector.py:19`](../context/loop_detector.py#L19)) so the
-same call always gives the same text. The last 20 are kept.
+[`agent/progress.py`](../agent/progress.py) looks at what the tools **did**, never at what the model says. A step is the call *and* its result.
 
-| Check | Rule |
+| Rule | Effect |
 |---|---|
-| Exact repeat ([`context/loop_detector.py:31-34`](../context/loop_detector.py#L31-L34)) | The last 3 actions are identical |
-| Cycle ([`context/loop_detector.py:36-44`](../context/loop_detector.py#L36-L44)) | The last 4 are A,B,A,B, or the last 6 are A,B,C,A,B,C |
+| The same call with the same result, 3 times | A warning below the result |
+| 5 times | Stopped |
+| 6 turns in which every tool failed | Stopped |
+| Something new succeeded | All counting starts again |
 
-The cycle check only starts once **six** actions are recorded, so A,B,A,B alone is not reported. Verified.
+Because the result counts, asking *"is the build ready?"* twenty times is fine as long as the answer changes. Because
+only success with something new resets the count, *test, edit, test, edit* is no circle, but A, B, A, B is.
 
-Measured: with four identical calls, the warning appeared after the 3rd **and again after the 4th**,
-because the history is not cleared after warning.
-
-**Know its limits.** Text replies are recorded as well ([`agent/agent.py:112`](../agent/agent.py#L112)). If the model says
-something slightly different before each identical call, the lines alternate and neither rule fires.
-And it compares text exactly, so `limit=100` then `limit=101` looks like progress.
-
-**Why warn rather than stop?** The model may have a good reason, such as polling. `max_turns` is the
-hard limit behind it.
+The old version compared the last lines of a list in which the model's own words stood too. One different sentence
+before each call hid every repetition.
 
 ---
 
 ## Part 5: Change it yourself
 
-### Run read-only tools in parallel (tested)
-In `agent/agent.py`, add `import asyncio`, and put this before the `for tool_call in tool_calls:` loop:
-```python
-if len(tool_calls) > 1 and all(self._is_read_only(tc) for tc in tool_calls):
-    for tc in tool_calls:
-        yield AgentEvent.tool_call_start(tc.call_id, tc.name, tc.arguments)
-        self.session.loop_detector.record_action(
-            "tool_call", tool_name=tc.name, args=tc.arguments
-        )
-    results = await asyncio.gather(*(self._invoke(tc) for tc in tool_calls))
-    for tc, result in zip(tool_calls, results):
-        yield AgentEvent.tool_call_complete(tc.call_id, tc.name, result)
-        tool_call_results.append(
-            ToolResultMessage(tc.call_id, result.to_model_output(), not result.success)
-        )
-    tool_calls = []          # nothing left for the one-by-one loop below
-```
-And two small methods:
-```python
-def _is_read_only(self, tc: ToolCall) -> bool:
-    tool = self.session.tool_registry.get(tc.name)
-    return tool is not None and not tool.is_mutating(tc.arguments)
-
-async def _invoke(self, tc: ToolCall):
-    return await self.session.tool_registry.invoke(
-        tc.name, tc.arguments, self.config.cwd,
-        self.session.hook_system, self.session.approval_manager,
-    )
-```
-Result when tested: both reads started together and finished in 0.3 seconds, not 0.6.
-
-**Why only read-only tools?** Two edits to the same file at once could overwrite each other, and two
-approval questions cannot share one keyboard. `gather` returns results in the order you asked, not the
-order they finished, so ids always match.
-
-### Show token usage after each answer (tested)
-The event already has a place for it. At [`agent/agent.py:37`](../agent/agent.py#L37):
-```python
-yield AgentEvent.agent_end(final_response, self.session.context_manager.total_usage)
-```
-Then handle `AGENT_END` in `main.py`:
-```python
-elif event.type == AgentEventType.AGENT_END:
-    usage = event.data.get("usage")
-    if usage:
-        console.print(f"[muted]session tokens: {usage['prompt_tokens']} in, "
-                      f"{usage['completion_tokens']} out, {usage['cached_tokens']} cached[/muted]")
-```
-
-### Other changes
-
 | I want to… | Do this |
 |---|---|
 | Change the turn limit | `max_turns` in `config.toml` |
-| Stop on a loop instead of warning | At [`agent/agent.py:169`](../agent/agent.py#L169): yield an `agent_error` and `return` |
-| Add a spending limit | After `add_usage`, compare `total_usage.total_tokens` with a limit; yield an error and return |
+| Allow more or fewer repairs | `Limits.ALLOWED` in `agent/run.py` |
+| Handle a new way to stop | A name in `Stop`, a `case` in `next_step`. The test of all combinations fails until both exist |
+| Add a spending limit | In `Run._work`, compare `history.total_usage.total_tokens` with a limit and set a `STOPPED` outcome |
+| Show token usage after each answer | Handle `AGENT_END` in `main.py` and read `session.context_manager.total_usage` |
 
 ---
 
@@ -242,40 +159,36 @@ elif event.type == AgentEventType.AGENT_END:
 | Limit | Effect |
 |---|---|
 | No overall time limit on the main loop | A slow tool or model can keep you waiting. Ctrl+C works |
-| Tools run one after another | Slower than necessary. Recipe in Part 5 |
+| Tools run one after another | Slower than necessary |
 | No spending limit | `max_turns` is the only brake |
 
 ## Part 7: Interview questions
 
-**How does the agent know it is finished?** The reply has no tool calls. The model's silence about
-actions is the signal.
+**How does the agent know it is finished?** The reply has text, no tool calls, and the provider says it is complete.
+Without the third part, a reply that was cut off would count as an answer.
 
 **What if the model asks for a tool that does not exist?** The registry returns an error result naming
 it, and the model can recover. The UI shows a neutral panel, because an unknown tool has no kind.
 
 **Why save the assistant message before running tools?** The API needs the order: request, then result.
 
-**Why are results stored after all the tools finish, not one by one?** Either works. Grouping keeps
-the assistant message and its results together. The danger is stopping in between, which leaves a
-request with no answer. `close_open_tool_calls` repairs that.
+**Why are results stored one by one?** Stopping in between must not lose what was already done. They used to be stored
+together at the end. After Ctrl+C the model then read that a file was never written, although it was.
 
 **ReAct or plan-and-execute?** ReAct decides one step at a time, so it adapts well but can wander.
 Plan-and-execute makes a plan first, which is steadier but less flexible. This repo is ReAct with a
 `todos` tool, which gives the model a place to keep a plan.
 
 ## Recall check
-1. Name the seven phases of a turn.
-2. Why is `json.dumps` needed at [`agent/agent.py:101`](../agent/agent.py#L101)?
-3. What are the two loop rules?
-4. When is line 165 reached?
+1. Which three steps can `next_step` return?
+2. Why does an unknown finish reason not count as done?
+3. When is the same call no repetition?
+4. What makes sure that a run ends?
 
 <details><summary>Answers</summary>
 
-1. Make room, think, remember, finished?, act, observe, look after.
-2. The API expects JSON text. `str()` of a dictionary uses single quotes.
-3. Three identical actions in a row, or a cycle of length 2 or 3 repeated twice.
-4. Only when `max_turns` runs out.
+1. `RunTools`, `AskAgain`, `Finish`.
+2. Nobody would notice that something is missing. An error is noticed at once.
+3. When its result is different.
+4. Counters that only progress refills, and `max_turns` behind them.
 </details>
-
-**Sources:** [ReAct paper](https://arxiv.org/abs/2210.03629) ·
-[Anthropic, Building effective agents](https://www.anthropic.com/research/building-effective-agents)

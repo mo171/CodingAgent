@@ -24,7 +24,7 @@ This repo is a harness. The model is rented from an API and can be swapped in `c
 │ reads input, handles /commands, turns AgentEvents into screen   │
 └───────────────┬─────────────────────────────────▲───────────────┘
                 │ agent.run(message)              │ yields AgentEvent
-┌───────────────▼─────────────── agent/agent.py ──┴───────────────┐
+┌───────────────▼───────────────── agent/run.py ──┴───────────────┐
 │ THE LOOP: build context → call model → run tools → repeat       │
 └───────────────┬─────────────────────────────────────────────────┘
                 │ everything the loop needs hangs off one object
@@ -32,7 +32,6 @@ This repo is a harness. The model is rented from an API and can be swapped in `c
 │  client            talks to the model         client/           │
 │  context_manager   what the model sees        context/, prompts/│
 │  chat_compactor    summarises history         context/          │
-│  loop_detector     spots repetition           context/          │
 │  tool_registry     finds and runs tools       tools/            │
 │  discovery_manager loads custom tools         tools/discovery.py│
 │  mcp_manager       external tool servers      tools/mcp/        │
@@ -43,7 +42,7 @@ This repo is a harness. The model is rented from an API and can be swapped in `c
 ```
 
 **The one sentence to remember:** `Agent` is the behaviour, `Session` is the toolbox. `Agent` has
-one method that matters, the loop. `Session` builds and holds the nine services the loop uses.
+one method that matters, the loop. `Session` builds and holds the eight services the loop uses.
 
 Why split them? `/resume` needs to swap the whole state of a conversation while the agent keeps
 running. It does that with one line: `self.agent.session = session` at [`main.py:158`](../main.py#L158). If the state
@@ -104,9 +103,9 @@ Verified event order for this exact shape of request:
 
 ```
 LLMClient._stream_response   yields StreamEvent   raw chunks made tidy
-   └▶ chat_completion        yields StreamEvent   adds retries, turns errors into events
-        └▶ _agentic_loop     yields AgentEvent    adds tools, history, turns
-             └▶ Agent.run    yields AgentEvent    adds start, end and hooks
+   └▶ chat_completion        yields StreamEvent   names why it stopped
+        └▶ Run._work         yields AgentEvent    adds tools, history, turns, retries
+             └▶ Run.go       yields AgentEvent    adds start, hooks and the outcome
                   └▶ CLI._process_message         draws
 ```
 
@@ -138,7 +137,7 @@ The agent translates the first into the second. That is why changing provider ne
 | Conversation | `ContextManager._messages` | the session ends, unless you `/save` |
 | System prompt | `ContextManager._system_prompt` | fixed when the session starts |
 | Todo list | `TodosTool._todos` | the session ends |
-| Recent actions | `LoopDetector._history`, last 20 | the session ends |
+| Recent tool results | `Progress`, in the `Run` | the run ends |
 | MCP connections | `MCPManager._clients` | the session ends |
 | User memory | `user_memory.json` on disk | you delete it |
 | Saved sessions, checkpoints | JSON on disk | you delete them |

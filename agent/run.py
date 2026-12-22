@@ -1,0 +1,341 @@
+from __future__ import annotations
+import asyncio
+from collections import Counter
+from dataclasses import dataclass, field, replace
+import json
+import logging
+import random
+from time import monotonic
+from typing import AsyncGenerator
+
+from agent.events import AgentEvent
+from agent.outcome import Outcome, Status
+from agent.progress import Progress
+from agent.session import Session
+from client.response import (
+    RAW_ARGUMENTS_KEY,
+    StreamEventType,
+    TokenUsage,
+    ToolCall,
+)
+from client.stop import Stop
+from config.config import Config
+
+logger = logging.getLogger(__name__)
+
+CONTINUE_NOTE = (
+    "[Harness] Your last reply was cut off before its end. Continue exactly where it "
+    "stopped. Do not repeat anything. Work in smaller steps, and write large files in "
+    "several parts."
+)
+EMPTY_NOTE = (
+    "[Harness] Your last reply was empty. If the task is done, say what you did. "
+    "Otherwise go on."
+)
+CUT_CALL_NOTE = (
+    "[Harness] The arguments were cut off by the output limit. Send the call again with "
+    "less in it, for example a large file in several parts."
+)
+# Longer than this, and the user should know instead of waiting.
+LONGEST_WAIT_SEC = 60
+
+
+@dataclass
+class Turn:
+    """One request to the model and what came back."""
+
+    text: str = ""
+    calls: list[ToolCall] = field(default_factory=list)
+    stop: Stop = Stop.FAILED
+    finish_reason: str | None = None
+    error: str = ""
+    retry_after: float | None = None
+    usage: TokenUsage | None = None
+
+
+@dataclass(frozen=True)
+class RunTools:
+    pass
+
+
+@dataclass(frozen=True)
+class AskAgain:
+    wait: float = 0
+    note: str | None = None
+
+
+@dataclass(frozen=True)
+class Finish:
+    outcome: Outcome
+
+
+Step = RunTools | AskAgain | Finish
+
+
+class Limits:
+    """How often a problem may happen before the run ends. Only progress refills them,
+    so a run cannot go on forever without getting anywhere."""
+
+    ALLOWED = {Stop.CUT_OFF: 3, Stop.EMPTY: 2, Stop.RETRYABLE: 3}
+
+    def __init__(self) -> None:
+        self._used: Counter[Stop] = Counter()
+
+    def use(self, problem: Stop) -> int | None:
+        """Which time this is, starting with 1, or None if it was once too often."""
+        if self._used[problem] >= self.ALLOWED[problem]:
+            return None
+        self._used[problem] += 1
+        return self._used[problem]
+
+    def refill(self) -> None:
+        self._used.clear()
+
+
+def next_step(turn: Turn, limits: Limits) -> Step:
+    """What happens after a reply. The only place that decides it."""
+
+    def fail(reason: str) -> Finish:
+        return Finish(Outcome(Status.FAILED, reason))
+
+    match turn.stop:
+        case Stop.TOOL_CALLS:
+            return RunTools()
+
+        case Stop.DONE:
+            return Finish(Outcome(Status.COMPLETED, answer=turn.text))
+
+        case Stop.CUT_OFF:
+            # The complete calls can run. The one that was cut off gets an error.
+            if turn.calls:
+                return RunTools()
+            if limits.use(Stop.CUT_OFF):
+                return AskAgain(note=CONTINUE_NOTE)
+            reason = "The reply was cut off again and again, probably by the output limit"
+            return Finish(Outcome(Status.STOPPED, reason))
+
+        case Stop.EMPTY:
+            time = limits.use(Stop.EMPTY)
+            if time:
+                return AskAgain(note=EMPTY_NOTE if time == 1 else None)
+            return fail("The model only gave empty replies")
+
+        case Stop.RETRYABLE:
+            # What was shown cannot be taken back, so a new try would repeat it.
+            time = None if turn.text else limits.use(Stop.RETRYABLE)
+            wait = turn.retry_after
+            if time is None or (wait or 0) > LONGEST_WAIT_SEC:
+                return fail(turn.error or "The model provider failed")
+            if wait is None:
+                wait = 2 ** (time - 1) * random.uniform(1, 1.25)
+            return AskAgain(wait=wait)
+
+        case Stop.FILTERED:
+            return fail(
+                "The provider's content filter stopped the reply. Trying again will "
+                "hardly help. Say it differently"
+            )
+
+        case Stop.OVERFLOW | Stop.AUTH | Stop.FAILED:
+            return fail(turn.error or f"Unknown finish reason: {turn.finish_reason}")
+
+    raise ValueError(f"No decision for {turn.stop}")
+
+
+async def pause(seconds: float) -> None:
+    await asyncio.sleep(seconds)
+
+
+class Run:
+    """Works on one message of the user until there is an outcome."""
+
+    def __init__(self, config: Config, session: Session):
+        self.config = config
+        self.session = session
+        self.history = session.context_manager
+        self.trace = session.trace
+        self.limits = Limits()
+        self.progress = Progress()
+        self._outcome: Outcome | None = None
+
+    async def go(self, message: str) -> AsyncGenerator[AgentEvent, None]:
+        """The events of the run. The last one is always agent_end with the outcome,
+        unless the run is cancelled."""
+        hooks = self.session.hook_system
+        self.trace.write("run", message=message, model=self.config.model_name)
+        try:
+            await hooks.trigger_before_agent(message)
+            yield AgentEvent.agent_start(message)
+            self.history.close_open_tool_calls()
+            self.history.add_user_message(message)
+
+            async for event in self._work():
+                yield event
+            outcome = self._outcome or Outcome(Status.FAILED, "It ended undecided")
+        except asyncio.CancelledError:
+            self.trace.write("end", status=Status.CANCELLED)
+            raise
+        except Exception as e:
+            logger.exception("The run crashed")
+            outcome = Outcome(Status.FAILED, f"Internal error: {type(e).__name__}: {e}")
+
+        self.trace.write(
+            "end", status=outcome.status, reason=outcome.reason, answer=outcome.answer
+        )
+        if outcome.status is Status.FAILED:
+            await hooks.trigger_on_error(RuntimeError(outcome.reason))
+        if not outcome.completed:
+            yield AgentEvent.agent_error(outcome.reason)
+        await hooks.trigger_after_agent(message, outcome.answer, outcome.status.value)
+        yield AgentEvent.agent_end(outcome)
+
+    async def _work(self) -> AsyncGenerator[AgentEvent, None]:
+        """Ask the model and do what it says, until next_step() has an outcome."""
+        max_turns = self.config.max_turns
+        answer = ""  # a reply that was cut off arrives in several parts
+
+        for _ in range(max_turns):
+            self.session.increment_turn()
+            await self._make_room()
+
+            turn = Turn()
+            async for event in self._ask(turn):
+                yield event
+            self._remember(turn)
+            if turn.text:
+                yield AgentEvent.text_complete(turn.text)
+
+            step = next_step(turn, self.limits)
+            if isinstance(step, Finish):
+                if step.outcome.completed:
+                    full_answer = answer + turn.text
+                    self._outcome = replace(step.outcome, answer=full_answer)
+                else:
+                    self._outcome = step.outcome
+                self.history.prune_tool_outputs()
+                return
+
+            if isinstance(step, RunTools):
+                answer = ""
+                async for event in self._run_tools(turn):
+                    yield event
+                reason = self.progress.end_turn()
+                if reason:
+                    self._outcome = Outcome(Status.STOPPED, f"No progress: {reason}")
+                    return
+                if self.progress.moved:
+                    self.limits.refill()
+                self.history.prune_tool_outputs()
+                continue
+
+            answer += turn.text
+            self.trace.write("again", why=turn.stop, wait=step.wait, error=turn.error)
+            if step.note:
+                self.history.add_user_message(step.note)
+            if step.wait:
+                await pause(step.wait)
+
+        reason = f"Maximum turns ({max_turns}) reached"
+        self._outcome = Outcome(Status.STOPPED, reason)
+
+    async def _make_room(self) -> None:
+        if not self.history.needs_compression():
+            return
+
+        summary, usage = await self.session.chat_compactor.compress(self.history)
+        self.trace.write("summary", text=summary)
+        if summary:
+            self.history.replace_with_summary(summary)
+            self.history.add_usage(usage)
+
+    async def _ask(self, turn: Turn) -> AsyncGenerator[AgentEvent, None]:
+        """One request. Fills in `turn` and passes the text on while it arrives."""
+        messages = self.history.get_messages()
+        characters = len(json.dumps(messages))
+        self.trace.write("request", messages=len(messages), characters=characters)
+        started = monotonic()
+
+        async for event in self.session.client.chat_completion(
+            messages, tools=self.session.tool_registry.get_schemas() or None
+        ):
+            if event.type == StreamEventType.TEXT_DELTA and event.text_delta:
+                turn.text += event.text_delta.content
+                yield AgentEvent.text_delta(event.text_delta.content)
+            elif event.type == StreamEventType.TOOL_CALL_COMPLETE and event.tool_call:
+                turn.calls.append(event.tool_call)
+            elif event.type == StreamEventType.ERROR:
+                turn.stop = event.stop
+                turn.error = event.error or "Unknown error occurred."
+                turn.retry_after = event.retry_after
+            elif event.type == StreamEventType.MESSAGE_COMPLETE:
+                turn.stop = event.stop
+                turn.finish_reason = event.finish_reason
+                turn.usage = event.usage
+
+        self.trace.write(
+            "reply",
+            stop=turn.stop,
+            text=turn.text,
+            calls=[{"name": c.name, "arguments": c.arguments} for c in turn.calls],
+            finish_reason=turn.finish_reason,
+            error=turn.error or None,
+            usage=turn.usage.__dict__ if turn.usage else None,
+            seconds=round(monotonic() - started, 2),
+        )
+
+    def _remember(self, turn: Turn) -> None:
+        # Never a reply without content: the API would reject the next request. And
+        # never calls that will not run: they would stay without an answer.
+        calls = turn.calls if turn.stop in {Stop.TOOL_CALLS, Stop.CUT_OFF} else []
+        if turn.text or calls:
+            self.history.add_assistant_message(
+                turn.text or None,
+                [
+                    {
+                        "id": call.call_id,
+                        "type": "function",
+                        "function": {
+                            "name": call.name,
+                            "arguments": json.dumps(call.arguments),
+                        },
+                    }
+                    for call in calls
+                ],
+            )
+        if turn.usage:
+            self.history.set_latest_usage(turn.usage)
+            self.history.add_usage(turn.usage)
+
+    async def _run_tools(self, turn: Turn) -> AsyncGenerator[AgentEvent, None]:
+        self.progress.start_turn()
+
+        for call in turn.calls:
+            yield AgentEvent.tool_call_start(call.call_id, call.name, call.arguments)
+
+            started = monotonic()
+            result = await self.session.tool_registry.invoke(
+                call.name,
+                call.arguments,
+                self.config.cwd,
+                self.session.hook_system,
+                self.session.approval_manager,
+            )
+
+            notes = [self.progress.record(call.name, call.arguments, result)]
+            if turn.stop is Stop.CUT_OFF and RAW_ARGUMENTS_KEY in call.arguments:
+                notes.append(CUT_CALL_NOTE)
+            # At once, so that Ctrl+C during the next call cannot lose it.
+            self.history.add_tool_result(
+                call.call_id,
+                "\n\n".join([result.to_model_output(), *filter(None, notes)]),
+            )
+            self.trace.write(
+                "tool",
+                name=call.name,
+                success=result.success,
+                output=result.to_model_output(),
+                notes=[note for note in notes if note],
+                seconds=round(monotonic() - started, 2),
+            )
+
+            yield AgentEvent.tool_call_complete(call.call_id, call.name, result)

@@ -69,6 +69,7 @@ class SubagentTool(Tool):
     async def execute(self, invocation: ToolInvocation) -> ToolResult:
         from agent.agent import Agent
         from agent.events import AgentEventType
+        from agent.outcome import Outcome, Status
 
         params = SubagentParams(**invocation.params)
         if not params.goal:
@@ -101,12 +102,11 @@ class SubagentTool(Tool):
         """
 
         tool_calls = []
-        final_response = None
-        error = None
-        terminate_response = "goal"
+        last_text = ""
+        outcome: Outcome | None = None
 
         async def run_agent() -> None:
-            nonlocal final_response, error, terminate_response
+            nonlocal last_text, outcome
 
             async with Agent(
                 subagent_config,
@@ -116,38 +116,32 @@ class SubagentTool(Tool):
                     if event.type == AgentEventType.TOOL_CALL_START:
                         tool_calls.append(event.data.get("name"))
                     elif event.type == AgentEventType.TEXT_COMPLETE:
-                        final_response = event.data.get("content")
+                        last_text = event.data.get("content")
                     elif event.type == AgentEventType.AGENT_END:
-                        if final_response is None:
-                            final_response = event.data.get("response")
-                    elif event.type == AgentEventType.AGENT_ERROR:
-                        terminate_response = "error"
-                        error = event.data.get("error", "Unknown")
-                        final_response = f"Sub-agent error: {error}"
+                        outcome = event.data.get("outcome")
 
         try:
             # Also stops a model call or tool that never returns.
             await asyncio.wait_for(run_agent(), self.definition.timeout_seconds)
         except asyncio.TimeoutError:
-            terminate_response = "timeout"
-            final_response = "Sub-agent timed out"
+            seconds = f"{self.definition.timeout_seconds:g}"
+            outcome = Outcome(Status.STOPPED, f"timed out after {seconds} seconds")
         except Exception as e:
-            terminate_response = "error"
-            error = str(e)
-            final_response = f"Sub-agent failed: {e}"
+            outcome = Outcome(Status.FAILED, f"{type(e).__name__}: {e}")
+        if outcome is None:
+            outcome = Outcome(Status.FAILED, "it ended without an outcome")
 
-        result = f"""Sub-agent '{self.definition.name}' completed. 
-        Termination: {terminate_response}
-        Tools called: {', '.join(tool_calls) if tool_calls else 'None'}
-
-        Result:
-        {final_response or 'No response'}
-        """
-
-        if error:
-            return ToolResult.error_result(result)
-
-        return ToolResult.success_result(result)
+        name = self.definition.name
+        called = f"Tools called: {', '.join(tool_calls) or 'None'}"
+        if outcome.completed:
+            return ToolResult.success_result(
+                f"Sub-agent '{name}' completed. {called}\n\nResult:\n{outcome.answer}"
+            )
+        # What it found so far may help, but it is not an answer.
+        return ToolResult.error_result(
+            f"Sub-agent '{name}' {outcome.status.value}: {outcome.reason}",
+            output=f"{called}\n\nLast words:\n{last_text or 'None'}",
+        )
 
 
 CODEBASE_INVESTIGATOR = SubagentDefinition(

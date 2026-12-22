@@ -8,6 +8,7 @@ import tempfile
 from types import SimpleNamespace
 from typing import Any, Callable
 import unittest
+from unittest import mock
 
 os.environ["API_KEY"] = "test-key"
 os.environ["MODEL"] = "test/model"
@@ -81,6 +82,9 @@ class FakeModel:
     A reply is a list of chunks, a full response, or an exception to raise. An
     exception inside a list is raised in the middle of the stream. Instead of a list
     of replies, a function can answer: it gets the request and returns the reply.
+
+    Like a real provider it always says why it stopped, unless the reply does. An
+    error at the end of the list repeats: the provider stays down.
     """
 
     def __init__(self, replies: list[Any] | Callable[[dict[str, Any]], Any]):
@@ -92,7 +96,12 @@ class FakeModel:
     async def create(self, **kwargs):
         # A copy, because the agent keeps changing the same message list.
         self.requests.append(json.loads(json.dumps(kwargs)))
-        reply = self.answer(self.requests[-1]) if self.answer else self.replies.pop(0)
+        if self.answer:
+            reply = self.answer(self.requests[-1])
+        elif len(self.replies) == 1 and isinstance(self.replies[0], Exception):
+            reply = self.replies[0]
+        else:
+            reply = self.replies.pop(0)
 
         if isinstance(reply, BaseException):
             raise reply
@@ -101,10 +110,18 @@ class FakeModel:
         return reply
 
     async def _stream(self, chunks: list[Any]):
+        reason = "stop"
         for chunk in chunks:
             if isinstance(chunk, BaseException):
                 raise chunk
+            for choice in chunk.choices:
+                if choice.delta.tool_calls:
+                    reason = "tool_calls"
+                if choice.finish_reason:
+                    reason = None
             yield chunk
+        if reason:
+            yield finish(reason)
 
     async def close(self):
         pass
@@ -144,6 +161,11 @@ class AgentTestCase(unittest.IsolatedAsyncioTestCase):
         self.data = self.root / "data"
         self.cwd.mkdir()
         self.data.mkdir()
+
+        # The agent waits before it tries again. The tests do not.
+        patcher = mock.patch("agent.run.pause", mock.AsyncMock())
+        self.pause = patcher.start()
+        self.addCleanup(patcher.stop)
 
     def config(self, **settings) -> Config:
         return Config(**{"cwd": self.cwd, "data_dir": self.data, **settings})

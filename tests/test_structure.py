@@ -148,7 +148,7 @@ PROCESS_STARTERS = {
     "utils/files.py:_ask_git",
 }
 MODEL_CALLERS = {
-    "agent/agent.py:Agent._agentic_loop",
+    "agent/run.py:Run._ask",
     "client/llm_client.py:LLMClient._non_stream_response",
     "client/llm_client.py:LLMClient._stream_response",
     "context/compaction.py:ChatCompactor.compress",

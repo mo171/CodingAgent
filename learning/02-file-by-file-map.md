@@ -38,14 +38,22 @@ because `final_response` is set there.
 
 ## `agent/`: behaviour and lifetime
 
-### `agent/agent.py` (193 lines)
-**Job:** the loop. The most important file in the repo. Course: [05](05-agent-and-react-loop.md).
+### `agent/run.py`
+**Job:** works on one message until there is an outcome. The most important file in the repo. Course: [05](05-agent-and-react-loop.md).
 
-| Where | Symbol | Notes |
-|---|---|---|
-| [`agent/agent.py:22`](../agent/agent.py#L22) | `run` | Adds the user message, wraps the loop with start, end and hooks. |
-| [`agent/agent.py:39`](../agent/agent.py#L39) | `_agentic_loop` | Think, act, observe, up to `max_turns` times. |
-| [`agent/agent.py:180-193`](../agent/agent.py#L180-L193) | `__aenter__`, `__aexit__` | Connects things on entry, closes the HTTP client and MCP servers on exit. |
+| Symbol | Notes |
+|---|---|
+| `next_step` | What happens after a reply. The only place that decides it. |
+| `Limits` | How often a problem may happen before the run ends. |
+| `Run.go` | Start, hooks, the one exit with the outcome. |
+| `Run._work` | Ask, remember, decide, up to `max_turns` times. |
+| `Run._ask`, `_run_tools` | One request, and the tools it asked for. |
+
+### `agent/outcome.py`, `agent/progress.py`, `agent/trace.py`
+How a run ended. Whether it goes in circles. What happened, written to `data_dir/traces`.
+
+### `agent/agent.py`
+**Job:** the door for callers: `run`, and `__aenter__` and `__aexit__`, which connect and close things.
 
 ### `agent/session.py` (82 lines)
 **Job:** builds and holds all the services of one conversation.
@@ -77,9 +85,12 @@ data; `PersistenceManager` ([`agent/persistence.py:48`](../agent/persistence.py#
 |---|---|---|
 | [`client/llm_client.py:73`](../client/llm_client.py#L73) | `get_client` | Creates `AsyncOpenAI` on first use, then reuses it. |
 | [`client/llm_client.py:86`](../client/llm_client.py#L86) | `_build_tools` | Wraps each schema as `{"type": "function", "function": …}`. |
-| [`client/llm_client.py:105`](../client/llm_client.py#L105) | `chat_completion` | Public method. Retries, and turns failures into `ERROR` events. |
+| [`client/llm_client.py:105`](../client/llm_client.py#L105) | `chat_completion` | Public method. One request. Failures become `ERROR` events. |
 | [`client/llm_client.py:195`](../client/llm_client.py#L195) | `_stream_response` | Parses chunks and joins tool arguments that arrive in fragments. |
 | [`client/llm_client.py:291`](../client/llm_client.py#L291) | `_non_stream_response` | Used only for compaction. |
+
+### `client/stop.py`
+**Job:** names why the model stopped, for every finish reason and every error.
 
 ### `client/response.py` (97 lines)
 **Job:** the data types for model output: `TextDelta`, `TokenUsage`, `ToolCall`, `ToolCallDelta`,
@@ -105,13 +116,9 @@ turns the model's JSON string into a dictionary.
 **Job:** asks the model to summarise the conversation. `compress` returns `(summary, usage)`, or
 `(None, None)` if anything goes wrong, so a failed summary never breaks the agent.
 
-### `context/loop_detector.py` (49 lines)
-**Job:** remembers the last 20 actions and reports three identical ones, or a repeating cycle.
-
 ### `prompts/system.py` (344 lines)
 **Job:** every word of instruction. `get_system_prompt` ([`prompts/system.py:7`](../prompts/system.py#L7)) joins up to nine
-sections. Also holds the compaction prompt ([`prompts/system.py:301`](../prompts/system.py#L301)) and the loop-breaker prompt
-([`prompts/system.py:330`](../prompts/system.py#L330)).
+sections. Also holds the compaction prompt ([`prompts/system.py:301`](../prompts/system.py#L301)).
 **Change it when:** you want different behaviour. No other file gives so much effect per character.
 
 ---

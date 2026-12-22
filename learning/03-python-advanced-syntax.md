@@ -25,7 +25,7 @@ at the same time. It does **not** make CPU work faster.
 ### Async generators cannot `yield from`
 That is why [`agent/agent.py:30-31`](../agent/agent.py#L30-L31) re-yields by hand:
 ```python
-async for event in self._agentic_loop():
+async for event in self._work():
     yield event
 ```
 They also cannot `return value`. A bare `return` ends them ([`agent/agent.py:123`](../agent/agent.py#L123)). That is why the
@@ -198,8 +198,6 @@ now has an empty `__init__.py`, which makes it a regular package, so ours is fou
 | Idiom | Where | What it does |
 |---|---|---|
 | `*([x, ""] if x else [])` | [`main.py:45`](../main.py#L45) | Adds items to a list only if there is something to add |
-| `deque(maxlen=20)` | [`context/loop_detector.py:9`](../context/loop_detector.py#L9) | A list that forgets its oldest item by itself |
-| `recent[:n] == recent[n:]` | [`context/loop_detector.py:43`](../context/loop_detector.py#L43) | Are the two halves equal? That is a cycle |
 | `folders[:] = kept` | [`utils/files.py:80`](../utils/files.py#L80) | Changes the list **in place**, so `os.walk` skips those folders. `folders = kept` would do nothing |
 | `key=lambda p: (not p.is_dir(), p.name.lower())` | [`tools/builtin/list_dir.py:33`](../tools/builtin/list_dir.py#L33) | Folders first, because `False` sorts before `True` |
 | `raise X(...) from e` | [`config/loader.py:45`](../config/loader.py#L45) | Keeps the original error attached |

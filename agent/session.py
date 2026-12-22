@@ -5,7 +5,6 @@ from agent.trace import Trace
 from client.llm_client import LLMClient
 from config.config import Config
 from context.compaction import ChatCompactor
-from context.loop_detector import LoopDetector
 from context.manager import ContextManager
 from hooks.hook_system import HookSystem
 from safety.approval import ApprovalManager
@@ -31,7 +30,6 @@ class Session:
             self.config.approval,
             self.config.cwd,
         )
-        self.loop_detector = LoopDetector()
         self.hook_system = HookSystem(config)
         self.session_id = str(uuid.uuid4())
         self.trace = Trace(config, self.session_id)

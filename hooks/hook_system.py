@@ -121,12 +121,14 @@ class HookSystem:
         self,
         user_message: str,
         agent_response: str | None,
+        status: str,
     ) -> None:
         env = self._build_env(
             HookTrigger.AFTER_AGENT,
             user_message=user_message,
         )
         env["AI_AGENT_RESPONSE"] = self._env_value(agent_response)
+        env["AI_AGENT_STATUS"] = status
 
         for hook in self.hooks:
             if hook.trigger == HookTrigger.AFTER_AGENT:

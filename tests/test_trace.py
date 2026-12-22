@@ -44,7 +44,7 @@ class TraceTests(AgentTestCase):
         self.assertIn("hello", tool["output"])
         self.assertIn("seconds", tool)
         self.assertEqual(last_reply["finish_reason"], "stop")
-        self.assertEqual(end["response"], "Done")
+        self.assertEqual((end["status"], end["answer"]), ("completed", "Done"))
         self.assertTrue(all("time" in line for line in lines))
 
     async def test_errors_and_summaries_are_in_it(self):
@@ -57,12 +57,16 @@ class TraceTests(AgentTestCase):
         )
         lines = {line["event"]: line for line in self.lines()}
         self.assertEqual(lines["summary"]["text"], "SHORT")
-        self.assertIn("model is down", lines["error"]["error"])
+        self.assertIn("model is down", lines["reply"]["error"])
+        self.assertEqual(lines["again"]["why"], "retryable")
+        self.assertEqual(lines["end"]["status"], "failed")
+        self.assertIn("model is down", lines["end"]["reason"])
 
     async def test_ctrl_c_is_in_it(self):
         with self.assertRaises(asyncio.CancelledError):
             await self.run_agent([[text("Hm"), asyncio.CancelledError()]])
-        self.assertEqual(self.lines()[-1]["event"], "cancelled")
+        last = self.lines()[-1]
+        self.assertEqual((last["event"], last["status"]), ("end", "cancelled"))
 
     async def test_the_key_is_never_in_it(self):
         config = self.config(model=ModelConfig(name="test/model", api_key="sk-se\"cret"))

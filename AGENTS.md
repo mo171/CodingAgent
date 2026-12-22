@@ -1,6 +1,6 @@
 # Working on this code
 
-A coding agent in async Python: the loop in `agent/`, the history in `context/`, the tools in `tools/`.
+A coding agent in async Python: the loop in `agent/run.py`, the history in `context/`, the tools in `tools/`.
 
 ## Before you change something
 
@@ -17,7 +17,9 @@ Most faults here came back because a job was done in several places and a fix re
 | Write files | `utils/paths.py`. The agent's own data has its own few places |
 | Start processes | `utils/process.py`, `utils/files.py` |
 | Change the history | `context/manager.py` |
-| Ask the model | `agent/agent.py`, `context/compaction.py`, through `client/llm_client.py` |
+| Ask the model | `agent/run.py`, `context/compaction.py`, through `client/llm_client.py` |
+| Name why the model stopped | `client/stop.py` |
+| Decide whether a run goes on or ends | `next_step` in `agent/run.py` |
 
 If that test fails after your change, use the owner. Do not add an exception to make it pass.
 

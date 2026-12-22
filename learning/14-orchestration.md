@@ -7,16 +7,16 @@ tell these stories from memory, with file names, you own the repo.
 
 ## 1. The conductor and the orchestra
 
-**`_agentic_loop` is the conductor.** It plays no instrument. It does not read files, count tokens, judge
+**`Run` is the conductor.** It plays no instrument. It does not read files, count tokens, judge
 safety or draw. It only decides *who plays next*:
 
 ```
-                          ┌──────────── _agentic_loop ────────────┐
-                          │            (agent/agent.py)           │
+                          ┌──────────────── Run ──────────────────┐
+                          │             (agent/run.py)            │
                           └┬───────┬────────┬────────┬───────┬────┘
         "what does it see?"│       │"think" │"act"   │"stuck?"│"too big?"
                            ▼       ▼        ▼        ▼        ▼
-                    ContextManager LLMClient Registry LoopDetector ChatCompactor
+                    ContextManager LLMClient Registry  Progress    ChatCompactor
                            ▲                 │
                            │      ┌──────────┼───────────┬──────────────┐
                     prompts/system │          │           │              │
@@ -24,7 +24,7 @@ safety or draw. It only decides *who plays next*:
                                                          │   built-in · custom · MCP · subagent
                                                          ▼                           │
                                                    TUI asks you                      ▼
-                                                                          another _agentic_loop
+                                                                          another Run
 ```
 
 Three ideas let this stay small:
@@ -50,11 +50,10 @@ changing what the model sees next.
 | 3 | `ContextManager.get_messages` | nothing: reads the history |
 | 4 | `LLMClient.chat_completion` → events → `TUI` | the screen |
 | 5 | `ContextManager.add_assistant_message` | + 1 message |
-| 6 | no tool calls? usage, prune, **return** | |
-| 7 | for each call: `LoopDetector.record_action` | + 1 action |
+| 6 | `next_step`: finish, ask again, or go on with the tools | perhaps + 1 note, or the outcome |
 | 8 | `ToolRegistry.invoke`: validate → `HookSystem` → `ApprovalManager` → tool → `HookSystem` | the outside world |
-| 9 | `ContextManager.add_tool_result` | + 1 message per call |
-| 10 | `LoopDetector.check_for_loop` | perhaps + 1 warning |
+| 9 | `Progress.record`, then `ContextManager.add_tool_result` | + 1 message per call, perhaps with a warning |
+| 10 | `Progress.end_turn` | perhaps the outcome *stopped* |
 | 11 | `set_latest_usage`, `prune_tool_outputs` | perhaps old results emptied |
 
 Then back to 0.
@@ -150,9 +149,10 @@ days, user memory handles everything after.
 | The model writes bad arguments | `validate_params` | An error result | Yes, the model retries |
 | A tool raises | `invoke`, [`tools/registry.py:146`](../tools/registry.py#L146) | `Internal error: …` | Yes |
 | You say no | `ApprovalManager` | `User rejected the operation` | Yes, the model tries another way |
-| Rate limit | `LLMClient` | Waits 1, 2, 4 seconds | Yes, if it recovers |
-| The API fails for good | `LLMClient` | `on_error` hooks, `ERROR` event → red text | This request ends. The history stays valid |
-| The model repeats itself | `LoopDetector` | A warning message | Yes, with advice |
+| Rate limit, server error | `next_step` | Waits 1, 2, 4 seconds | Yes, if it recovers |
+| The API fails for good | `next_step` | `on_error` hooks, `ERROR` event → red text | This request ends. The history stays valid |
+| The model repeats itself | `Progress` | A warning, then *stopped* | Until the 5th time |
+| The reply is cut off or empty | `next_step` | Asked to go on | 3 times, or twice |
 | It never finishes | `max_turns` | Error event | Stops |
 | You press Ctrl+C | `CLI._handle_ctrl_c` | The request's task is cancelled and its processes are stopped | Back to the prompt |
 | Summarising fails | `ChatCompactor` | Carries on with the full history | Yes |

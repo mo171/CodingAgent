@@ -37,7 +37,7 @@ Typical uses: format after each edit, log every action, send a notification, ref
 | `before_agent` | When you send a message ([`agent/agent.py:23`](../agent/agent.py#L23)) | `AI_AGENT_USER_MESSAGE` |
 | `before_tool` | After validation, **before** approval ([`tools/registry.py:102`](../tools/registry.py#L102)) | `AI_AGENT_TOOL_NAME`, `AI_AGENT_TOOL_PARAMS` |
 | `after_tool` | After every tool, including failures ([`tools/registry.py:153`](../tools/registry.py#L153)) | those, plus `AI_AGENT_TOOL_RESULT` |
-| `after_agent` | When the run has ended, however it ended ([`agent/run.py`](../agent/run.py)) | message, `AI_AGENT_STATUS` (`completed`, `stopped` or `failed`), and `AI_AGENT_RESPONSE` if completed |
+| `after_agent` | When the run has ended, however it ended ([`agent/run.py`](../agent/run.py)) | message, `AI_AGENT_STATUS` (`completed`, `stopped` or `failed`), `AI_AGENT_VERIFIED` (`yes`, `no`, or empty if there was nothing to verify), and `AI_AGENT_RESPONSE` if completed |
 | `on_error` | When the run failed ([`agent/run.py`](../agent/run.py)) | `AI_AGENT_ERROR` |
 
 Every hook also gets `AI_AGENT_TRIGGER` and `AI_AGENT_CWD`. Verified order for one request with one tool:

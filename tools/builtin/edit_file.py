@@ -96,7 +96,7 @@ class EditTool(Tool):
             return ToolResult.error_result(str(e))
 
         old = edit.before.content if edit.before else None
-        problem = workspace.describe_error(edit.path, old, edit.content)
+        problem = workspace.finish_change(edit.path, old, edit.content)
         notes = [problem] if problem else []
 
         if edit.before is None:

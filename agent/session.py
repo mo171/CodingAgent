@@ -13,6 +13,7 @@ from tools.builtin.memory import load_user_memory
 from tools.discovery import ToolDiscoveryManager
 from tools.mcp.mcp_manager import MCPManager
 from tools.registry import create_default_registry
+from workspace.checks import find_checks
 
 
 class Session:
@@ -36,6 +37,7 @@ class Session:
         self.updated_at = datetime.now()
 
         self.turn_count = 0
+        self._checks: list[str] | None = None
 
     async def initialize(self) -> None:
         await self.mcp_manager.initialize()
@@ -43,10 +45,22 @@ class Session:
 
         self.discovery_manager.discover_all()
         prompt = get_system_prompt(
-            self.config, self._load_memory(), self.tool_registry.get_tools()
+            self.config,
+            self._load_memory(),
+            self.tool_registry.get_tools(),
+            self.checks,
         )
         results = ResultStore(self.config, self.session_id)
         self.conversation = Conversation(self.config, prompt, results)
+
+    @property
+    def checks(self) -> list[str]:
+        """How this project is tested. What the user wrote down wins over a guess."""
+        if self.config.checks is not None:
+            return self.config.checks
+        if self._checks is None:
+            self._checks = find_checks(self.tool_registry.workspace.root)
+        return self._checks
 
     @property
     def open_todos(self) -> list[str]:

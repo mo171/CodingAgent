@@ -145,6 +145,11 @@ class Config(BaseModel):
     developer_instructions: str | None = None
     user_instructions: str | None = None
 
+    # Commands that test this project. Found from its files if left out.
+    checks: list[str] | None = None
+    # For comparing the two prompts with evals/run_tasks.py. One of them will go.
+    short_prompt: bool = False
+
     # What the project brought along and the user has not allowed. See safety/trust.py
     untrusted: dict[str, Any] = Field(default_factory=dict, exclude=True)
 

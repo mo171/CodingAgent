@@ -11,6 +11,7 @@ import hashlib
 import logging
 import os
 from pathlib import Path
+from typing import Awaitable, TypeVar
 
 from config.config import Config
 from config.loader import AGENT_MD_FILES
@@ -20,6 +21,8 @@ from workspace.command import CommandResult, run_command
 from workspace.syntax import check_syntax, find_new_error
 
 logger = logging.getLogger(__name__)
+
+T = TypeVar("T")
 
 # Watching takes about 0.15 seconds for 5,000 files, before and after a command.
 MAX_WATCHED_FILES = 30_000
@@ -62,11 +65,30 @@ class FileChanges:
     known: bool = True
 
 
+@dataclass(frozen=True)
+class Changed:
+    """Files were changed, by a tool or by a command."""
+
+    files: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Ran:
+    """A command came to an end."""
+
+    command: str
+    exit_code: int | None  # None if it was stopped
+    errors: str = ""
+
+
 class Workspace:
     def __init__(self, config: Config):
         self.root = Path(config.cwd).resolve()
         self._seen: dict[str, _Seen] = {}
         self._instructions_shown: set[Path] = set()
+        # What really happened, in this order. Only added to.
+        self.facts: list[Changed | Ran] = []
+        self.broken: dict[str, str] = {}  # files that do not parse -> the error
 
     # ── Reading ───────────────────────────────────────────
 
@@ -142,21 +164,49 @@ class Workspace:
         known = set(range(1, total + 1)) if knew_all else set()
         self._seen[_key(path)] = _Seen(_digest(data), total, known)
 
-    def describe_error(self, path: Path, old: str | None, new: str) -> str | None:
-        """A note about a syntax error that this change brought in."""
+    def finish_change(self, path: Path, old: str | None, new: str) -> str | None:
+        """Write down that a file was changed. Returns a note if that broke it."""
+        name = str(path)
+        if path.is_relative_to(self.root):
+            name = path.relative_to(self.root).as_posix()
         error = find_new_error(path.name, old, new)
+        self._write_down(FileChanges([name], errors={name: error} if error else {}))
         if error is None:
             return None
         return f"[Harness] Syntax error in {path.name}, {error}. The change is saved."
+
+    def _write_down(self, changes: FileChanges) -> None:
+        files = (*changes.changed, *changes.deleted)
+        if not files:
+            return
+        for file in files:
+            self.broken.pop(file, None)
+        self.broken.update(changes.errors)
+        self.facts.append(Changed(files))
+
+    def adopt(self, other: Workspace) -> None:
+        """Take over what a sub-agent did in a workspace of its own."""
+        self.facts += other.facts
+        self.broken.update(other.broken)
 
     # ── Commands ──────────────────────────────────────────
 
     async def run(
         self, command: str, cwd: Path, env: dict[str, str], timeout: float
     ) -> tuple[CommandResult, FileChanges]:
+        result, changes = await self.watch(run_command(command, cwd, env, timeout))
+        # What a check itself writes, such as a report, does not make it outdated. So
+        # the command comes after its changes.
+        errors = result.stderr[-2_000:] + result.stdout[-2_000:]
+        self.facts.append(Ran(command, result.exit_code, errors))
+        return result, changes
+
+    async def watch(self, work: Awaitable[T]) -> tuple[T, FileChanges]:
+        """Do something nobody can look into, and find out what it did to the files."""
         before = await asyncio.to_thread(self._take_snapshot)
-        result = await run_command(command, cwd, env, timeout)
+        result = await work
         changes = await asyncio.to_thread(self._compare, before)
+        self._write_down(changes)
         return result, changes
 
     def _take_snapshot(self) -> dict[str, tuple[int, int]] | None:

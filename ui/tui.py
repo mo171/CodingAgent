@@ -92,7 +92,7 @@ class TUI:
             "list_dir": ["path", "include_hidden"],
             "grep": ["path", "glob", "output_mode", "case_insensitive", "pattern"],
             "glob": ["path", "pattern"],
-            "todos": ["id", "action", "content"],
+            "todos": ["items"],
             "memory": ["action", "key", "value"],
         }
 

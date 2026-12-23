@@ -6,6 +6,7 @@ from safety.effects import Effects
 from tools.base import Tool, ToolInvocation, ToolKind, ToolResult
 from dataclasses import dataclass
 from pydantic import BaseModel, Field
+from workspace.workspace import Workspace
 
 
 class SubagentParams(BaseModel):
@@ -109,14 +110,16 @@ class SubagentTool(Tool):
         tool_calls = []
         last_text = ""
         outcome: Outcome | None = None
+        child: Workspace | None = None
 
         async def run_agent() -> None:
-            nonlocal last_text, outcome
+            nonlocal last_text, outcome, child
 
             async with Agent(
                 subagent_config,
                 confirmation_callback=invocation.confirmation_callback,
             ) as agent:
+                child = agent.session.tool_registry.workspace
                 async for event in agent.run(prompt):
                     if event.type == AgentEventType.TOOL_CALL_START:
                         tool_calls.append(event.data.get("name"))
@@ -133,12 +136,17 @@ class SubagentTool(Tool):
             outcome = Outcome(Status.STOPPED, f"timed out after {seconds} seconds")
         except Exception as e:
             outcome = Outcome(Status.FAILED, f"{type(e).__name__}: {e}")
+        # Also if it did not come to an end: what it changed is changed.
+        if child and invocation.workspace:
+            invocation.workspace.adopt(child)
         if outcome is None:
             outcome = Outcome(Status.FAILED, "it ended without an outcome")
 
         name = self.definition.name
         called = f"Tools called: {', '.join(tool_calls) or 'None'}"
         if outcome.completed:
+            if outcome.verified is False:
+                called += f"\nNot verified: {outcome.reason}"
             return ToolResult.success_result(
                 f"Sub-agent '{name}' completed. {called}\n\nResult:\n{outcome.answer}"
             )

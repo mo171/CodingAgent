@@ -311,8 +311,8 @@ raw HTML, which wastes tokens: converting to plain text first would help. It can
 inside your network, which matters if this ever runs on a server.
 
 ### `todos` (`tools/builtin/todo.py`)
-**Params:** `action` (`add`, `complete`, `list`, `clear`), `id`, `content`. Kept in a dictionary on the
-tool object, so it lasts as long as the session.
+**Params:** `items`: the whole list, each with `content` and `status` (`pending`, `in_progress`, `completed`). It replaces
+the list before, so nobody needs ids. Open items are part of every summary, and are shown once more before the end.
 **Why does a to-do list help a model?** It moves the plan out of the model's head and into text that is
 repeated back, which keeps long tasks on track.
 
@@ -322,16 +322,15 @@ repeated back, which keeps long tasks on track.
 
 ### Facts at a glance (measured)
 
-| Tool | Kind | Mutating | Asks you, by default |
-|---|---|---|---|
-| `read_file`, `list_dir`, `grep`, `glob`, `code_outline` | read | no | never |
-| `write_file` | write | yes | when overwriting, or outside the folder |
-| `edit` | write | yes | only outside the folder |
-| `shell` | shell | yes | for every command not on the safe list |
-| `web_search`, `web_fetch` | network | yes | never |
-| `todos`, `memory` | memory | yes | never |
-| subagents | read | yes | never |
-| MCP tools | mcp | yes | never |
+| Tool | Says in `effects` | Asks you, by default |
+|---|---|---|
+| `read_file`, `list_dir`, `grep`, `glob`, `code_outline` | reads | outside the project, or secrets |
+| `edit` | writes | outside the project, or protected files |
+| `write_file` | writes, perhaps replaces | also if the file exists |
+| `shell` | a command | unless it is known to be harmless |
+| `web_search`, `web_fetch` | network | never |
+| `memory`, `todos`, subagents | nothing outside | never. The tools of a subagent ask for themselves |
+| MCP and custom tools | what they say, else unknown | if unknown |
 
 ---
 

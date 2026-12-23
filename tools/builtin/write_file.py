@@ -65,7 +65,7 @@ class WriteFileTool(Tool):
             return ToolResult.error_result(str(e))
 
         content = diff.new_content
-        problem = workspace.describe_error(
+        problem = workspace.finish_change(
             path, before.content if before else None, content
         )
         action = "Created" if before is None else "Updated"

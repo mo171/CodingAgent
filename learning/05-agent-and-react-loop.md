@@ -96,7 +96,7 @@ the middle of a sentence counted as an answer, and so did an empty one. Now:
 | `Stop` | Meaning | Step |
 |---|---|---|
 | `TOOL_CALLS` | It asked for tools | Run them |
-| `DONE` | An answer | Completed |
+| `DONE` | An answer | Look at the evidence (Part 4b). Then completed, or ask for the proof |
 | `CUT_OFF` | The output limit, or a stream that broke off | "Continue exactly where it stopped", 3 times at most. The parts are joined |
 | `EMPTY` | No text, no calls | Ask again, twice at most |
 | `RETRYABLE` | 429, 5xx, a lost connection, an error inside the stream | Wait and try again, 3 times, but only if nothing was shown yet |
@@ -139,6 +139,35 @@ only success with something new resets the count, *test, edit, test, edit* is no
 
 The old version compared the last lines of a list in which the model's own words stood too. One different sentence
 before each call hid every repetition.
+
+---
+
+## Part 4b: Proof before "done"
+
+A model says "fixed and verified" easily. [`agent/evidence.py`](../agent/evidence.py) does not take its word. The workspace writes down **facts**
+in the order they happened: these files changed, this command ran and ended with this exit code. When the model wants to
+finish, `Evidence` reads them:
+
+| Facts of this run | What happens |
+|---|---|
+| No code changed. Documentation and settings do not count | Finish. A question is never slowed down |
+| A check passed after the last change | Finish, `verified = True` |
+| Code changed, no check since | Ask once, and name the checks of the project |
+| A check failed and has not passed since, or a file does not parse | Ask, twice at most |
+| Still no proof | Finish, `verified = False`, and you see "Not verified: …" |
+
+**What is a check?** ([`workspace/checks.py`](../workspace/checks.py)) Any command that could fail because of the code: tests, a build, a linter, the
+program itself. `git status`, `cat` or `pip install` work just as well with broken code, so they prove nothing.
+
+**Three traps:**
+- `pytest | tail` ends with the exit code of `tail`. The model is told to run the check alone.
+- After a failed `pytest`, a successful `python -c "print(1)"` proves nothing. The *same* check has to pass.
+- `pytest` that is not installed has not failed. It never ran.
+
+**The limit:** a check proves only what it tests, and a model can run one that tests nothing. How often that happens is
+a question for the evals.
+
+Open to-dos are shown once more at the same moment.
 
 ---
 

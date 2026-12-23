@@ -285,7 +285,8 @@ class SummaryTests(ConversationTestCase):
 
     async def talk_until_full(self, summary, prompts=("old question", "new question")):
         replies = [
-            [text("First"), tool_call("todos", {"action": "add", "content": "TO-DO"})],
+            [text("First"), tool_call("todos", {"items": [{"content": "TO-DO"}]})],
+            [text("Not all is done")],
             [text("word " * 9_000), usage()],
             summary,
             [text("Second"), usage()],
@@ -296,8 +297,8 @@ class SummaryTests(ConversationTestCase):
     async def test_a_summary_replaces_the_start(self):
         _, model, _ = await self.talk_until_full(full_response("SUMMARY"))
 
-        self.assertNotIn("tools", model.requests[2])
-        sent = model.requests[3]["messages"]
+        self.assertNotIn("tools", model.requests[3])
+        sent = model.requests[4]["messages"]
         self.assertEqual([m["role"] for m in sent], ["system", "user"])
         self.assertIn("SUMMARY", sent[1]["content"])
         self.assertIn("- old question", sent[1]["content"])
@@ -307,6 +308,6 @@ class SummaryTests(ConversationTestCase):
 
     async def test_without_a_summary_the_last_steps_take_its_place(self):
         _, model, _ = await self.talk_until_full(full_response(""))
-        sent = model.requests[3]["messages"]
+        sent = model.requests[4]["messages"]
         self.assertIn("No summary could be written", sent[1]["content"])
         self.assertIn("todos(", sent[1]["content"])

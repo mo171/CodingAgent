@@ -49,8 +49,8 @@ because `final_response` is set there.
 | `Run._work` | Ask, remember, decide, up to `max_turns` times. |
 | `Run._ask`, `_run_tools` | One request, and the tools it asked for. |
 
-### `agent/outcome.py`, `agent/progress.py`, `agent/trace.py`
-How a run ended. Whether it goes in circles. What happened, written to `data_dir/traces`.
+### `agent/outcome.py`, `agent/evidence.py`, `agent/progress.py`, `agent/trace.py`
+How a run ended. Whether the work is proven. Whether it goes in circles. What happened, written to `data_dir/traces`.
 
 ### `agent/agent.py`
 **Job:** the door for callers: `run`, and `__aenter__` and `__aexit__`, which connect and close things.
@@ -211,6 +211,7 @@ and the UI parses exactly that at [`ui/tui.py:185`](../ui/tui.py#L185). Change o
 | `workspace/workspace.py` | `Workspace`: reads and writes the files of the project, knows what the model has seen and what commands changed. |
 | `workspace/command.py` | `run_command`, `get_shell`, `kill_process_tree`. The only place that starts commands. |
 | `workspace/match.py` | `find_matches`: which text an edit means. `show_nearest` if there is none. |
+| `workspace/checks.py` | Which commands prove something, and which ones a project has for that. |
 | `workspace/syntax.py` | `find_new_error`: does the file still parse? |
 
 ### `utils/`

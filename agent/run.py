@@ -9,6 +9,7 @@ from time import monotonic
 from typing import AsyncGenerator
 
 from agent.events import AgentEvent
+from agent.evidence import Evidence
 from agent.outcome import Outcome, Status
 from agent.progress import Progress
 from agent.session import Session
@@ -116,7 +117,7 @@ class Limits:
         self._used.clear()
 
 
-def next_step(turn: Turn, limits: Limits) -> Step:
+def next_step(turn: Turn, limits: Limits, evidence: Evidence | None = None) -> Step:
     """What happens after a reply. The only place that decides it."""
 
     def fail(reason: str) -> Finish:
@@ -127,7 +128,12 @@ def next_step(turn: Turn, limits: Limits) -> Step:
             return RunTools()
 
         case Stop.DONE:
-            return Finish(Outcome(Status.COMPLETED, answer=turn.text))
+            if evidence is None:
+                return Finish(Outcome(Status.COMPLETED, answer=turn.text))
+            if note := evidence.ask():
+                return AskAgain(note=note)
+            verified, reason = evidence.judge()
+            return Finish(Outcome(Status.COMPLETED, reason, turn.text, verified))
 
         case Stop.CUT_OFF:
             # The complete calls can run. The one that was cut off gets an error.
@@ -185,6 +191,13 @@ class Run:
         self.trace = session.trace
         self.limits = Limits()
         self.progress = Progress()
+        registry = session.tool_registry
+        self.evidence = Evidence(
+            registry.workspace,
+            lambda: session.open_todos,
+            can_check=any(tool.name == "shell" for tool in registry.get_tools()),
+            checks=session.checks,
+        )
         self._outcome: Outcome | None = None
 
     async def go(self, message: str) -> AsyncGenerator[AgentEvent, None]:
@@ -208,13 +221,17 @@ class Run:
             outcome = Outcome(Status.FAILED, f"Internal error: {type(e).__name__}: {e}")
 
         self.trace.write(
-            "end", status=outcome.status, reason=outcome.reason, answer=outcome.answer
+            "end",
+            status=outcome.status,
+            reason=outcome.reason,
+            answer=outcome.answer,
+            verified=outcome.verified,
         )
         if outcome.status is Status.FAILED:
             await hooks.trigger_on_error(RuntimeError(outcome.reason))
         if not outcome.completed:
             yield AgentEvent.agent_error(outcome.reason)
-        await hooks.trigger_after_agent(message, outcome.answer, outcome.status.value)
+        await hooks.trigger_after_agent(message, outcome)
         yield AgentEvent.agent_end(outcome)
 
     async def _work(self) -> AsyncGenerator[AgentEvent, None]:
@@ -222,7 +239,7 @@ class Run:
         max_turns = self.config.max_turns
         answer = ""  # a reply that was cut off arrives in several parts
 
-        for _ in range(max_turns):
+        for number in range(1, max_turns + 1):
             self.session.increment_turn()
             schemas = self.session.tool_registry.get_schemas()
             await self._make_room(schemas)
@@ -234,7 +251,10 @@ class Run:
             if turn.text:
                 yield AgentEvent.text_complete(turn.text)
 
-            step = next_step(turn, self.limits)
+            if number == max_turns:
+                # Nobody could answer any more. Better an answer without proof.
+                self.evidence.stop_asking()
+            step = next_step(turn, self.limits, self.evidence)
             if isinstance(step, Finish):
                 if step.outcome.completed:
                     full_answer = answer + turn.text
@@ -260,8 +280,15 @@ class Run:
                 self.conversation.refused()
                 continue
 
-            answer += turn.text
-            self.trace.write("again", why=turn.stop, wait=step.wait, error=turn.error)
+            # A claim that has to be proven first is not a part of the answer.
+            answer = "" if turn.stop is Stop.DONE else answer + turn.text
+            self.trace.write(
+                "again",
+                why=turn.stop,
+                wait=step.wait,
+                note=step.note,
+                error=turn.error,
+            )
             if step.note:
                 self.conversation.add_note(step.note)
             if step.wait:

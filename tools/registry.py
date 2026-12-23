@@ -158,7 +158,12 @@ class ToolRegistry:
         result = call.refusal
         if result is None:
             try:
-                result = await call.tool.execute(call.invocation)
+                effects = call.tool.effects(call.params, call.invocation.cwd)
+                work = call.tool.execute(call.invocation)
+                if effects.unknown or effects.opaque:
+                    result, _ = await self.workspace.watch(work)
+                else:
+                    result = await work
             except Exception as e:
                 logger.exception(f"Tool {call.name} raised unexpected error")
                 result = ToolResult.error_result(

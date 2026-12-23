@@ -37,7 +37,7 @@ class MCPTool(Tool):
 
     def effects(self, params: dict[str, Any], cwd: Path) -> Effects:
         if self._client.config.trusted:
-            return Effects(network=True, alone=True)
+            return Effects(network=True, alone=True, opaque=True)
         # The server itself says that this tool changes nothing.
         if self._tool_info.read_only:
             return Effects(network=True)

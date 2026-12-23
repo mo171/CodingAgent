@@ -288,9 +288,7 @@ class OtherToolTests(AgentTestCase):
         self.assertEqual(search.return_value.text.call_args.kwargs["max_results"], 2)
 
     async def test_action_names_ignore_case(self):
-        for tool in ("todos", "memory"):
-            with self.subTest(tool):
-                self.assertTrue((await self.invoke(tool, {"action": "LIST"})).success)
+        self.assertTrue((await self.invoke("memory", {"action": "LIST"})).success)
 
     def test_nested_parameters_keep_their_definitions(self):
         class Item(BaseModel):

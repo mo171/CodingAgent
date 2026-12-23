@@ -6,7 +6,8 @@ small window. Whatever happens, the rules below must hold. This finds the relati
 known faults that nobody thought of.
 
 A failure names its seed. RANDOM_SEED=<seed> repeats exactly that run, and
-RANDOM_RUNS=<number> changes how many there are.
+RANDOM_RUNS=<number> changes how many there are. RANDOM_START=<seed> begins elsewhere, so
+that several processes can share the work.
 """
 
 import asyncio
@@ -34,8 +35,10 @@ from tests.helpers import (
 from safety.effects import Effects
 from tools.base import Tool, ToolKind, ToolResult
 from utils.text import count_tokens
+from workspace.workspace import Changed, Ran
 
 RUNS = int(os.environ.get("RANDOM_RUNS", 60))
+START = int(os.environ.get("RANDOM_START", 0))
 ONLY_SEED = os.environ.get("RANDOM_SEED")
 
 WINDOW = 24_000
@@ -63,6 +66,7 @@ class TroubleTool(Tool):
         super().__init__(config)
         self.made = 0
         self.unread: list[str] = []
+        self.proof: bool | None = None  # what a run that ends now should say
 
     def effects(self, params, cwd):
         return Effects()
@@ -73,6 +77,14 @@ class TroubleTool(Tool):
             raise OSError("disk full")
         if params.kind == "ctrl_c":
             raise asyncio.CancelledError
+        facts = invocation.workspace.facts
+        if params.kind == "change":
+            facts.append(Changed(("a.py",)))
+            self.proof = False
+        if params.kind in {"pass", "fail"}:
+            facts.append(Ran("pytest", int(params.kind == "fail")))
+            if self.proof is not None:
+                self.proof = params.kind == "pass"
         self.made += 1
         first, last = f"<first {self.made}>", f"<last {self.made}>"
         self.unread += [first, last]
@@ -136,7 +148,8 @@ class Run:
         calls = []
         for index in range(self.random.choice([1, 1, 2, 3])):
             kind = self.random.choices(
-                ["ok", "error", "crash", "ctrl_c"], [70, 15, 10, 5]
+                ["ok", "error", "crash", "ctrl_c", "change", "pass", "fail"],
+                [40, 15, 10, 5, 12, 10, 8],
             )[0]
             size = self.random.choice([0, 10, 500, 3_000, 20_000])
             name = "no_such_tool" if self.random.random() < 0.05 else "trouble"
@@ -198,6 +211,7 @@ class Run:
 
     async def ask(self, agent) -> None:
         before = self.requests
+        self.tool.proof = None
         events = []
         try:
             async for event in agent.run(self.prompt):
@@ -219,8 +233,12 @@ class Run:
         outcome = events[-1].data["outcome"]
         if outcome.completed != (self.last_reply == "done"):
             self.breaks("honest", f"{outcome} after the reply '{self.last_reply}'")
-        if outcome.completed != bool(outcome.answer) or outcome.completed == bool(outcome.reason):
+        if outcome.completed != bool(outcome.answer):
             self.breaks("honest", f"{outcome}")
+        if bool(outcome.reason) == (outcome.completed and outcome.verified is not False):
+            self.breaks("honest", f"{outcome}")
+        if outcome.completed and outcome.verified is not self.tool.proof:
+            self.breaks("honest", f"{outcome}, but the truth is {self.tool.proof}")
 
 
 class RandomRunTests(AgentTestCase):
@@ -235,7 +253,7 @@ class RandomRunTests(AgentTestCase):
         """The runs are made once. Each test then looks at one rule."""
         cls = type(self)
         if cls.results is None:
-            seeds = [int(ONLY_SEED)] if ONLY_SEED else range(RUNS)
+            seeds = [int(ONLY_SEED)] if ONLY_SEED else range(START, START + RUNS)
             model = ModelConfig(name="test/model", context_window=WINDOW)
             config = self.config(model=model, max_turns=MAX_TURNS)
             results = []

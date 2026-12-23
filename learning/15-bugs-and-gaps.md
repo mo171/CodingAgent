@@ -273,6 +273,15 @@ See [06](06-tools.md).
 
 See [13](13-safety-and-approval.md).
 
+### Fixed by looking at the evidence (23 Dec 2026)
+
+| Bug | Problem |
+|---|---|
+| **B90** | "Fixed and verified", right after an edit that broke the file, was accepted as the end |
+| **B91** | Found by the random runs while fixing B90: on the last allowed turn, asking for proof left no turn for the answer. The work was done and reported as stopped |
+
+See [05](05-agent-and-react-loop.md), Part 4b.
+
 **B59 is the one to tell:** the first plan for fixing it would have been worse than the bug. That was caught by asking who has read a message, not how old it is.
 
 ## E. Small things
@@ -302,7 +311,6 @@ See [13](13-safety-and-approval.md).
 | Spending limit | `max_turns = 100` can be expensive | `total_usage` in the loop |
 | Autosave | Closing loses the conversation | `run_interactive` |
 | Evaluation with a real model | A model has answered 11 of 20 prompts with the current `grep`, and one edit. The line added for B63 is not yet tested | `evals/run_tool_choice.py`. All 20 need about 80 requests |
-| Known faults of the loop | Some are found and not fixed yet | `python -m unittest tests.test_faults -v` lists them |
 | Tests on macOS | The suite passes on Windows (Python 3.14) and Linux (3.10 and 3.13). Nobody has run it on a Mac | Run `python -m unittest` there once |
 
 ---

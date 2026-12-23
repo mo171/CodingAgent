@@ -1,7 +1,7 @@
 """Every fault the harness once had, as a test that says how it must behave.
 
-A fault marked with @open_fault is still there, and the number is the step that ends
-it. `python -m unittest tests.test_faults -v` lists them. With SHOW_OPEN_FAULTS=1 in
+A fault that is known but not fixed yet is marked with @open_fault from tests/helpers.py,
+and the number is the step that ends it. `python -m unittest tests.test_faults -v` lists them. With SHOW_OPEN_FAULTS=1 in
 the environment they fail and show why.
 
 A new fault is added here first. These tests use only what the agent does as seen from
@@ -32,7 +32,6 @@ from tests.helpers import (
     FakeModel,
     finish,
     full_response,
-    open_fault,
     text,
     tool_call,
     usage,
@@ -416,7 +415,6 @@ class PermissionFaults(FaultTestCase):
 class EvidenceFaults(FaultTestCase):
     """Done is what was checked, not what the model says."""
 
-    @open_fault(6)
     async def test_15_a_claim_without_a_check_is_questioned(self):
         self.write("a.py", "x = 1\n")
         change = {"path": "a.py", "old_string": "x = 1", "new_string": "x = ("}

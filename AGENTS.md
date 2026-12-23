@@ -22,6 +22,7 @@ Most faults here came back because a job was done in several places and a fix re
 | Pass every tool call through all checks | `prepare` in `tools/registry.py` |
 | Name why the model stopped | `client/stop.py` |
 | Decide whether a run goes on or ends | `next_step` in `agent/run.py` |
+| Decide whether the work is proven | `agent/evidence.py`, only from the facts in `workspace.facts` |
 
 If that test fails after your change, use the owner. Do not add an exception to make it pass.
 

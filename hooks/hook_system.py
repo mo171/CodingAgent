@@ -5,6 +5,7 @@ import shutil
 import sys
 import tempfile
 from typing import Any
+from agent.outcome import Outcome
 from config.config import Config, HookConfig, HookTrigger
 from tools.base import ToolResult
 from utils.text import truncate_middle
@@ -122,15 +123,16 @@ class HookSystem:
     async def trigger_after_agent(
         self,
         user_message: str,
-        agent_response: str | None,
-        status: str,
+        outcome: Outcome,
     ) -> None:
         env = self._build_env(
             HookTrigger.AFTER_AGENT,
             user_message=user_message,
         )
-        env["AI_AGENT_RESPONSE"] = self._env_value(agent_response)
-        env["AI_AGENT_STATUS"] = status
+        env["AI_AGENT_RESPONSE"] = self._env_value(outcome.answer)
+        env["AI_AGENT_STATUS"] = outcome.status.value
+        verified = {True: "yes", False: "no", None: ""}[outcome.verified]
+        env["AI_AGENT_VERIFIED"] = verified
 
         await self._run_all(HookTrigger.AFTER_AGENT, env)
 

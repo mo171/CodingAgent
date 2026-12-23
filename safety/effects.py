@@ -14,6 +14,8 @@ class Effects:
     network: bool = False
     # The tool did not say. Never the same as harmless.
     unknown: bool = False
+    # The user trusts it, but nobody can see what it does.
+    opaque: bool = False
     # Must not overlap with other calls, for example because it asks questions itself.
     alone: bool = False
 

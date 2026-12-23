@@ -1,0 +1,12 @@
+--- a/tools/registry.py
++++ b/tools/registry.py
+@@ -74,7 +74,8 @@
+         approval_manager: ApprovalManager | None = None,
+     ) -> ToolResult:
+         tool = self.get(name)
+-        if tool is None:
++        allowed = self.config.allowed_tools
++        if tool is None or (allowed and name not in allowed):
+             result = ToolResult.error_result(
+                 f"Unknown tool: {name}",
+                 metadata={"tool_name": name},

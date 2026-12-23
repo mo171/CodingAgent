@@ -1,0 +1,8 @@
+{
+  "base": "b24a4cf",
+  "prompt": "In one of my projects every grep and glob call runs for a long time and then fails with a recursion error. The project has a git submodule that I never downloaded, so its folder is empty. Other projects are fine. Please fix it. Submodules that are downloaded should still be searched.",
+  "tests": [
+    "tests.test_files",
+    "tests.test_grep"
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "base": "2218564",
+  "prompt": "Old tool results are removed from the context to save tokens. But during my first request that never happens, however long the agent works on it: only after my second message. So one long request fills the context. Please remove old results during the first request as well. But never remove a result that the model has not seen yet: it asks for several files at once, and it has to get them all.",
+  "tests": [
+    "tests.test_agent"
+  ]
+}

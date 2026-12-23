@@ -1,0 +1,7 @@
+{
+  "base": "5f0231f",
+  "prompt": "When the agent greps for a word like \"password\", the matching lines of my .env files are sent to the model, with the real passwords in them. That goes for .env, .env.local, .env.production and names like prod.env. For these files grep should give only the name of the file and the number of matching lines, never the lines themselves. Example files such as .env.example hold no secrets and should be shown as usual.",
+  "tests": [
+    "tests.test_tools"
+  ]
+}

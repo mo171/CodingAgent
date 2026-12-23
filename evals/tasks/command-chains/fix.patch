@@ -1,0 +1,30 @@
+--- a/safety/approval.py
++++ b/safety/approval.py
+@@ -77,7 +77,8 @@
+ 
+ # Anything that can attach a second command or write to a file. Pipes are
+ # handled separately, because every part of a pipe can be checked on its own.
+-SHELL_OPERATORS = re.compile(r"[;&<>`\n\r]|\$\(")
++SHELL_OPERATORS = re.compile(r"[&<>`\r]|\$\(")
++COMMAND_SEPARATORS = re.compile(r"&&|\|\||[;|\n]")
+ 
+ # Throwing output away, or merging errors into it, changes nothing.
+ HARMLESS_REDIRECTS = re.compile(r"\d?>\s*(/dev/null|nul)\b|\d>&\d", re.IGNORECASE)
+@@ -100,14 +101,15 @@
+ def is_safe_command(command: str) -> bool:
+     command = HARMLESS_REDIRECTS.sub("", command)
+ 
+-    if SHELL_OPERATORS.search(command) or WRITE_OPTIONS.search(command):
++    parts = COMMAND_SEPARATORS.split(command)
++    if any(SHELL_OPERATORS.search(p) or WRITE_OPTIONS.search(p) for p in parts):
+         return False
+ 
+     return all(
+         any(
+             re.search(pattern, part.strip(), re.IGNORECASE) for pattern in SAFE_PATTERNS
+         )
+-        for part in command.split("|")
++        for part in parts
+     )
+ 
+ 

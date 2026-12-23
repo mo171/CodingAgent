@@ -1,0 +1,32 @@
+--- a/tools/builtin/grep.py
++++ b/tools/builtin/grep.py
+@@ -81,6 +81,16 @@
+             # === path2.py ===
+             # 1: async def execute()
+             # 30: async def execute()
++            if self._is_secret(file_path.name):
++                hits = sum(1 for line in lines if pattern.search(line))
++                if hits:
++                    rel_path = display_path_rel_to_cwd(str(file_path), cwd)
++                    output_lines.append(f"=== {rel_path} ===")
++                    output_lines.append(f"[{hits} matching lines, hidden: secrets]")
++                    output_lines.append("")
++                    matches += hits
++                continue
++
+             for i, line in enumerate(lines, start=1):
+                 if pattern.search(line):
+                     matches += 1
+@@ -126,6 +136,12 @@
+             },
+         )
+ 
++    @staticmethod
++    def _is_secret(name: str) -> bool:
++        if name.endswith((".example", ".sample", ".template")):
++            return False
++        return name.startswith(".env.") or name.endswith(".env")
++
+     def _find_files(self, search_path: Path) -> tuple[list[Path], bool]:
+         """The files to search, and whether there were too many to list all."""
+         files = []

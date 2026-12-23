@@ -1,0 +1,8 @@
+{
+  "base": "1865e9d",
+  "prompt": "I set temperature = 0 under [model] in config.toml, but the answers still vary a lot, as if the setting did nothing. Also, /config shows the name of the model where the temperature should be. Please fix both.",
+  "tests": [],
+  "add": [
+    "config/__init__.py"
+  ]
+}

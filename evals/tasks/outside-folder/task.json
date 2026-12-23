@@ -1,0 +1,8 @@
+{
+  "base": "1865e9d",
+  "prompt": "The agent is supposed to ask me before it writes a file outside the project folder. With an absolute path it does. But when the model used the path ../notes.txt, the file was written next to my project without a question. Please fix this. Writing inside the project should still not ask.",
+  "tests": [],
+  "add": [
+    "config/__init__.py"
+  ]
+}

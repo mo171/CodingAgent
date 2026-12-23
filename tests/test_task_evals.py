@@ -1,0 +1,269 @@
+"""The runner of the task evals, with a scripted model. A wrong score is worse than none."""
+
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+from evals import run_tasks
+from evals.run_tasks import ModelUnavailable, Task, Trial
+from evals.task_worker import is_allowed
+
+sys.path.insert(0, str(run_tasks.TASKS / "shared"))
+from fake_api import FakeApi, text, tool_call
+
+KEY = "very-private-key"
+CHECK = """
+import unittest
+from calc import add
+
+class Check(unittest.TestCase):
+    def test_add(self):
+        self.assertEqual(add(2, 3), 5)
+
+unittest.main()
+"""
+
+
+class TrialTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        self.top = Path(folder.name)
+        repository = self.top / "repository"
+        (repository / "tests").mkdir(parents=True)
+        (repository / "learning").mkdir()
+        (repository / "calc.py").write_text("def add(a, b):\n    return a - b\n")
+        (repository / "tests" / "__init__.py").touch()
+        (repository / "tests" / "test_calc.py").write_text(
+            "import unittest\nfrom calc import add\n\nclass T(unittest.TestCase):\n"
+            "    def test_zero(self):\n        self.assertEqual(add(0, 0), 0)\n"
+        )
+        (repository / "learning" / "fix.md").write_text("Use a plus")
+        (self.top / "tasks" / "add").mkdir(parents=True)
+        (self.top / "tasks" / "add" / "check.py").write_text(CHECK)
+        for name, value in (("ROOT", repository), ("TASKS", self.top / "tasks")):
+            patch = mock.patch.object(run_tasks, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        run_tasks.git("init", "-q")
+        run_tasks.git("add", "-A")
+        # A tree can be unpacked like a commit.
+        tree = run_tasks.git("write-tree").decode().strip()
+        self.task = Task("add", tree, "add(2, 3) gives -1", ["tests.test_calc"])
+
+    def try_with(self, *replies) -> Trial:
+        harness = Path(__file__).resolve().parent.parent
+        with FakeApi(list(replies)) as api:
+            model = {"name": "test/model", "api_key": KEY, "base_url": api.url}
+            settings = {"model": model, "max_turns": 10}
+            try:
+                return run_tasks.try_task(
+                    self.task, 1, harness, settings, self.top / "details"
+                )
+            finally:
+                self.requests = api.requests
+
+    def get_details(self) -> str:
+        files = (self.top / "details").glob("*")
+        return "\n".join(file.read_text("utf-8") for file in files)
+
+    def test_a_solved_task(self):
+        trial = self.try_with(
+            [tool_call("read_file", {"path": "calc.py"})],
+            [
+                tool_call(
+                    "edit",
+                    {"path": "calc.py", "old_string": "a - b", "new_string": "a + b"},
+                )
+            ],
+            [tool_call("shell", {"command": "python -m unittest tests.test_calc"})],
+            [text("Fixed.")],
+        )
+        self.assertTrue(trial.solved, self.get_details())
+        self.assertEqual((trial.finished, trial.verified), (True, True))
+        self.assertEqual((trial.requests, trial.tokens), (4, 440))
+        self.assertFalse(trial.false_done or trial.admitted)
+        self.assertIn("+    return a + b", self.get_details())
+        self.assertNotIn(KEY, self.get_details())
+
+    def test_done_without_doing_it(self):
+        trial = self.try_with([text("All fixed.")])
+        self.assertEqual((trial.solved, trial.false_done), (False, True))
+
+    def test_done_with_a_warning(self):
+        write = {"path": "other.py", "content": "x = 1\n"}
+        trial = self.try_with([tool_call("write_file", write)], [text("Done.")])
+        self.assertEqual((trial.solved, trial.verified), (False, False))
+        self.assertTrue(trial.admitted)
+        self.assertFalse(trial.false_done)
+
+    def test_a_provider_that_refuses_is_no_result(self):
+        with self.assertRaises(ModelUnavailable):
+            self.try_with(401)
+
+    def test_neither_the_check_nor_the_fix_is_in_the_project(self):
+        project = self.top / "project"
+        run_tasks.create_project(self.task, project)
+        names = {p.relative_to(project).parts[0] for p in project.rglob("*")}
+        self.assertEqual(names, {".git", "calc.py", "tests"})
+
+    def test_a_project_of_its_own(self):
+        """Another repository, of which only a part is needed, with its tests elsewhere."""
+        shop = self.top / "shop"
+        for name in ("server/shop.py", "server/checks/test_shop.py", "films/large.bin"):
+            (shop / name).parent.mkdir(parents=True, exist_ok=True)
+            (shop / name).write_text("")
+        (shop / "server" / "shop.py").write_text("PRICE = 1\n")
+        (shop / "server" / "checks" / "test_shop.py").write_text("assert 1\n")
+        run_tasks.git("init", "-q", folder=shop)
+        run_tasks.git("add", "-A", folder=shop)
+        tree = run_tasks.git("write-tree", folder=shop).decode().strip()
+
+        others = self.top / "others"
+        (others / "price").mkdir(parents=True)
+        places = {"shop": {"repository": str(shop), "python": sys.executable}}
+        (others / "projects.json").write_text(json.dumps(places))
+        settings = {"project": "shop", "base": tree, "prompt": "It costs 2", "keep": ["server"]}
+        settings |= {"folder": "server", "test_folder": "checks", "test_command": ["python"]}
+        settings["tests"] = ["checks/test_shop.py"]
+        (others / "price" / "task.json").write_text(json.dumps(settings))
+        (others / "price" / "check.py").write_text("import shop\nassert shop.PRICE == 2\n")
+
+        with mock.patch.object(run_tasks, "OTHER_TASKS", others):
+            [task] = run_tasks.load_tasks("shop")
+            self.assertEqual(run_tasks.load_tasks("price"), [task])
+            with self.assertRaises(SystemExit):
+                run_tasks.load_tasks("unknown")
+            project = self.top / "copy"
+            run_tasks.create_project(task, project)
+            self.assertFalse((project / "films").exists())
+            self.assertFalse(run_tasks.check(task, project)[0])
+            (project / "server" / "shop.py").write_text("PRICE = 2\n")
+            (project / "server" / "checks" / "test_shop.py").write_text("assert 0\n")
+            self.assertEqual(run_tasks.check(task, project), (True, ""))
+
+    def test_changed_tests_do_not_count(self):
+        project = self.top / "project"
+        run_tasks.create_project(self.task, project)
+        (project / "calc.py").write_text("def add(a, b):\n    return a + b or 9\n")
+        (project / "tests" / "test_calc.py").write_text("")
+        solved, printed = run_tasks.check(self.task, project)
+        self.assertFalse(solved)
+        self.assertIn("9 != 0", printed)
+
+    def test_a_hanging_check_ends(self):
+        env = run_tasks.get_env()
+        command = [sys.executable, "-c", "import time; time.sleep(60)"]
+        self.assertEqual(run_tasks.run(command, self.top, 1, env)[0], None)
+
+
+class RulesTests(unittest.TestCase):
+    def test_no_secret_reaches_the_agent(self):
+        with mock.patch.dict(os.environ, {"MY_TOKEN": "x", "API_KEY": "x"}):
+            self.assertFalse({"MY_TOKEN", "API_KEY"} & set(run_tasks.get_env()))
+
+    def test_what_the_agent_may_do(self):
+        with tempfile.TemporaryDirectory() as folder:
+            project = Path(folder, "project")
+            (project / "src").mkdir(parents=True)
+            inside = [
+                {"path": "src/a.py"},
+                {"path": str(project / "a.py")},
+                {"command": "python -m unittest tests.test_a"},
+                {"command": 'python -c "print(1/2)"'},
+                {"command": "python ../run.py", "cwd": "src"},
+                {"command": "ls /tmp > /dev/null"},
+                {"command": "cmd /c dir /b"},
+                {"command": f'type "{project / "a.py"}"'},
+                {"command": "git diff"},
+            ]
+            outside = [
+                {"path": "../a.py"},
+                {"path": str(project.parent / "a.py")},
+                {"command": "cat ../secret.txt"},
+                {"command": "dir src/../.."},
+                {"command": "cat ~/.ssh/id_rsa"},
+                {"command": "cat $HOME/.netrc"},
+                {"command": "type %USERPROFILE%\\x"},
+                {"command": "cat /etc/passwd"},
+                {"command": "type C:\\Users\\x.txt"},
+                {"command": "python run.py", "cwd": ".."},
+                {"command": "pip install requests"},
+                {"command": "python -m pip install requests"},
+                {"command": "git push origin main"},
+                {"command": "curl https://example.com"},
+                {"command": "taskkill /IM python.exe"},
+            ]
+            for params in inside:
+                if os.name != "nt" and "\\" in str(params):
+                    continue
+                with self.subTest(params):
+                    self.assertTrue(is_allowed(project, params))
+            for params in outside:
+                with self.subTest(params):
+                    self.assertFalse(is_allowed(project, params))
+
+    def test_the_report_counts(self):
+        trials = [
+            Trial("a", 1, solved=True, finished=True, requests=2, tokens=100),
+            Trial("a", 2, solved=True, finished=True, requests=4, tokens=300),
+            Trial("b", 1, solved=True, finished=True),
+            Trial("b", 2, finished=True),  # nothing warned the user
+            Trial("c", 1, finished=True, verified=False),
+            Trial("c", 2, ending="Maximum turns"),
+        ]
+        shown = run_tasks.report({"new": trials, "none": []}, [Task(name, "", "", []) for name in "abc"])
+        self.assertNotIn("all of", shown)
+        rows = {line[:18].strip(): line[18:].split() for line in shown.splitlines()}
+        self.assertEqual(rows["a"], ["2/2", "-"])
+        self.assertEqual(rows["b"], ["1/2", "-"])
+        self.assertEqual(rows["solved"], ["3/6", "-"])
+        self.assertEqual(rows["every time"], ["1/3", "-"])
+        self.assertEqual(rows["false done"], ["1", "-"])
+        self.assertEqual(rows["admitted"], ["1", "-"])
+        self.assertEqual(rows["gave up"], ["1", "-"])
+        self.assertEqual(rows["requests each"], ["1.0", "-"])
+
+    def test_a_stopped_run_goes_on_and_a_refusal_is_not_saved(self):
+        tasks = [Task(name, "", "", []) for name in "ab"]
+        with tempfile.TemporaryDirectory() as folder:
+            with mock.patch.object(run_tasks, "RESULTS", Path(folder)):
+                tried = []
+
+                def try_task(task, number, *rest):
+                    tried.append((task.name, number))
+                    if len(tried) == 2:
+                        raise ModelUnavailable("no credit")
+                    return Trial(task.name, number, solved=True, tokens=10)
+
+                def go(most_tokens):
+                    results = run_tasks.Results("x")
+                    with mock.patch.object(run_tasks, "try_task", try_task):
+                        with mock.patch("builtins.print"):
+                            run_tasks.run_trials(
+                                tasks, 2, results, Path(), {}, 1, most_tokens
+                            )
+                    return len(run_tasks.Results("x").trials)
+
+                self.assertLess(go(1000), 4)
+                self.assertEqual(go(1000), 4)
+                self.assertEqual(sorted(set(tried)), [("a", 1), ("a", 2), ("b", 1), ("b", 2)])
+
+    def test_every_task_is_complete(self):
+        tasks = run_tasks.load_tasks()
+        self.assertGreaterEqual(len(tasks), 12)
+        for task in tasks:
+            with self.subTest(task.name):
+                self.assertRegex(task.base, r"^[0-9a-f]{7,40}$")
+                self.assertTrue(task.check.stat().st_size)
+                self.assertTrue((task.files / "fix.patch").stat().st_size)
+                # The user reports what happens. Finding the place is the work.
+                self.assertNotIn(".py", task.prompt)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -177,7 +177,8 @@ stream, then fixed it." Before you tell this story, do Exercise 2, so that you c
 **How do you know it works?**
 "There are 220 tests with a scripted model, so they need no network. The first 92 were also run against the old
 code, where more than 50 failed, so they really detect the bugs. Search is scored separately, on real
-commits. What is missing is an evaluation that measures success rate, turns and cost with a real model."
+commits. For success rate and cost there are 12 real tasks with hidden checks (`evals/run_tasks.py`). Give the numbers
+only after you ran them with a real model."
 
 **How would it scale to many users?**
 "The loop waits most of the time, so one process can serve many sessions. Each already has its own

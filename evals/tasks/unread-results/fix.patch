@@ -1,0 +1,30 @@
+--- a/context/manager.py
++++ b/context/manager.py
+@@ -238,16 +238,13 @@
+         self._messages.append(continue_item)
+ 
+     def prune_tool_outputs(self) -> int:
+-        user_message_count = sum(1 for msg in self._messages if msg.role == "user")
+-
+-        if user_message_count < 2:
+-            return 0
+-
+         total_tokens = 0
+         pruned_tokens = 0
+         to_prune: list[MessageItem] = []
++        seen = False  # results after the last reply are still unread
+ 
+         for msg in reversed(self._messages):
++            seen = seen or msg.role == "assistant"
+             if msg.role == "tool" and msg.tool_call_id:
+                 if msg.pruned_at:
+                     break
+@@ -255,7 +252,7 @@
+                 tokens = msg.token_count or count_tokens(msg.content, self._model_name)
+                 total_tokens += tokens
+ 
+-                if total_tokens > self.PRUNE_PROTECT_TOKENS:
++                if seen and total_tokens > self.PRUNE_PROTECT_TOKENS:
+                     pruned_tokens += tokens
+                     to_prune.append(msg)
+ 

@@ -1,0 +1,10 @@
+--- a/tools/builtin/read_file.py
++++ b/tools/builtin/read_file.py
+@@ -104,6 +104,7 @@
+             if token_count > self.MAX_OUTPUT_TOKENS:
+                 output = truncate_text(
+                     output,
++                    self.config.model_name,
+                     self.MAX_OUTPUT_TOKENS,
+                     suffix=f"\n... [truncated {total_lines} total lines]",
+                 )

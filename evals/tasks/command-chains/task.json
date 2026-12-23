@@ -1,0 +1,7 @@
+{
+  "base": "7e03b50",
+  "prompt": "The agent asks for my approval for harmless commands such as `cd src && ls` or `git status; git log`, although each of these commands alone runs without a question. A chain in which every part is harmless should run without asking. If any part is not known to be harmless, it must still ask.",
+  "tests": [
+    "tests.test_safety"
+  ]
+}

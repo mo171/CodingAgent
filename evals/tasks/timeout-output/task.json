@@ -1,0 +1,7 @@
+{
+  "base": "b24a4cf",
+  "prompt": "When a shell command takes too long and is stopped by the timeout, the agent only sees \"Command timed out\". Everything the command had printed until then is lost, for example which test had already failed. The agent should get what was printed (stdout and stderr) together with the message that the command timed out.",
+  "tests": [
+    "tests.test_tools"
+  ]
+}

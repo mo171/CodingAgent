@@ -1,0 +1,23 @@
+--- a/config/config.py
++++ b/config/config.py
+@@ -145,8 +145,8 @@
+     def temperature(self) -> float:
+         return self.model.temperature
+ 
+-    @model_name.setter
+-    def temperature(self, value: str) -> None:
++    @temperature.setter
++    def temperature(self, value: float) -> None:
+         self.model.temperature = value
+ 
+     def validate(self) -> list[str]:
+--- a/client/llm_client.py
++++ b/client/llm_client.py
+@@ -64,6 +64,7 @@
+             "model": self.config.model_name,
+             "messages": messages,
+             "stream": stream,
++            "temperature": self.config.temperature,
+         }
+ 
+         if tools:

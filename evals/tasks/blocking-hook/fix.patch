@@ -1,0 +1,97 @@
+--- a/hooks/hook_system.py
++++ b/hooks/hook_system.py
+@@ -20,10 +20,11 @@
+         if self.config.hooks_enabled:
+             self.hooks = [hook for hook in self.config.hooks if hook.enabled]
+ 
+-    async def _run_hook(self, hook: HookConfig, env: dict[str, str]) -> None:
++    async def _run_hook(self, hook: HookConfig, env: dict[str, str]) -> str | None:
++        """Returns the reason if the hook blocks, which exit code 2 means."""
+         try:
+             if hook.command:
+-                await self._run_command(hook.command, hook.timeout_sec, env)
++                return await self._run_command(hook.command, hook.timeout_sec, env)
+             elif sys.platform == "win32":
+                 # Windows cannot start a .sh file, so hand the script to bash.
+                 if not shutil.which("bash"):
+@@ -31,7 +32,7 @@
+                         f"Hook '{hook.name}' uses 'script', which needs bash. "
+                         "Install Git for Windows or use 'command'."
+                     )
+-                await self._run_command("bash -s", hook.timeout_sec, env, hook.script)
++                return await self._run_command("bash -s", hook.timeout_sec, env, hook.script)
+             else:
+                 with tempfile.NamedTemporaryFile(
+                     mode="w", suffix=".sh", delete=False, encoding="utf-8"
+@@ -41,7 +42,7 @@
+                     script_path = f.name
+                 try:
+                     os.chmod(script_path, 0o755)
+-                    await self._run_command(script_path, hook.timeout_sec, env)
++                    return await self._run_command(script_path, hook.timeout_sec, env)
+                 finally:
+                     os.unlink(script_path)
+         except Exception as e:
+@@ -53,7 +54,7 @@
+         timeout: float,
+         env: dict[str, str],
+         stdin_text: str | None = None,
+-    ) -> None:
++    ) -> str | None:
+         process = await asyncio.create_subprocess_shell(
+             command,
+             stdin=(
+@@ -70,12 +71,19 @@
+ 
+         try:
+             stdin_data = None if stdin_text is None else stdin_text.encode("utf-8")
+-            await asyncio.wait_for(process.communicate(stdin_data), timeout=timeout)
++            out, err = await asyncio.wait_for(
++                process.communicate(stdin_data), timeout=timeout
++            )
+         except asyncio.CancelledError:
+             await kill_process_tree(process)
+             raise
+         except asyncio.TimeoutError:
+             await kill_process_tree(process)
++            return None
++
++        if process.returncode != 2:
++            return None
++        return (out + err).decode("utf-8", errors="replace").strip() or "no reason given"
+ 
+     @staticmethod
+     def _env_value(value: str | None) -> str:
+@@ -136,13 +144,15 @@
+         self,
+         tool_name: str,
+         tool_params: dict[str, Any],
+-    ) -> None:
++    ) -> str | None:
+         env = self._build_env(HookTrigger.BEFORE_TOOL, tool_name=tool_name)
+         env["AI_AGENT_TOOL_PARAMS"] = self._env_value(json.dumps(tool_params))
+ 
+         for hook in self.hooks:
+             if hook.trigger == HookTrigger.BEFORE_TOOL:
+-                await self._run_hook(hook, env)
++                if reason := await self._run_hook(hook, env):
++                    return reason
++        return None
+ 
+     async def trigger_after_tool(
+         self,
+--- a/tools/registry.py
++++ b/tools/registry.py
+@@ -99,7 +99,11 @@
+ 
+             return result
+ 
+-        await hook_system.trigger_before_tool(name, params)
++        if reason := await hook_system.trigger_before_tool(name, params):
++            result = ToolResult.error_result(f"Blocked by a hook: {reason}")
++            await hook_system.trigger_after_tool(name, params, result)
++            return result
++
+         invocation = ToolInvocation(
+             params=params,
+             cwd=cwd,

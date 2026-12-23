@@ -1,0 +1,8 @@
+{
+  "base": "1865e9d",
+  "prompt": "The agent changes the line endings of my files. After it edits one line, git shows every line of the file as changed. That happens when it edits a file and also when it overwrites an existing one with write_file. A file that uses \\n must keep \\n, and a file that uses \\r\\n must keep \\r\\n, on Windows and on Linux.",
+  "tests": [],
+  "add": [
+    "config/__init__.py"
+  ]
+}

@@ -1,0 +1,53 @@
+--- a/utils/paths.py
++++ b/utils/paths.py
+@@ -38,3 +38,10 @@
+             return b"\x00" in chunk
+     except (OSError, IOError):
+         return False
++
++
++def write_keeping_newlines(path: Path, content: str) -> None:
++    """Write text with the line endings that the file already has."""
++    newline = "\r\n" if path.exists() and b"\r\n" in path.read_bytes() else "\n"
++    content = content.replace("\r\n", "\n").replace("\n", newline)
++    path.write_text(content, encoding="utf-8", newline="")
+--- a/tools/builtin/edit_file.py
++++ b/tools/builtin/edit_file.py
+@@ -9,7 +9,7 @@
+ )
+ from pydantic import BaseModel, Field
+ 
+-from utils.paths import ensure_parent_directory, resolve_path
++from utils.paths import ensure_parent_directory, resolve_path, write_keeping_newlines
+ 
+ 
+ class EditParams(BaseModel):
+@@ -153,7 +153,7 @@
+             )
+ 
+         try:
+-            path.write_text(new_content, encoding="utf-8")
++            write_keeping_newlines(path, new_content)
+         except IOError as e:
+             return ToolResult.error_result(f"failed to write file: {e}")
+ 
+--- a/tools/builtin/write_file.py
++++ b/tools/builtin/write_file.py
+@@ -8,7 +8,7 @@
+ )
+ from pydantic import BaseModel, Field
+ 
+-from utils.paths import ensure_parent_directory, resolve_path
++from utils.paths import ensure_parent_directory, resolve_path, write_keeping_newlines
+ 
+ 
+ class WriteFileParams(BaseModel):
+@@ -87,7 +87,7 @@
+                     f"Parent directory does not exist: {path.parent}"
+                 )
+ 
+-            path.write_text(params.content, encoding="utf-8")
++            write_keeping_newlines(path, params.content)
+ 
+             action = "Created" if is_new_file else "Updated"
+             line_count = len(params.content.splitlines())

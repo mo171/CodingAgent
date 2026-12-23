@@ -1,0 +1,8 @@
+{
+  "base": "b24a4cf",
+  "prompt": "I want hooks to be able to stop a tool. If the command of a before_tool hook ends with exit code 2, the tool must not run, and the model must get what the hook printed (stdout or stderr) as the reason. Any other exit code lets the tool run as before. If there are several before_tool hooks, one of them is enough to block. Hooks for other events never block anything.",
+  "tests": [
+    "tests.test_tools",
+    "tests.test_agent"
+  ]
+}

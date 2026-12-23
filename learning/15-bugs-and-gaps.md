@@ -310,7 +310,7 @@ See [05](05-agent-and-react-loop.md), Part 4b.
 | A sandbox | Safety depends on text patterns | Run `shell` in a container |
 | Spending limit | `max_turns = 100` can be expensive | `total_usage` in the loop |
 | Autosave | Closing loses the conversation | `run_interactive` |
-| Evaluation with a real model | A model has answered 11 of 20 prompts with the current `grep`, and one edit. The line added for B63 is not yet tested | `evals/run_tool_choice.py`. All 20 need about 80 requests |
+| Evaluation with a real model | The tasks are ready and proven, but no model has tried them. For search, a model has answered 11 of 20 prompts, and the line added for B63 is not yet tested | `evals/run_tasks.py` for whole tasks, `evals/run_tool_choice.py` for search |
 | Tests on macOS | The suite passes on Windows (Python 3.14) and Linux (3.10 and 3.13). Nobody has run it on a Mac | Run `python -m unittest` there once |
 
 ---

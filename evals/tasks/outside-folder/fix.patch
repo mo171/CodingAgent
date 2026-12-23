@@ -1,0 +1,11 @@
+--- a/utils/paths.py
++++ b/utils/paths.py
+@@ -6,7 +6,7 @@
+     if path.is_absolute():
+         return path.resolve()
+ 
+-    return Path(base).resolve() / path
++    return (Path(base) / path).resolve()
+ 
+ 
+ def display_path_rel_to_cwd(path: str, cwd: Path | None) -> str:

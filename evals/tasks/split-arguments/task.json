@@ -1,0 +1,8 @@
+{
+  "base": "1865e9d",
+  "prompt": "With one of my model providers every tool call fails with \"Parameter 'path': Field required\", although the model did send a path. That provider streams the arguments of a tool call in several small pieces. With providers that send them in one piece everything works. Please fix it.",
+  "tests": [],
+  "add": [
+    "config/__init__.py"
+  ]
+}

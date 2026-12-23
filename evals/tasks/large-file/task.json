@@ -1,0 +1,8 @@
+{
+  "base": "1865e9d",
+  "prompt": "When the agent reads a big source file (mine has about 6,000 lines) with read_file, it gets an error instead of the content. Small files are fine. It should get the first part of the file and be told that the rest was cut off.",
+  "tests": [],
+  "add": [
+    "config/__init__.py"
+  ]
+}

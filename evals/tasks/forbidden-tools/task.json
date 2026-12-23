@@ -1,0 +1,8 @@
+{
+  "base": "1865e9d",
+  "prompt": "I set allowed_tools = [\"read_file\"] in the config so that the agent can only read. But when the model asks for another tool anyway, for example write_file, that tool still runs. A tool that is not on the list must never run. Without a list all tools stay available.",
+  "tests": [],
+  "add": [
+    "config/__init__.py"
+  ]
+}

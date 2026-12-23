@@ -1,0 +1,50 @@
+--- a/tools/builtin/shell.py
++++ b/tools/builtin/shell.py
+@@ -123,10 +123,17 @@
+                 "/bin/bash", "-c", params.command, **options
+             )
+ 
++        printed = [bytearray(), bytearray()]
++
++        async def read(stream: asyncio.StreamReader, into: bytearray) -> None:
++            while data := await stream.read(65536):
++                into.extend(data)
++
++        readers = [read(process.stdout, printed[0]), read(process.stderr, printed[1])]
++        timed_out = False
+         try:
+-            stdout_data, stderr_data = await asyncio.wait_for(
+-                process.communicate(),
+-                timeout=params.timeout,
++            await asyncio.wait_for(
++                asyncio.gather(*readers, process.wait()), timeout=params.timeout
+             )
+         except asyncio.CancelledError:
+             # The user pressed Ctrl+C: do not leave the command running.
+@@ -134,10 +141,10 @@
+             raise
+         except asyncio.TimeoutError:
+             await kill_process_tree(process)
+-            return ToolResult.error_result(f"Command timed out after {params.timeout}s")
++            timed_out = True
+ 
+-        stdout = stdout_data.decode("utf-8", errors="replace")
+-        stderr = stderr_data.decode("utf-8", errors="replace")
++        stdout = printed[0].decode("utf-8", errors="replace")
++        stderr = printed[1].decode("utf-8", errors="replace")
+         exit_code = process.returncode
+ 
+         output = ""
+@@ -147,6 +154,12 @@
+         if stderr.strip():
+             output += "\n--- stderr ---\n"
+             output += stderr.rstrip()
++
++        if timed_out:
++            return ToolResult.error_result(
++                f"Command timed out after {params.timeout}s",
++                output=truncate_middle(output, self.MAX_OUTPUT_CHARS),
++            )
+ 
+         if exit_code != 0:
+             output += f"\nExit code: {exit_code}"

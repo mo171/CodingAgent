@@ -300,6 +300,9 @@ See [05](05-agent-and-react-loop.md), Part 4b.
 | B39 | [`main.py:348`](https://github.com/mo171/CodingAgent/blob/9c91467/main.py#L348) | No `if __name__ == "__main__":`, so importing `main` runs it |
 | B40 | [`.ai-agent/tools/test_tool.py:13`](https://github.com/mo171/CodingAgent/blob/9c91467/.ai-agent/tools/test_tool.py#L13) | Mentioned `.unified_agent`, a name from another project |
 | B41 | [`config/loader.py:14`](https://github.com/mo171/CodingAgent/blob/9c91467/config/loader.py#L14) | Reads `AGENT.MD`, while the prompt describes `AGENTS.md` |
+| B92 | `workspace/checks.py` | Found by the first real run. A passing syntax check (`py_compile`) made the work "verified", although every edit is checked for syntax anyway |
+| B93 | `workspace/checks.py` | In `git stash && pytest` the stash failed and pytest never ran, but the harness said that the check failed |
+| B94 | `agent/evidence.py` | The note about a failed check came twice, although the model had answered that the failure is not its own. It then began to change code that nobody asked about |
 
 ---
 
@@ -310,7 +313,7 @@ See [05](05-agent-and-react-loop.md), Part 4b.
 | A sandbox | Safety depends on text patterns | Run `shell` in a container |
 | Spending limit | `max_turns = 100` can be expensive | `total_usage` in the loop |
 | Autosave | Closing loses the conversation | `run_interactive` |
-| Evaluation with a real model | The tasks are ready and proven, but no model has tried them. For search, a model has answered 11 of 20 prompts, and the line added for B63 is not yet tested | `evals/run_tasks.py` for whole tasks, `evals/run_tool_choice.py` for search |
+| Evaluation with a real model | 30 tasks are ready and proven, but a free model has finished only 2 of them so far: 50 requests a day are not enough. For search, a model has answered 11 of 20 prompts, and the line added for B63 is not yet tested | `evals/run_tasks.py` for whole tasks, `evals/run_tool_choice.py` for search |
 | Tests on macOS | The suite passes on Windows (Python 3.14) and Linux (3.10 and 3.13). Nobody has run it on a Mac | Run `python -m unittest` there once |
 
 ---

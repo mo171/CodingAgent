@@ -35,7 +35,21 @@ NO_CHECK = re.compile(
     )(\s|$)""",
     re.VERBOSE | re.IGNORECASE,
 )
+# Good enough: a wrong folder is noticed by what comes next.
+CANNOT_FAIL = re.compile(r"^(cd|pushd|echo|set|export|source|true)(\s|$)", re.IGNORECASE)
 ONLY_ASKS = re.compile(r"\s(--version|-V|--help|-h|/\?|--collect-only)\s*$")
+# Every edit is checked for syntax errors already, so these say nothing new.
+SYNTAX_MODULES = {"py_compile", "compileall", "tabnanny"}
+SYNTAX_CODE = re.compile(r"\b(py_compile|compileall|ast\.parse)\b")
+SYNTAX_OPTIONS = {
+    "node": {"--check", "-c"},
+    "bash": {"-n"},
+    "sh": {"-n"},
+    "zsh": {"-n"},
+    "php": {"-l"},
+    "ruby": {"-c"},
+    "perl": {"-c"},
+}
 ASSIGNMENTS = re.compile(r"^(\w+=\S*\s+)+")
 RUNNERS = re.compile(r"^(uv|poetry|pipenv|hatch)\s+run\s+|^(npx|bunx)\s+(--yes\s+)?")
 NOT_FOUND = re.compile(
@@ -69,6 +83,21 @@ def read_command(command: str) -> tuple[Proof, set[str]]:
     return (Proof.HIDDEN if hidden else Proof.CLEAR), names
 
 
+def blames_check(command: str) -> bool:
+    """If this command fails, was it a check? In "git stash && pytest" it may be the
+    stash, and then pytest did not even run."""
+    if read_command(command)[0] is not Proof.CLEAR:
+        return False
+    before = ""
+    parts = split_command(command)
+    for index, (part, after) in enumerate(parts):
+        decides = before == "&&" or after == "&&" or index == len(parts) - 1
+        if decides and get_check_name(part) is None and not CANNOT_FAIL.match(part):
+            return False
+        before = after
+    return True
+
+
 def get_check_name(part: str) -> str | None:
     """A name for the check, the same for every way to call it. None for no check."""
     part = ASSIGNMENTS.sub("", part.strip())
@@ -78,9 +107,14 @@ def get_check_name(part: str) -> str | None:
     words = [word.strip("\"'") for word in re.findall(r"\"[^\"]*\"|'[^']*'|\S+", part)]
     program = re.split(r"[\\/]", words[0])[-1].lower().removesuffix(".exe")
     rest = words[1:]
+    if rest and rest[0] in SYNTAX_OPTIONS.get(program, ()):
+        return None
     if re.fullmatch(r"(python|py)[\d.]*", program):
         if "-m" in rest[:-1]:
-            return rest[rest.index("-m") + 1]
+            module = rest[rest.index("-m") + 1]
+            return None if module in SYNTAX_MODULES else module
+        if "-c" in rest and SYNTAX_CODE.search(part):
+            return None
         script = next((word for word in rest if not word.startswith("-")), "")
         return "python -c" if "-c" in rest else f"python {script}".strip()
     if program in {"npm", "pnpm", "yarn", "bun", "cargo", "go", "make", "dotnet", "mvn"}:

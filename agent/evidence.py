@@ -6,7 +6,7 @@ from collections import Counter
 from typing import Callable
 
 from utils.files import FileKind, classify
-from workspace.checks import NOT_FOUND, Proof, read_command
+from workspace.checks import NOT_FOUND, Proof, blames_check, read_command
 from workspace.workspace import Changed, Ran, Workspace
 
 # Only these can be wrong in a way that a test or a build would show.
@@ -33,6 +33,7 @@ class Evidence:
         self._can_check = can_check  # without a shell nothing can be tried out
         self._checks = checks
         self._asked: Counter[str] = Counter()
+        self._changes_when_failed = -1  # when it last heard of a failed check
 
     def ask(self) -> str | None:
         """What the model still has to do before it may finish, or None."""
@@ -59,6 +60,12 @@ class Evidence:
     def _may_ask(self, problem: str) -> bool:
         if self._asked[problem] >= self.ALLOWED[problem]:
             return False
+        if problem == "failed":
+            # It heard that and changed nothing: that was its answer.
+            changes = sum(isinstance(fact, Changed) for fact in self._workspace.facts)
+            if changes == self._changes_when_failed:
+                return False
+            self._changes_when_failed = changes
         self._asked[problem] += 1
         return True
 
@@ -92,12 +99,13 @@ class Evidence:
             return None, ""
         if state == "hidden":
             return "unchecked", (
-                "The exit code of your last check was hidden by what followed it, such as "
-                "a pipe. Run the check alone, so that one can see whether it passed."
+                "Whether your last check passed cannot be seen: the exit code may come "
+                "from another command in that line, such as a pipe. Run the check alone."
             )
         return "unchecked", (
             "You changed code, and nothing was run after the last change that would show "
-            "whether it works. Run the tests, the build or the program itself."
+            "whether it works. Valid syntax is not enough. Run the tests, the build or the "
+            "program itself."
         )
 
     def _get_broken(self) -> dict[str, str]:
@@ -128,7 +136,9 @@ class Evidence:
             proof, names = read_command(fact.command)
             if proof is Proof.NONE or fact.exit_code is None or self._did_not_run(fact):
                 continue
-            if fact.exit_code:
+            if fact.exit_code and not blames_check(fact.command):
+                state = "hidden" if state != "passed" else state
+            elif fact.exit_code:
                 state = "failed"
                 failed.update({name: f"`{fact.command[:200]}`" for name in names})
             elif proof is Proof.HIDDEN:

@@ -140,6 +140,52 @@ class JudgeTests(AgentTestCase):
         self.run_command("python -m unittest")
         self.assertTrue(self.verified())
 
+    def test_valid_syntax_does_not_show_that_it_works(self):
+        """Every edit is checked for that already, so it would always be "verified"."""
+        for command in (
+            "python -m py_compile a.py b.py && echo OK",
+            f"{PYTHON} -m compileall -q .",
+            'python -c "import ast; ast.parse(open(\'a.py\').read())"',
+            "node --check a.js",
+            "node -c a.js",
+            "bash -n run.sh",
+            "php -l a.php",
+            "ruby -c a.rb",
+        ):
+            with self.subTest(command):
+                self.change("a.py")
+                self.run_command(command)
+                self.assertFalse(self.verified())
+        self.assertIn("syntax is not enough", self.evidence.ask())
+        self.run_command("python -m py_compile a.py && python -m unittest")
+        self.assertTrue(self.verified())
+
+    def test_a_check_is_not_blamed_for_another_command(self):
+        for command in (
+            "git stash && pytest",
+            "cd app && git stash && pytest 2>&1 | tail -5 && git stash pop",
+            "pip install -e . && pytest",
+            "pytest && git commit -m x",
+            "pytest | grep passed",
+        ):
+            with self.subTest(command):
+                self.evidence = self.make()
+                self.change("a.py")
+                self.run_command(command, 1)
+                self.assertNotIn("check failed", self.evidence.ask())
+                self.assertFalse(self.verified())
+        for command in (
+            "cd app && pytest",
+            "echo start && pytest && echo ok",
+            "git stash; pytest",
+            "ruff check . && pytest",
+        ):
+            with self.subTest(command):
+                self.evidence = self.make()
+                self.change("a.py")
+                self.run_command(command, 1)
+                self.assertIn("check failed", self.evidence.ask())
+
     def test_a_hidden_exit_code_is_explained(self):
         self.change("a.py")
         self.run_command("pytest | tail -3")
@@ -159,9 +205,22 @@ class JudgeTests(AgentTestCase):
         self.change("a.py")
         asked = [bool(self.evidence.ask()) for _ in range(4)]
         self.assertEqual(asked, [True, False, False, False])
-        self.run_command("pytest", 1)
-        asked = [bool(self.evidence.ask()) for _ in range(4)]
+        asked = []
+        for _ in range(4):
+            self.change("a.py")
+            self.run_command("pytest", 1)
+            asked.append(bool(self.evidence.ask()))
         self.assertEqual(asked, [True, True, False, False])
+
+    def test_an_answer_is_not_asked_for_twice(self):
+        """It said that the failure is not its own, and changed nothing. The same note
+        again would only push it to work on what nobody asked for."""
+        self.change("a.py")
+        self.run_command("pytest", 1)
+        self.assertIn("nothing to do with your change", self.evidence.ask())
+        self.run_command("pytest", 1)
+        self.assertIsNone(self.evidence.ask())
+        self.assertFalse(self.verified())
 
     def test_the_checks_of_the_project_are_named(self):
         self.evidence = self.make(checks=["make test"])

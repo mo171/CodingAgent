@@ -63,6 +63,8 @@ WORKER = Path(__file__).with_name("task_worker.py")
 OWN = "codingagent"
 # In this project, they describe the faults and their fixes.
 LEFT_OUT = ["learning", "evals"]
+# A change to anything else is no other version of the agent.
+AGENT_CODE = [".", *(f":(exclude){name}" for name in [*LEFT_OUT, "tests", "*.md"])]
 MAX_TURNS = 60
 WORK_SEC = 20 * 60
 CHECK_SEC = 5 * 60
@@ -167,6 +169,12 @@ def extract(
         # Python 3.10 has "filter" only in its later releases.
         safe = {"filter": "data"} if hasattr(tarfile, "data_filter") else {}
         archive.extractall(folder, **safe)
+
+
+def find_version(commit: str) -> str:
+    """The last commit that changed the agent. Results stay valid until the next one."""
+    found = git("log", "-1", "--format=%H", commit, "--", *AGENT_CODE).decode().strip()
+    return found[:7]
 
 
 def create_project(task: Task, folder: Path) -> None:
@@ -357,13 +365,18 @@ def run_trials(
         for task in tasks
         if (task.name, number) not in known
     ]
-    stop = threading.Event()
+    stop, refused = threading.Event(), threading.Event()
     used = 0
 
     def work(task: Task, number: int) -> Trial | None:
-        if stop.is_set():
+        if stop.is_set() or refused.is_set():
             return None
-        return try_task(task, number, harness, settings, results.folder)
+        try:
+            return try_task(task, number, harness, settings, results.folder)
+        except (ModelUnavailable, RuntimeError):
+            # Here and not below: the next one would start before anybody looks.
+            refused.set()
+            raise
 
     with ThreadPoolExecutor(parallel) as pool:
         jobs = [pool.submit(work, *job) for job in waiting]
@@ -521,13 +534,12 @@ def main() -> None:
         | {"api_key": config.api_key, "base_url": config.base_url},
         "max_turns": MAX_TURNS,
     }
-    commit = git("rev-parse", "--short=7", options.harness).decode().strip()
+    commit = find_version(options.harness)
     label = f"{commit}{'-short' if options.short_prompt else ''}"
     label += "." + re.sub(r"[^\w.-]+", "_", config.model_name)
     if options.short_prompt:
         settings["short_prompt"] = True
-    code = [":(exclude)evals", ":(exclude)learning", ":(exclude)tests", ":(exclude)*.md"]
-    if options.harness == "HEAD" and git("status", "--porcelain", "--", ".", *code):
+    if options.harness == "HEAD" and git("status", "--porcelain", "--", *AGENT_CODE):
         print("Note: changes that are not committed are not part of this.")
 
     results = Results(label)

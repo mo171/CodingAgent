@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -117,6 +118,23 @@ class TrialTests(unittest.TestCase):
         failure = {"error": {"message": "overloaded", "code": 502}}
         trial = self.try_with([failure], [text("All fixed.")])
         self.assertTrue(trial.false_done)
+
+    def test_a_commit_that_leaves_the_agent_alone_keeps_the_results(self):
+        def commit(name: str) -> str:
+            (run_tasks.ROOT / name).write_text("x = 1\n")
+            run_tasks.git("add", "-A")
+            who = ("-c", "user.name=test", "-c", "user.email=test@example.com")
+            run_tasks.git(*who, "commit", "-q", "--no-verify", "-m", name)
+            return run_tasks.git("rev-parse", "HEAD").decode()[:7]
+
+        first = commit("agent.py")
+        commit("README.md")
+        commit("learning/more.md")
+        commit("tests/test_more.py")
+        self.assertEqual(run_tasks.find_version("HEAD"), first)
+        second = commit("agent2.py")
+        self.assertEqual(run_tasks.find_version("HEAD"), second)
+        self.assertEqual(run_tasks.find_version(first), first)
 
     def test_neither_the_check_nor_the_fix_is_in_the_project(self):
         project = self.top / "project"
@@ -265,6 +283,25 @@ class RulesTests(unittest.TestCase):
                 self.assertLess(go(1000), 4)
                 self.assertEqual(go(1000), 4)
                 self.assertEqual(sorted(set(tried)), [("a", 1), ("a", 2), ("b", 1), ("b", 2)])
+
+    def test_nothing_new_starts_after_a_refusal(self):
+        tried = []
+
+        def try_task(task, *rest):
+            tried.append(task.name)
+            raise ModelUnavailable("the limit of today")
+
+        tasks = [Task(name, "", "", []) for name in "abcdefgh"]
+        with tempfile.TemporaryDirectory() as folder:
+            with mock.patch.object(run_tasks, "RESULTS", Path(folder)):
+                with mock.patch.object(run_tasks, "try_task", try_task):
+                    # Slow, so that a next one had the time to start.
+                    wait = lambda *_, **__: time.sleep(0.2)
+                    with mock.patch("builtins.print", side_effect=wait) as shown:
+                        results = run_tasks.Results("x")
+                        run_tasks.run_trials(tasks, 1, results, Path(), {}, 1, 1000)
+        self.assertEqual(tried, ["a"])
+        self.assertIn("the limit of today", str(shown.call_args_list))
 
     def test_every_task_is_complete(self):
         tasks = run_tasks.load_tasks()

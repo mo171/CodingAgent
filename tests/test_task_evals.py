@@ -105,6 +105,19 @@ class TrialTests(unittest.TestCase):
         with self.assertRaises(ModelUnavailable):
             self.try_with(401)
 
+    def test_a_provider_that_fails_in_a_reply_is_no_result(self):
+        failure = {"error": {"message": "overloaded", "code": 502}}
+        look = [tool_call("read_file", {"path": "calc.py"})]
+        with self.assertRaisesRegex(ModelUnavailable, "after 2 requests.*overloaded"):
+            self.try_with(look, [text("I will"), failure])
+        # What it did until then can still be read.
+        self.assertIn("read_file", self.get_details())
+
+    def test_a_failure_that_passes_does_not_matter(self):
+        failure = {"error": {"message": "overloaded", "code": 502}}
+        trial = self.try_with([failure], [text("All fixed.")])
+        self.assertTrue(trial.false_done)
+
     def test_neither_the_check_nor_the_fix_is_in_the_project(self):
         project = self.top / "project"
         run_tasks.create_project(self.task, project)

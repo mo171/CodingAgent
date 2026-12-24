@@ -286,7 +286,11 @@ def try_task(
         else:
             work = json.loads((folder / "result.json").read_text("utf-8"))
         if work.get("api_error"):
-            raise ModelUnavailable(work["api_error"])
+            place = _keep_trace(folder, details, f"{task.name}-{number}.unavailable")
+            raise ModelUnavailable(
+                f"{task.name}, after {work['requests']} requests and "
+                f"{work['tokens']:,} tokens: {work['api_error']}\nIts trace: {place}"
+            )
 
         git("add", "-A", "-N", folder=project)  # new files are shown as well
         changes = git("diff", folder=project).decode("utf-8", "replace")
@@ -304,9 +308,16 @@ def try_task(
             f"{checked[-6000:]}```\n",
             encoding="utf-8",
         )
-        for trace in (folder / "data").glob("traces/*.jsonl"):
-            trace.replace(details / f"{task.name}-{number}.jsonl")
+        _keep_trace(folder, details, f"{task.name}-{number}")
         return trial
+
+
+def _keep_trace(folder: Path, details: Path, name: str) -> Path | None:
+    details.mkdir(parents=True, exist_ok=True)
+    place = None
+    for trace in (folder / "data").glob("traces/*.jsonl"):
+        place = trace.replace(details / f"{name}.jsonl")
+    return place
 
 
 # ── Many trials ───────────────────────────────────────────────────────────

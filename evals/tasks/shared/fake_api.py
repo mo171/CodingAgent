@@ -39,7 +39,7 @@ def tool_call(name: str, arguments: dict[str, Any], id: str = "call_1") -> dict[
 
 class FakeApi:
     """Each reply is a list of pieces. The last one repeats when none is left. A number
-    in place of a reply is an HTTP error."""
+    in place of a reply is an HTTP error, and a piece {"error": ...} one in the reply."""
 
     def __init__(self, replies: list[Any]):
         self.replies = list(replies)
@@ -88,7 +88,7 @@ class FakeApi:
             "prompt_tokens_details": {"cached_tokens": 0},
         }
         return [
-            *(chunk(piece) for piece in pieces),
+            *(piece if "error" in piece else chunk(piece) for piece in pieces),
             chunk({}, "tool_calls" if calls else "stop"),
             head | {"choices": [], "usage": usage},
         ]

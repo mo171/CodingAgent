@@ -76,7 +76,8 @@ def is_allowed(project: Path, params: dict[str, Any]) -> bool:
 
 
 async def work(order: dict[str, Any]) -> dict[str, Any]:
-    from openai import APIConnectionError, APIStatusError
+    from httpx import TransportError
+    from openai import APIError, AsyncStream
     from openai.resources.chat.completions import AsyncCompletions
 
     from agent.agent import Agent
@@ -96,17 +97,33 @@ async def work(order: dict[str, Any]) -> dict[str, Any]:
         "api_error": None,
     }
     send = AsyncCompletions.create
+    read = AsyncStream.__aiter__
+
+    def note_error(error: Exception) -> None:
+        # A service like OpenRouter gives the real reason only in the body.
+        body = getattr(error, "body", None)
+        result["api_error"] = f"{error} {body or ''}".strip()[:800]
 
     async def count(self, *arguments, **options):
         result["requests"] += 1
         result["api_error"] = None
         try:
             return await send(self, *arguments, **options)
-        except (APIStatusError, APIConnectionError) as error:
-            result["api_error"] = str(error)[:500]
+        except APIError as error:
+            note_error(error)
+            raise
+
+    async def watch(self):
+        """A provider can also fail in the middle of a reply."""
+        try:
+            async for piece in read(self):
+                yield piece
+        except (APIError, TransportError) as error:
+            note_error(error)
             raise
 
     AsyncCompletions.create = count
+    AsyncStream.__aiter__ = watch
 
     project = Path(order["project"])
     settings = order["settings"]

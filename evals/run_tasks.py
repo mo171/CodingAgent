@@ -68,6 +68,9 @@ AGENT_CODE = [".", *(f":(exclude){name}" for name in [*LEFT_OUT, "tests", "*.md"
 MAX_TURNS = 60
 WORK_SEC = 20 * 60
 CHECK_SEC = 5 * 60
+# The network is gone for a moment, or a limit per minute was reached. A trial that
+# broke off starts anew after so many seconds.
+WAITS = (30, 120, 300)
 
 
 @dataclass
@@ -120,6 +123,10 @@ class Trial:
 
 class ModelUnavailable(Exception):
     """The provider refused. That says nothing about the agent, so it does not count."""
+
+    def __init__(self, message: str, may_pass: bool = False):
+        super().__init__(message)
+        self.may_pass = may_pass
 
 
 def load_tasks(names: str | None = None) -> list[Task]:
@@ -297,7 +304,8 @@ def try_task(
             place = _keep_trace(folder, details, f"{task.name}-{number}.unavailable")
             raise ModelUnavailable(
                 f"{task.name}, after {work['requests']} requests and "
-                f"{work['tokens']:,} tokens: {work['api_error']}\nIts trace: {place}"
+                f"{work['tokens']:,} tokens: {work['api_error']}\nIts trace: {place}",
+                work.get("may_pass", False),
             )
 
         git("add", "-A", "-N", folder=project)  # new files are shown as well
@@ -371,12 +379,17 @@ def run_trials(
     def work(task: Task, number: int) -> Trial | None:
         if stop.is_set() or refused.is_set():
             return None
-        try:
-            return try_task(task, number, harness, settings, results.folder)
-        except (ModelUnavailable, RuntimeError):
-            # Here and not below: the next one would start before anybody looks.
-            refused.set()
-            raise
+        for wait in (*WAITS, None):
+            try:
+                return try_task(task, number, harness, settings, results.folder)
+            except (ModelUnavailable, RuntimeError) as error:
+                if wait is None or not getattr(error, "may_pass", False):
+                    # Here and not below: the next one would start before anybody looks.
+                    refused.set()
+                    raise
+                print(f"{error}\nAgain in {wait} s.", flush=True)
+            if refused.wait(wait):
+                return None
 
     with ThreadPoolExecutor(parallel) as pool:
         jobs = [pool.submit(work, *job) for job in waiting]

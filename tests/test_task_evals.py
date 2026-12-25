@@ -103,8 +103,10 @@ class TrialTests(unittest.TestCase):
         self.assertFalse(trial.false_done)
 
     def test_a_provider_that_refuses_is_no_result(self):
-        with self.assertRaises(ModelUnavailable):
-            self.try_with(401)
+        for status, may_pass in ((401, False), (404, False), (429, True)):
+            with self.subTest(status), self.assertRaises(ModelUnavailable) as caught:
+                self.try_with(status)
+            self.assertEqual(caught.exception.may_pass, may_pass)
 
     def test_a_provider_that_fails_in_a_reply_is_no_result(self):
         failure = {"error": {"message": "overloaded", "code": 502}}
@@ -302,6 +304,31 @@ class RulesTests(unittest.TestCase):
                         run_tasks.run_trials(tasks, 1, results, Path(), {}, 1, 1000)
         self.assertEqual(tried, ["a"])
         self.assertIn("the limit of today", str(shown.call_args_list))
+
+    def test_a_short_failure_does_not_end_the_run(self):
+        def go(failures: int) -> tuple[int, int]:
+            tried = []
+
+            def try_task(task, number, *rest):
+                tried.append(task.name)
+                if len(tried) <= failures:
+                    raise ModelUnavailable("no connection", may_pass=True)
+                return Trial(task.name, number, solved=True)
+
+            with (
+                tempfile.TemporaryDirectory() as folder,
+                mock.patch.object(run_tasks, "RESULTS", Path(folder)),
+                mock.patch.object(run_tasks, "WAITS", (0, 0)),
+                mock.patch.object(run_tasks, "try_task", try_task),
+                mock.patch("builtins.print"),
+            ):
+                results = run_tasks.Results("x")
+                tasks = [Task("a", "", "", [])]
+                run_tasks.run_trials(tasks, 1, results, Path(), {}, 1, 1000)
+                return len(tried), len(results.trials)
+
+        self.assertEqual(go(2), (3, 1))
+        self.assertEqual(go(9), (3, 0))  # it does not try for ever
 
     def test_every_task_is_complete(self):
         tasks = run_tasks.load_tasks()

@@ -95,6 +95,7 @@ async def work(order: dict[str, Any]) -> dict[str, Any]:
         "requests": 0,
         "tokens": 0,
         "api_error": None,
+        "may_pass": False,  # the same request could work later
     }
     send = AsyncCompletions.create
     read = AsyncStream.__aiter__
@@ -103,6 +104,8 @@ async def work(order: dict[str, Any]) -> dict[str, Any]:
         # A service like OpenRouter gives the real reason only in the body.
         body = getattr(error, "body", None)
         result["api_error"] = f"{error} {body or ''}".strip()[:800]
+        status = getattr(error, "status_code", None)
+        result["may_pass"] = status is None or status in (408, 429) or status >= 500
 
     async def count(self, *arguments, **options):
         result["requests"] += 1

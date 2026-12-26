@@ -49,7 +49,8 @@ await asyncio.gather(*connection_tasks, return_exceptions=True)
 `asyncio.create_subprocess_exec` ([`workspace/command.py`](../workspace/command.py)) and `create_subprocess_shell`
 ([`hooks/hook_system.py:57`](../hooks/hook_system.py#L57)). The first takes a list of arguments. The second takes one string and
 lets the operating system's shell parse it. That difference caused a real Windows bug here: a list gets its double quotes
-escaped in a style `cmd.exe` cannot read. So `shell` now uses the second form on Windows (B21).
+escaped in a style `cmd.exe` cannot read. So `cmd.exe` gets the second form (B21). Git Bash loses some
+backslashes in both forms, so it reads the command from its input instead (B95).
 
 ### The trap: blocking code inside `async def`
 `console.input(...)` at [`main.py:62`](../main.py#L62) is an ordinary blocking call: while it waits, the event loop is

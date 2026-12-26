@@ -1,4 +1,6 @@
+import sys
 import unittest
+from unittest import mock
 
 from safety.commands import (
     find_paths,
@@ -50,6 +52,13 @@ class CommandTests(unittest.TestCase):
             "sed -i s/a/b/ main.py",
             "sed -n 1p -i main.py",
             "sort -o main.py a",
+            "sort -uo main.py a",
+            "sort --out=main.py a",
+            "sort --compress-program=./x a",
+            "cat a | less -o main.py",
+            "file -C -m rules",
+            "date -s 2020-01-01",
+            "git diff --outp=main.py",
             "git diff --output=main.py",
             "git branch -D main",
             "git tag v1",
@@ -84,6 +93,18 @@ class CommandTests(unittest.TestCase):
             "del /f /s /q c:\\*",
             'rmdir /s /q "%USERPROFILE%"',
             'powershell -Command "Remove-Item -Recurse -Force C:\\"',
+            "rm -rf /c",
+            "rm -rf /c/",
+            "rm -rf /c/*",
+            "rm -rf C:/",
+            'rm -rf "C:\\"',
+            "rm -rf ~/*",
+            'rm -rf "$HOME"',
+            "rm -rf ${HOME}/",
+            'rm -rf "$USERPROFILE"',
+            "rm -rf \\\n  /",
+            "cmd //c rd /s /q C:\\",
+            'cmd /c "del /s /q C:\\*"',
             "format c:",
             "shutdown /s",
         ):
@@ -91,6 +112,9 @@ class CommandTests(unittest.TestCase):
         for command in (
             "rm -rf /tmp/x",
             "rm -rf build",
+            "rm -rf C:/work/build",
+            "rm -rf /c/work/build",
+            "rm -rf c",
             "rd /s /q build",
             "rd /s /q C:\\work\\build",
             "del /q a.txt",
@@ -183,6 +207,71 @@ class DecisionTests(AgentTestCase):
             with self.subTest(command):
                 self.assertEqual(self.decide(command=command), "ask" if asks else "allow")
         self.assertIsNone(find_paths("cat $X", self.cwd))
+
+    def asks_with(self, command: str, posix: bool) -> bool:
+        with mock.patch("safety.commands.get_shell") as shell:
+            shell.return_value.posix = posix
+            return self.decide(command=command) == "ask"
+
+    def test_what_bash_makes_of_a_command(self):
+        """The text is not yet the name of the file. What bash changes, counts."""
+        (self.cwd / "sub").mkdir()
+        (self.cwd / ".env").write_text("KEY=1")
+        for command, asks in {
+            r"cat .e\nv": True,
+            "cat .e'n'v": True,
+            'cat .e"n"v': True,
+            "cat .e*": True,
+            "cat .[e]nv": True,
+            "cat {a,.env}": True,
+            r"cat $'\x2eenv'": True,
+            "cat \"it's $HOME/x it's\"": True,
+            'cat $"../a.txt"': True,
+            'grep -rn "a$" sub': False,
+            "grep -f../x a.txt": True,
+            "grep -f.env a.txt": True,
+            "cat *": False,
+            "grep -rn 'a$' sub": False,
+            "grep -rn 'a{1,2}$HOME' sub": False,
+            r"grep -rn 'def \w*(' sub": False,
+            "find . -name '*.py'": False,
+        }.items():
+            with self.subTest(command):
+                self.assertEqual(self.asks_with(command, posix=True), asks)
+
+    def test_a_command_reads_from_the_folder_it_goes_to(self):
+        (self.cwd / "sub").mkdir()
+        (self.cwd / "sub" / ".env").write_text("KEY=1")
+        for command, asks in {
+            "cd && cat x": True,  # the home folder
+            "cd - && cat x": True,
+            "cd sub && cat ../a.txt": False,
+            "cd sub && cat ../../a.txt": True,
+            "cd sub && cat .e*": True,
+            # If the folder is missing, the rest runs here.
+            "cd missing; cat ../a.txt": True,
+            "cd sub && cd .. && cat a.txt": False,
+        }.items():
+            with self.subTest(command):
+                self.assertEqual(self.asks_with(command, posix=True), asks)
+        self.assertFalse(self.asks_with("cd && dir", posix=False))  # cmd.exe shows it
+
+    @unittest.skipUnless(sys.platform == "win32", "only Windows has drives")
+    def test_drives_in_git_bash(self):
+        drive, rest = self.cwd.drive[0].lower(), self.cwd.as_posix()[2:]
+        for command, asks in {
+            "ls /c": True,
+            "ls c:": True,
+            "cat C:Users/x": True,
+            f"ls /{drive}{rest}": False,
+            f"cat '{self.cwd.as_posix()}/a.txt'": False,
+            "cat /tmp/x": True,
+            "cat /etc/passwd": True,
+        }.items():
+            with self.subTest(command):
+                self.assertEqual(self.asks_with(command, posix=True), asks)
+        self.assertFalse(self.asks_with("dir /b", posix=False))
+        self.assertFalse(self.asks_with(r"type src\a.txt", posix=False))
 
     def test_the_folder_of_a_command_counts_too(self):
         outside = (self.root,)

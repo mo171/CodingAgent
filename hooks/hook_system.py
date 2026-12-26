@@ -1,15 +1,12 @@
 import json
 import logging
 import os
-import shutil
-import sys
-import tempfile
 from typing import Any
 from agent.outcome import Outcome
 from config.config import Config, HookConfig, HookTrigger
 from tools.base import ToolResult
 from utils.text import truncate_middle
-from workspace.command import CommandResult, run_command
+from workspace.command import CommandResult, get_shell, run_command
 
 # Operating systems limit the size of one environment variable.
 MAX_ENV_VALUE_BYTES = 100_000
@@ -57,25 +54,11 @@ class HookSystem:
         cwd = self.config.cwd
         if hook.command:
             return await run_command(hook.command, cwd, env, hook.timeout_sec)
-        if sys.platform == "win32":
-            # Windows cannot start a .sh file, so hand the script to bash.
-            if not shutil.which("bash"):
-                raise RuntimeError(
-                    "'script' needs bash. Install Git for Windows or use 'command'"
-                )
-            return await run_command("bash -s", cwd, env, hook.timeout_sec, hook.script)
-
-        with tempfile.NamedTemporaryFile(
-            mode="w", suffix=".sh", delete=False, encoding="utf-8"
-        ) as f:
-            f.write("#!/bin/bash\n")
-            f.write(hook.script)
-            script_path = f.name
-        try:
-            os.chmod(script_path, 0o755)
-            return await run_command(script_path, cwd, env, hook.timeout_sec)
-        finally:
-            os.unlink(script_path)
+        if not get_shell().posix:
+            raise RuntimeError(
+                "'script' needs bash. Install Git for Windows or use 'command'"
+            )
+        return await run_command(hook.script, cwd, env, hook.timeout_sec)
 
     @staticmethod
     def _get_message(result: CommandResult) -> str:

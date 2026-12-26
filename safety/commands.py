@@ -5,22 +5,32 @@ whatever is not known to be harmless needs a question. Only a container is a wal
 """
 
 from __future__ import annotations
+import glob
+import os
 from pathlib import Path
 import re
 import shlex
-import sys
+
+from utils.paths import to_native
+from workspace.command import get_shell
 
 # Where a command name can begin: the start, after a separator, or after sudo.
 # An optional folder covers forms such as /sbin/shutdown.
-COMMAND_START = r"(?:^|[;&|(`]|\bsudo\s)\s*(?:\S*/)?"
+COMMAND_START = r"(?:^|[;&|(`]|\bsudo\s|\bcmd(?:\.exe)?\s+//?c\s+[\"']?)\s*(?:\S*/)?"
 # A whole drive, or everything of a user, for the Windows commands.
 WINDOWS_ROOT = r"[\"']?([a-z]:[\\/]?(\*\S*)?|[\\/]|%(userprofile|systemroot|systemdrive)%[\\/]?)[\"']?(\s|$)"
+
+# The same as bash writes it, where /c is a drive as well.
+BASH_ROOT = (
+    r"(/([a-z]/?)?|[a-z]:[\\/]*|~/?|\$\{?(HOME|USERPROFILE|SYSTEMROOT|SYSTEMDRIVE)\}?[\\/]?)"
+    r"\*?[\"']?(\s|$)"
+)
 
 RECURSIVE_RM = r"(?<![\w-])rm\b(?=[^;&|]*\s(-[a-z]*r[a-z]*|--recursive)\b)[^;&|]*\s[\"']?"
 
 # These can destroy the system. No mode allows them.
 FORBIDDEN_PATTERNS = [
-    RECURSIVE_RM + r"(/|~/?|/\*|\$HOME/?)[\"']?(\s|$)",
+    RECURSIVE_RM + BASH_ROOT,
     COMMAND_START + r"(rd|rmdir|del|erase)\b(?=[^&|]*\s/s\b)[^&|]*\s" + WINDOWS_ROOT,
     r"\b(remove-item|ri)\b(?=[^;|]*\s-r)[^;|]*\s" + WINDOWS_ROOT,
     r"\bdd\s+if=",
@@ -46,8 +56,10 @@ DANGEROUS_PATTERNS = [
 # is_safe_command() makes sure nothing else is attached to it.
 SAFE_PATTERNS = [
     # Information commands
-    r"^(ls|dir|pwd|cd|echo|cat|type|head|tail|less|more|wc)(\s|$)",
-    r"^(find|locate|which|where|whereis|file|stat)(\s|$)",
+    r"^(ls|dir|pwd|cd|echo|cat|type|head|tail|wc)(\s|$)",
+    r"^(less|more)(\s+[^-+\s]\S*)*\s*$",
+    r"^(find|locate|which|where|whereis|stat)(\s|$)",
+    r"^file(?!.*\s(-\w*c|--c))(\s|$)",
     # Development tools (read-only)
     r"^git\s+(status|log|diff|show)(\s|$)",
     r"^git\s+(branch|remote|tag)(\s+(-v|-vv|-a|-r|-l|--list|--all|--verbose))*\s*$",
@@ -56,11 +68,12 @@ SAFE_PATTERNS = [
     r"^cargo\s+(tree|search)(\s|$)",
     # Text processing (usually safe)
     r"^(grep|findstr|cut|tr|diff|comm)(\s|$)",
-    r"^sort(?!.*\s[-/]o)(\s|$)",
+    r"^sort(?!.*\s(-\w*o|/o|--o|--co))(\s|$)",
     r"^uniq(\s+-\S+)*\s*$",
     r"^sed\s+-n\s+[\"']?\d+(,\d+)?p[\"']?(\s+[^-\s]\S*)*\s*$",
     # System info
-    r"^(date|cal|uptime|whoami|id|groups|hostname|uname)(\s|$)",
+    r"^date(?!.*\s(-\w*s|--s))(\s|$)",
+    r"^(cal|uptime|whoami|id|groups|hostname|uname)(\s|$)",
     r"^(env|printenv|set)$",
     # Process info
     r"^(ps|top|htop|pgrep)(\s|$)",
@@ -77,13 +90,17 @@ HARMLESS_REDIRECTS = re.compile(r"\d?>\s*(/dev/null|nul)\b|\d>&\d", re.IGNORECAS
 
 # Options that make a normally read-only command change or run something.
 WRITE_OPTIONS = re.compile(
-    r"\s(-delete|-exec|-execdir|-ok|-okdir|-fprint\w*|-fls|--output)\b",
+    r"\s(-delete|-exec|-execdir|-ok|-okdir|-fprint\w*|-fls|--ou\w*)\b",
     re.IGNORECASE,
 )
 
-# A variable could stand for any path.
-VARIABLE = re.compile(r"\$\{?\w|%[A-Za-z_]\w+%")
-WINDOWS_OPTION = re.compile(r"^/[A-Za-z?]{1,2}(:.*)?$")
+# What stands for something else: a variable, a text with codes, a list in braces.
+BASH_VARIABLE = re.compile(r"\$[\w{(\[@*#?$!'-]")
+BASH_LIST = re.compile(r"\{[^{}\s]*(,|\.\.)[^{}\s]*\}")
+CMD_VARIABLE = re.compile(r"\$\{?\w|%[A-Za-z_]\w+%")
+CMD_OPTION = re.compile(r"^/[A-Za-z?]{1,2}(:.*)?$")
+QUOTED = re.compile(r"""'[^']*'|"(?:\\.|[^"\\])*"|\\.""", re.DOTALL)
+GLOB = re.compile(r"[*?\[]")
 
 
 def is_forbidden_command(command: str) -> bool:
@@ -107,30 +124,76 @@ def is_safe_command(command: str) -> bool:
     )
 
 
-def find_paths(command: str, cwd: Path) -> list[Path] | None:
-    """The files and folders a safe command names. None if that cannot be told."""
-    paths = []
-    for part in _split(command):
-        if VARIABLE.search(part):
+def find_paths(command: str, cwd: Path, posix: bool | None = None) -> list[Path] | None:
+    """The files and folders a safe command names. None if that cannot be told. Without
+    `posix`, for the shell that will run it."""
+    if posix is None:
+        posix = get_shell().posix
+    paths: list[Path] = []
+    folders = [cwd]  # where it may be by then
+    parts = re.split(f"({COMMAND_SEPARATORS.pattern})", HARMLESS_REDIRECTS.sub("", command))
+    for part, separator in zip(parts[::2], [*parts[1::2], ""]):
+        words = _read_words(part, posix)
+        if words is None:
+            return None
+        found = [_to_paths(word, folder) for word in words[1:] for folder in folders]
+        if None in found:
+            return None
+        paths += [path for some in found for path in some]
+
+        if words and words[0].lower() == "cd":
+            goals = [word for word in words[1:] if not word.startswith("-")]
+            if posix and len(goals) != 1:
+                return None  # home, or where it was before
+            gone = [Path(os.path.normpath(f / to_native(g))) for g in goals for f in folders]
+            # Only after "&&" is it sure that it went there.
+            folders = (gone or folders) if separator == "&&" else [*folders, *gone]
+    return paths
+
+
+def _read_words(part: str, posix: bool) -> list[str] | None:
+    """The words as the program gets them, or None if only the shell knows them."""
+    if not posix:
+        if CMD_VARIABLE.search(part):
             return None
         try:
-            # Without this, "\" would vanish from Windows paths.
-            words = shlex.split(part, posix=sys.platform != "win32")
+            words = shlex.split(part, posix=False)
         except ValueError:
             return None
-        for word in words[1:]:
-            word = word.strip("\"'")
-            if sys.platform == "win32" and WINDOWS_OPTION.match(word):
-                continue
-            # Also --file=../x and HEAD:.env
-            for piece in {word, word.rpartition("=")[2], *re.split(r"(?<!^\w):", word)}:
-                if not piece or piece.startswith("-"):
-                    continue
-                try:
-                    path = Path(piece).expanduser()
-                except RuntimeError:  # the home of an unknown user
-                    return None
-                paths.append(path if path.is_absolute() else cwd / path)
+        words = [word.strip("\"'") for word in words]
+        return [w for i, w in enumerate(words) if i == 0 or not CMD_OPTION.match(w)]
+
+    def without(quotes: str) -> str:
+        return QUOTED.sub(lambda m: "Q" if m[0][0] in quotes else m[0], part)
+
+    bare = without("'\"\\")
+    if BASH_VARIABLE.search(without("'\\")) or BASH_LIST.search(bare) or "$Q" in bare:
+        return None
+    try:
+        words = shlex.split(part)
+    except ValueError:
+        return None
+    # "C:x" is C:/x there, and not x in the present folder of that drive.
+    return [re.sub(r"^([A-Za-z]:)(?![\\/])", r"\1/", word) for word in words]
+
+
+def _to_paths(word: str, folder: Path) -> list[Path] | None:
+    """Everything in a word that may be a path."""
+    # Also --file=../x, -f../x and HEAD:.env
+    pieces = {word, word.rpartition("=")[2], *re.split(r"(?<!^\w):", word)}
+    if re.match(r"-[^-]", word):
+        pieces.add(word[2:])
+    paths = []
+    for piece in pieces:
+        if not piece or piece.startswith("-"):
+            continue
+        try:
+            path = folder / Path(to_native(piece)).expanduser()
+        except RuntimeError:  # the home of an unknown user
+            return None
+        paths.append(path)
+        if GLOB.search(piece):
+            paths += [Path(found) for found in glob.glob(str(path))]
     return paths
 
 

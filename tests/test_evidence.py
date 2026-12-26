@@ -16,7 +16,13 @@ from tests.test_files import FileTestCase
 from tools.base import Tool, ToolInvocation, ToolResult
 from tools.registry import create_default_registry
 from tools.subagents import SubagentDefinition, SubagentTool
-from workspace.checks import Proof, find_checks, get_check_name, read_command
+from workspace.checks import (
+    Proof,
+    blames_check,
+    find_checks,
+    get_check_name,
+    read_command,
+)
 from workspace.workspace import Changed, Ran, Workspace
 
 PYTHON = f'"{sys.executable}"'
@@ -64,8 +70,7 @@ class CommandTests(unittest.TestCase):
             "pytest 2>&1": Proof.CLEAR,
             "echo start; pytest": Proof.CLEAR,
             'python -c "a; b | c"': Proof.CLEAR,
-            "pytest | tail -5": Proof.HIDDEN,
-            "pytest 2>&1 | tail -5": Proof.HIDDEN,
+            "pytest | head -5": Proof.HIDDEN,
             "set -o pipefail; pytest | tail -5": Proof.CLEAR,
             "pytest || true": Proof.HIDDEN,
             "pytest; echo done": Proof.HIDDEN,
@@ -76,6 +81,26 @@ class CommandTests(unittest.TestCase):
         for command, expected in cases.items():
             with self.subTest(command):
                 self.assertEqual(read_command(command)[0], expected)
+
+    def test_a_pipe_hides_a_failure_only_where_the_shell_cannot_tell(self):
+        # What the exit code proves, and if a failure must come from the check.
+        cases = {
+            "pytest | tail -5": (Proof.CLEAR, True),
+            "cd app && pytest 2>&1 | cat | tail -5": (Proof.CLEAR, True),
+            "pytest | grep passed": (Proof.CLEAR, False),  # or it found nothing
+            "pytest | head -5": (Proof.HIDDEN, False),
+            "pytest | grep -m1 x": (Proof.HIDDEN, False),
+            "pytest | grep -q x | tail": (Proof.HIDDEN, False),
+            "pytest | tail -5; echo done": (Proof.HIDDEN, False),
+        }
+        with mock.patch("workspace.checks.get_shell") as shell:
+            for command, expected in cases.items():
+                with self.subTest(command):
+                    shell.return_value.can_report_pipes = True
+                    found = read_command(command)[0], blames_check(command)
+                    self.assertEqual(found, expected)
+                    shell.return_value.can_report_pipes = False
+                    self.assertEqual(read_command(command)[0], Proof.HIDDEN)
 
 
 class JudgeTests(AgentTestCase):
@@ -188,7 +213,7 @@ class JudgeTests(AgentTestCase):
 
     def test_a_hidden_exit_code_is_explained(self):
         self.change("a.py")
-        self.run_command("pytest | tail -3")
+        self.run_command("pytest | head -3")
         self.assertIn("pipe", self.evidence.ask())
         self.assertFalse(self.verified())
 
@@ -458,5 +483,5 @@ class FindChecksTests(FileTestCase):
         _, _, messages = await self.run_agent([[text("Hi")]], config=config)
         prompt = messages[0]["content"]
         self.assertLess(len(prompt), 4_000)
-        for part in ("RULE-1", "RULE-2", "Shell", str(self.cwd)):
-            self.assertIn(part, prompt)
+        for part in ("RULE-1", "RULE-2", "Shell", self.cwd.as_posix()):
+            self.assertIn(part, prompt.replace("\\", "/"))

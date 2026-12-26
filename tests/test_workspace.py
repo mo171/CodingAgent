@@ -4,6 +4,7 @@ import json
 import os
 import random
 import sys
+import tempfile
 import time
 import unittest
 import warnings
@@ -13,6 +14,7 @@ from hooks.hook_system import HookSystem
 from tests.helpers import full_response, text, tool_call
 from tests.test_files import FileTestCase
 from tools.registry import create_default_registry
+from utils.paths import resolve_path
 from workspace import command
 from workspace.match import find_matches, show_nearest
 from workspace.syntax import check_syntax, find_new_error
@@ -296,6 +298,84 @@ class CommandTests(SessionTestCase):
         self.write("a.py", "x = (")
         result = await self.use("shell", command="echo hi")
         self.assertEqual((result.output, result.notes), ("hi", []))
+
+    @unittest.skipUnless(command.get_shell().posix, "needs bash")
+    async def test_the_shell_gets_exactly_what_was_written(self):
+        choose = random.Random(3)
+        letters = list("ab \"'\\\\$`*?[]{}()<>|&;!#~%^=\n\té€")
+        for _ in range(25):
+            text = "".join(choose.choice(letters) for _ in range(30))
+            quoted = text.replace("'", "'\\''")
+            work = f"printf %s '{quoted}'"
+            result = await command.run_command(work, self.cwd, dict(os.environ), 30)
+            self.assertEqual(result.stdout, text)
+
+    async def test_a_command_has_no_input(self):
+        """Not even the rest of the command."""
+        read = f"{PYTHON} -c \"import sys; print(len(sys.stdin.read()))\""
+        result = await self.use("shell", command=f"{read} && echo more")
+        self.assertEqual(result.output.split(), ["0", "more"])
+
+    @unittest.skipUnless(sys.platform == "win32", "elsewhere it is a name like others")
+    async def test_nul_does_not_become_a_file(self):
+        for text in ("echo a 2>nul", "echo a 2> NUL", "echo a >nul 2>&1 && echo a"):
+            result = await self.use("shell", command=text)
+            self.assertEqual((result.output, result.notes), ("a", []), text)
+        self.assertNotIn("nul", os.listdir(self.cwd))
+        result = await self.use("shell", command="echo 'a >nul'")
+        self.assertEqual(result.output, "a >nul")
+
+    @unittest.skipUnless(command.get_shell().can_report_pipes, "needs bash")
+    async def test_a_failure_before_a_pipe_counts(self):
+        self.write("bad.py", "print('one\\ntwo')\nraise SystemExit(3)")
+        self.write("long.py", "print('x\\n' * 200_000)")
+        cases = {
+            f"{PYTHON} bad.py | tail -1": 3,
+            f"{PYTHON} bad.py 2>&1 | grep two | cat": 3,
+            f"{PYTHON} long.py | head -2": 0,  # it stops reading, which is no failure
+            f"{PYTHON} long.py | grep -m1 x": 0,
+            f"{PYTHON} long.py | tail -2": 0,
+        }
+        for text, code in cases.items():
+            result = await self.use("shell", command=text)
+            self.assertEqual((result.exit_code, result.success), (code, code == 0), text)
+
+    async def test_a_timeout_stops_what_is_behind_a_pipe(self):
+        self.write("slow.py", "import time\ntime.sleep(6)\nopen('late.txt', 'w').close()")
+        result = await self.use("shell", command=f"{PYTHON} slow.py | sort", timeout=2)
+        self.assertIn("timed out", result.error)
+        await asyncio.sleep(5)
+        self.assertFalse((self.cwd / "late.txt").exists())
+
+    @unittest.skipUnless(sys.platform == "win32", "cmd.exe")
+    async def test_without_git_bash(self):
+        command.get_shell.cache_clear()
+        self.addCleanup(command.get_shell.cache_clear)
+        with mock.patch.object(command, "_find_git_bash", return_value=None):
+            result = await self.use("shell", command="echo %OS%")
+            self.assertEqual(result.output, "Windows_NT")
+            text = f'{PYTHON} -c "\nopen(\'x.txt\', \'w\')\n"'
+            result = await self.invoke("shell", {"command": text}, answer=True)
+            self.assertIn("only the first line", result.error)
+            self.assertEqual(self.questions, [])
+
+    @unittest.skipUnless(sys.platform == "win32", "elsewhere there is only one /tmp")
+    async def test_all_tools_mean_the_same_tmp(self):
+        """Also if Python has another folder for such files than bash."""
+        name = f"agent-{os.getpid()}.txt"
+        with mock.patch.object(tempfile, "tempdir", str(self.cwd)):
+            result = await self.use("shell", command=f"echo from bash > /tmp/{name}")
+            self.assertTrue(result.success, result.error)
+            place = resolve_path(self.cwd, f"/tmp/{name}")
+        self.addCleanup(place.unlink, missing_ok=True)
+        self.assertEqual(place.read_text().strip(), "from bash")
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows")
+    def test_the_bash_of_wsl_is_not_taken(self):
+        found = {"bash": "C:/Windows/System32/bash.exe", "git": None}
+        with mock.patch.object(command.shutil, "which", found.get):
+            with mock.patch.dict(os.environ, {"ProgramFiles": "x", "LOCALAPPDATA": "x"}):
+                self.assertIsNone(command._find_git_bash())
 
     async def test_too_many_files_are_not_watched(self):
         self.write("a.txt", "x")

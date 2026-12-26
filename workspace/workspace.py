@@ -17,6 +17,7 @@ from config.config import Config
 from config.loader import AGENT_MD_FILES
 from utils.files import list_files
 from utils.text import truncate_middle
+from workspace.checks import pipes_report_failures
 from workspace.command import CommandResult, run_command
 from workspace.syntax import check_syntax, find_new_error
 
@@ -194,7 +195,9 @@ class Workspace:
     async def run(
         self, command: str, cwd: Path, env: dict[str, str], timeout: float
     ) -> tuple[CommandResult, FileChanges]:
-        result, changes = await self.watch(run_command(command, cwd, env, timeout))
+        pipefail = pipes_report_failures(command)
+        work = run_command(command, cwd, env, timeout, pipefail)
+        result, changes = await self.watch(work)
         # What a check itself writes, such as a report, does not make it outdated. So
         # the command comes after its changes.
         errors = result.stderr[-2_000:] + result.stdout[-2_000:]

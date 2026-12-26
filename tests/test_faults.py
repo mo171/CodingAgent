@@ -318,6 +318,13 @@ class WorkspaceFaults(FaultTestCase):
         content = (self.cwd / "a.py").read_text("utf-8")
         self.assertEqual(content, code.replace("send", "log(id)\n        send"))
 
+    async def test_28_a_script_of_several_lines_runs_or_fails(self):
+        """cmd.exe ran the first line, which does nothing, and all looked fine."""
+        code = "\nimport sys\nprint('ran')\nsys.exit(3)\n"
+        command = f'"{sys.executable}" -c "{code}"'
+        result = await self.invoke("shell", {"command": command}, answer=True)
+        self.assertFalse(result.success, "it did nothing and said that it worked")
+
     async def test_18_instructions_in_a_subfolder_are_found(self):
         self.write("web/AGENTS.md", "THE-RULE")
         self.write("web/a.py", "x = 1\n")

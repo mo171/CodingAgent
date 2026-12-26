@@ -3,16 +3,27 @@
 from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
+from functools import lru_cache
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
+import subprocess
 import sys
+import tempfile
 
 # The most that is kept of each stream. A command can print without end.
 MAX_CAPTURED_BYTES = 5_000_000
 # After a command has ended, something it started may hold its output open.
 WAIT_FOR_OUTPUT_SEC = 1.0
+
+
+# Windows passes arguments as one text, and Git Bash loses some of the "\\" in it. So it
+# reads the command from its input, which is then closed as everywhere else.
+FROM_INPUT = 'IFS= read -rd "" command; exec </dev/null; eval "$command"'
+# In bash, "2>nul" makes a file with a name that Windows can hardly delete.
+NUL = re.compile(r"""'[^']*'|"(?:\\.|[^"\\])*"|(>\s*)nul\b(?![\w./\\])""", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -21,21 +32,74 @@ class Shell:
 
     name: str
     rules: str
+    program: str | None  # None is the one of the system
+    posix: bool = True  # reads quotes, "\\" and "$" as sh does
+
+    @property
+    def can_report_pipes(self) -> bool:
+        return "bash" in self.name.lower()
 
 
+@lru_cache
 def get_shell() -> Shell:
     common = (
         "Each command starts in the working directory: `cd` does not last. Nothing can "
         "be typed in, so use options such as `--yes` or `--no-pager`."
     )
-    if sys.platform == "win32":
+    if sys.platform != "win32":
+        program = _find_posix_shell()
+        return Shell(program, common, program)
+    if program := _find_git_bash():
         return Shell(
-            "cmd.exe",
-            "Join commands with `&&`. Only double quotes group words, single quotes do "
-            "not. Write for the Windows Command Prompt: no Unix tools, and cmdlets such "
-            'as Get-ChildItem only as `powershell -NoProfile -Command "..."`. ' + common,
+            "Git Bash (bash on Windows)",
+            "Write for bash, with Unix tools. Write paths with `/`, such as `C:/x`: a "
+            "`\\` outside quotes is lost. Options of Windows programs need two, such as "
+            "`taskkill //F`. " + common,
+            program,
         )
-    return Shell(_find_posix_shell(), common)
+    return Shell(
+        "cmd.exe",
+        "Join commands with `&&` in one line. Only double quotes group words, single "
+        "quotes do not. Write for the Windows Command Prompt: no Unix tools, and cmdlets "
+        'such as Get-ChildItem only as `powershell -NoProfile -Command "..."`. ' + common,
+        None,
+        posix=False,
+    )
+
+
+def _find_git_bash() -> str | None:
+    """Not the first "bash" in the path: that may be the one of a Linux system in WSL."""
+    git = shutil.which("git")
+    folders = list(Path(git).resolve().parents)[:3] if git else []
+    for name, inner in (("ProgramFiles", "Git"), ("LOCALAPPDATA", "Programs/Git")):
+        if os.environ.get(name):
+            folders.append(Path(os.environ[name], inner))
+    for folder in folders:
+        if (folder / "bin/bash.exe").is_file() and (folder / "usr/bin/bash.exe").is_file():
+            return str(folder / "bin/bash.exe")
+    return None
+
+
+@lru_cache
+def find_tmp() -> str:
+    """The folder that the shell calls /tmp. Only Git Bash has another name for it, and
+    it does not follow the variables that Python looks at."""
+    if sys.platform == "win32" and (program := get_shell().program):
+        command = [program, "-c", "cygpath -w /tmp"]
+        done = subprocess.run(command, capture_output=True, stdin=subprocess.DEVNULL)
+        if folder := done.stdout.decode("utf-8", errors="replace").strip():
+            return folder
+    return tempfile.gettempdir() if sys.platform == "win32" else "/tmp"
+
+
+def find_problem(command: str) -> str | None:
+    """Why this shell cannot run the command as it is meant."""
+    if get_shell().posix or "\n" not in command.strip():
+        return None
+    return (
+        "cmd.exe runs only the first line of a command, so nothing was run. Write the "
+        "script into a file and run that, or join commands with `&&`."
+    )
 
 
 def _find_posix_shell() -> str:
@@ -88,10 +152,15 @@ async def run_command(
     cwd: Path,
     env: dict[str, str],
     timeout: float,
-    stdin: str | None = None,
+    pipefail: bool = False,
 ) -> CommandResult:
     """Run a command to its end, or until the timeout. What it printed is kept either
-    way. If the caller is cancelled, the command is stopped too."""
+    way. If the caller is cancelled, the command is stopped too. With `pipefail`, it
+    also fails if something before a pipe fails."""
+    shell = get_shell()
+    stdin = None
+    if sys.platform == "win32" and shell.posix:
+        stdin = NUL.sub(lambda m: f"{m[1]}/dev/null" if m[1] else m[0], command)
     options = {
         "stdin": asyncio.subprocess.DEVNULL if stdin is None else asyncio.subprocess.PIPE,
         "stdout": asyncio.subprocess.PIPE,
@@ -100,13 +169,15 @@ async def run_command(
         "env": env,
         "start_new_session": True,
     }
-    if sys.platform == "win32":
+    if not shell.posix:
         # cmd.exe must receive the command as it was written. Passing a list of
         # arguments would escape the double quotes in a way it cannot read.
         process = await asyncio.create_subprocess_shell(command, **options)
     else:
+        more = ("-o", "pipefail") if pipefail and shell.can_report_pipes else ()
+        text = command if stdin is None else FROM_INPUT
         process = await asyncio.create_subprocess_exec(
-            get_shell().name, "-c", command, **options
+            shell.program, *more, "-c", text, **options
         )
 
     stdout, stderr = _Capture(), _Capture()

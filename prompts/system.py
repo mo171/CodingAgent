@@ -68,7 +68,7 @@ def _get_environment_section(config: Config, checks: list[str] | None = None) ->
 
 - **Current Date**: {now.strftime("%A, %B %d, %Y")}
 - **Operating System**: {os_info}
-- **Working Directory**: {config.cwd}
+- **Working Directory**: {config.cwd.as_posix() if get_shell().posix else config.cwd}
 - **Shell**: {get_shell().name}
 - **Tests and builds**: {_list_checks(checks)}
 

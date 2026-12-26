@@ -10,6 +10,7 @@ import sys
 import tomli
 
 from safety.commands import HARMLESS_REDIRECTS, is_safe_command
+from workspace.command import get_shell
 
 MAX_CHECKS = 6
 # A folder below the project counts only if it looks like a project of its own.
@@ -51,6 +52,10 @@ SYNTAX_OPTIONS = {
     "perl": {"-c"},
 }
 ASSIGNMENTS = re.compile(r"^(\w+=\S*\s+)+")
+# After a pipe, these read everything and do not fail, so a failure came from before it.
+PASSES_ON = re.compile(r"^(tail(?!.*\s-\w*f)|cat|tee|sort|wc|cut|tr|uniq)(\s|$)")
+# These read everything too, but fail if they find nothing.
+FILTERS = re.compile(r"^(grep|egrep)(?!.*\s(-\w*[qm]|--q|--si|--m))(\s|$)")
 RUNNERS = re.compile(r"^(uv|poetry|pipenv|hatch)\s+run\s+|^(npx|bunx)\s+(--yes\s+)?")
 NOT_FOUND = re.compile(
     r"is not recognized as an internal|command not found|No module named|: not found"
@@ -65,17 +70,30 @@ class Proof(str, Enum):
     CLEAR = "clear"
 
 
+def pipes_report_failures(command: str) -> bool:
+    """Can the shell let the whole command fail if something before a pipe does? Not if
+    a later part stops reading, such as `head`: that alone would look like a failure."""
+    parts = split_command(command)
+    after_pipe = [part for (_, joined), (part, _) in zip(parts, parts[1:]) if joined == "|"]
+    return (
+        get_shell().can_report_pipes
+        and bool(after_pipe)
+        and all(PASSES_ON.match(part) or FILTERS.match(part) for part in after_pipe)
+    )
+
+
 def read_command(command: str) -> tuple[Proof, set[str]]:
     """Can the exit code prove something, and which checks run?"""
     parts = split_command(command)
     names, hidden = set(), False
+    pipes_report = "pipefail" in command or pipes_report_failures(command)
     for index, (part, _) in enumerate(parts):
         name = get_check_name(part)
         if name is None:
             continue
         names.add(name)
         after = {separator for _, separator in parts[index:-1]}
-        if "pipefail" in command:
+        if pipes_report:
             after.discard("|")
         hidden = hidden or bool(after - {"&&"})
     if not names:
@@ -92,7 +110,8 @@ def blames_check(command: str) -> bool:
     parts = split_command(command)
     for index, (part, after) in enumerate(parts):
         decides = before == "&&" or after == "&&" or index == len(parts) - 1
-        if decides and get_check_name(part) is None and not CANNOT_FAIL.match(part):
+        cannot_fail = PASSES_ON if before == "|" else CANNOT_FAIL
+        if decides and get_check_name(part) is None and not cannot_fail.match(part):
             return False
         before = after
     return True
@@ -234,7 +253,7 @@ def _find_interpreter(folder: Path) -> str:
         inner = "Scripts/python.exe" if sys.platform == "win32" else "bin/python"
         if (folder / name / inner).is_file():
             path = f"{name}/{inner}"
-            return path.replace("/", "\\") if sys.platform == "win32" else path
+            return path if get_shell().posix else path.replace("/", "\\")
     return "python"
 
 

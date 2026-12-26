@@ -269,8 +269,9 @@ Asking for lines past the end gives an error that says how long the file is.
 **Params:** `command`, `timeout` (1 to 600, default 120), `cwd`.
 **How:** checks a blocked list, removes secrets from the environment, runs the command, returns output, errors, exit code
 and the files it changed.
-**Which shell:** `cmd.exe` on Windows, `bash` elsewhere. `get_shell` in [`workspace/command.py`](../workspace/command.py) both starts it and tells the
-model its name and rules, so the two cannot differ.
+**Which shell:** `bash`. On Windows the one of Git for Windows, and `cmd.exe` only if that is missing. `get_shell` in
+[`workspace/command.py`](../workspace/command.py) both starts it and tells the model its name and rules, so the two cannot differ.
+**Pipes:** `pytest | tail` fails if the tests fail (`pipefail`). Not with `| head`: it stops reading, which would look like a failure.
 **Secrets:** any variable matching `*KEY*`, `*TOKEN*` or `*SECRET*` is dropped. Verified: an exported `API_KEY` is not
 visible to commands. A key in `config.toml` is never in the environment at all.
 **Cap:** 30,000 characters. The middle is cut, because the error or test result usually comes last. All of it goes into a file.

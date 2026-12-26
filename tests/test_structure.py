@@ -143,12 +143,12 @@ FILE_WRITERS = {
     "context/results.py:ResultStore._remove_old",
     "context/results.py:ResultStore.save",
     "codeindex/store.py:Store.delete",
-    "hooks/hook_system.py:HookSystem._run_hook",
     "tools/builtin/memory.py:MemoryTool._save_memory",
 }
 PROCESS_STARTERS = {
     "workspace/command.py:run_command",
     "workspace/command.py:kill_process_tree",
+    "workspace/command.py:find_tmp",
     "utils/files.py:_ask_git",
 }
 MODEL_CALLERS = {

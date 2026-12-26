@@ -63,8 +63,8 @@ timeout_sec = 30
 `hooks/hook_system.py`:
 1. Keep only enabled hooks, and only if `hooks_enabled` is true ([`hooks/hook_system.py:20-21`](../hooks/hook_system.py#L20-L21)).
 2. Copy the environment and add the `AI_AGENT_` values ([`hooks/hook_system.py:88-108`](../hooks/hook_system.py#L88-L108)).
-3. `command`: run it through the shell. `script`: on Linux and macOS, write it to a temporary `.sh` file and run
-   that. On Windows, hand the text to `bash`, which Git for Windows provides.
+3. `command`: run it through the shell. `script`: the same with several lines. On Windows it needs the `bash` of
+   Git for Windows.
 4. Wait up to `timeout_sec`, then stop it and everything it started.
 5. Look at the exit code, see below. A hook that crashes or takes too long blocks nothing, but you are told once.
 

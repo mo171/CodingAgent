@@ -303,6 +303,9 @@ See [05](05-agent-and-react-loop.md), Part 4b.
 | B92 | `workspace/checks.py` | Found by the first real run. A passing syntax check (`py_compile`) made the work "verified", although every edit is checked for syntax anyway |
 | B93 | `workspace/checks.py` | In `git stash && pytest` the stash failed and pytest never ran, but the harness said that the check failed |
 | B94 | `agent/evidence.py` | The note about a failed check came twice, although the model had answered that the failure is not its own. It then began to change code that nobody asked about |
+| B95 | `workspace/command.py` | `cmd.exe` runs only the first line of a command. A `python -c` script of several lines did nothing and ended with 0. That happened 104 times in 81 eval trials, and counted as proof. Now Git Bash runs commands on Windows, and `cmd.exe` refuses such a command |
+| B96 | `safety/commands.py` | The rules read the text of a command, not what bash makes of it. `cat .e\nv`, `cat .e*` and `cd && cat .ssh/x` read secrets without a question, and `sort -uo a b` wrote a file |
+| B97 | `workspace/match.py` | An edit whose lines each had one space too little was refused, again and again. Two runs ended that way |
 
 ---
 

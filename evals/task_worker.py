@@ -66,9 +66,12 @@ def is_allowed(
     """Answers the questions of the agent like a user who wants the task done: yes to
     everything in the project and the folder for attempts, no to everything else."""
     places = [place.resolve() for place in (project, scratch) if place]
+    # Where the version under test finds such a path. Old ones know only their own names.
+    to_native = getattr(sys.modules.get("utils.paths"), "to_native", str)
 
     def find(path: str, base: Path) -> Path | None:
         """The whole path, or None if it is elsewhere."""
+        path = to_native(path)
         if drive := re.match(r"/([a-z])/(.*)", path, re.IGNORECASE):  # as Git Bash writes it
             path = f"{drive[1]}:/{drive[2]}"
         if re.match(r"[a-z]:", path, re.IGNORECASE) and os.name != "nt":

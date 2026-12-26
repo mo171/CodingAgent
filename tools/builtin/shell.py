@@ -8,7 +8,7 @@ import fnmatch
 
 from utils.paths import resolve_path
 from utils.text import truncate_middle
-from workspace.command import CommandResult, get_shell
+from workspace.command import CommandResult, find_problem, get_shell
 from workspace.workspace import FileChanges
 
 class ShellParams(BaseModel):
@@ -37,6 +37,8 @@ class ShellTool(Tool):
 
     async def get_confirmation(self, invocation: ToolInvocation) -> ToolConfirmation:
         command = invocation.params["command"]
+        if problem := find_problem(command):
+            raise ValueError(problem)
         return ToolConfirmation(
             tool_name=self.name,
             params=invocation.params,
@@ -46,8 +48,10 @@ class ShellTool(Tool):
 
     async def execute(self, invocation: ToolInvocation) -> ToolResult:
         params = ShellParams(**invocation.params)
+        if problem := find_problem(params.command):
+            return ToolResult.error_result(problem)
 
-        cwd = invocation.cwd / (params.cwd or "")
+        cwd = resolve_path(invocation.cwd, params.cwd or ".")
 
         if not cwd.exists():
             return ToolResult.error_result(f"Working directory doesn't exist: {cwd}")

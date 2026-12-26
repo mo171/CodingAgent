@@ -303,6 +303,21 @@ class WorkspaceFaults(FaultTestCase):
         )
         self.assertIn("syntax", self.tool_results(messages)[-1].lower())
 
+    async def test_27_an_edit_that_is_only_indented_wrongly_is_made(self):
+        """Models lose a space on each line. Sent again and again, this ended whole runs."""
+        code = "@tool\ndef pay(id):\n    if id:\n        send(id)\n    return id\n"
+        self.write("a.py", code)
+        change = {
+            "path": "a.py",
+            "old_string": "@tool\ndef pay(id):\n   if id:\n       send(id)",
+            "new_string": "@tool\ndef pay(id):\n   if id:\n       log(id)\n       send(id)",
+        }
+        await self.run_agent(
+            script(read("a.py"), [tool_call("edit", change)], [text("Done")])
+        )
+        content = (self.cwd / "a.py").read_text("utf-8")
+        self.assertEqual(content, code.replace("send", "log(id)\n        send"))
+
     async def test_18_instructions_in_a_subfolder_are_found(self):
         self.write("web/AGENTS.md", "THE-RULE")
         self.write("web/a.py", "x = 1\n")

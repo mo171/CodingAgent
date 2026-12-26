@@ -2,6 +2,7 @@ import asyncio
 import gc
 import json
 import os
+import random
 import sys
 import time
 import unittest
@@ -129,7 +130,36 @@ class MatchTests(unittest.TestCase):
                 "     2|    def f(self):\n     3|        return 9",
                 code.replace("return 1", "return 9"),
             ),
-            "relative indentation is wrong": ("def f(self):\n  return 1", "x", 0),
+            "one space too little on each line": (
+                "class A:\n   def f(self):\n       return 1",
+                "class A:\n   def f(self):\n       if 1:\n           return 3",
+                code.replace("return 1", "if 1:\n            return 3"),
+            ),
+            "half of the indentation": (
+                "class A:\n  def f(self):\n    return 1",
+                "class A:\n  def f(self):\n    if 1:\n      return 3",
+                code.replace("return 1", "if 1:\n            return 3"),
+            ),
+            "a tab for each level": (
+                "class A:\n\tdef f(self):\n\t\treturn 1",
+                "class A:\n\tdef f(self):\n\t\tif 1:\n\t\t\treturn 3",
+                code.replace("return 1", "if 1:\n            return 3"),
+            ),
+            "a space before what is not indented": (
+                " class A:\n    def f(self):",
+                "class B:\n    def f(self):",
+                code.replace("class A", "class B"),
+            ),
+            "one indentation that means two": (
+                "    def f(self):\n    return 1",
+                "x",
+                0,
+            ),
+            "a new indentation that could mean two": (
+                "class A:\n  def f(self):",
+                "class A:\n  def f(self):\n    pass",
+                0,
+            ),
             "other text": ("def f(self):\n    return 7", "x", 0),
             "only spaces": ("   \n  ", "x", 0),
         }
@@ -140,6 +170,37 @@ class MatchTests(unittest.TestCase):
     def test_two_places_are_never_guessed(self):
         code = "if a:\n    go()\n    end()\nif b:\n    go()\n    end()\n"
         self.assertEqual(self.apply(code, "go()\nend()", "stop()"), 2)
+        # Also if it is clear for only one of them how to indent the new text.
+        code = "if a:\n    go()\nif a:\n   go()\n"
+        self.assertEqual(self.apply(code, "if a:\n  go()", "if a:\n  if b:\n   end()"), 0)
+
+    def test_lines_that_are_only_indented_wrongly_are_always_found(self):
+        """Any code, any wrong indentation that keeps the levels apart. What is then
+        written is what was meant, or nothing."""
+        choose = random.Random(7)
+        for _ in range(400):
+            size = choose.choice((2, 4, 8))
+            levels = [0]
+            while len(levels) < 6:
+                levels.append(choose.randint(0, levels[-1] + 1))
+            code = "\n".join(" " * size * n + f"line{i}" for i, n in enumerate(levels))
+            lost = choose.randint(0, size - 1)
+            wrong = lambda n: " " * max(0, size * n - lost)
+            old = "\n".join(wrong(n) + f"line{i}" for i, n in enumerate(levels))
+            deeper = levels[-1] + choose.randint(0, 1)
+            result = self.apply(code, old, f"{old}\n{wrong(deeper)}new")
+            meant = f"{code}\n{' ' * size * deeper}new"
+            if old in code:
+                continue  # nothing is wrong, or it cannot be seen
+            with self.subTest(code=code, old=old, deeper=deeper):
+                if deeper in levels:
+                    self.assertEqual(result, meant)
+                else:
+                    self.assertIn(result, (meant, 0))
+
+    def test_levels_that_the_file_does_not_have_are_no_match(self):
+        self.assertEqual(self.apply("a\nb\n", "a\n  b", "x"), 0)
+        self.assertEqual(self.apply("  a\nb\n", "a\n  b", "x"), 0)
 
     def test_the_last_line_without_a_line_break(self):
         self.assertEqual(self.apply("a\n  b", "b\n", "c\n"), "a\n  c\n")
@@ -159,7 +220,7 @@ class EditTests(SessionTestCase):
         self.write("a.py", "def f():\n    return 1\n\n\nx = 1\n")
         await self.use("read_file", path="a.py")
         result = await self.use(
-            "edit", path="a.py", old_string="def f():\n  return 1", new_string="x"
+            "edit", path="a.py", old_string="def f():\n    return 2", new_string="x"
         )
         self.assertIn("     2|    return 1", result.error)
 

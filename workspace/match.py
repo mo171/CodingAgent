@@ -17,7 +17,7 @@ class Match:
 
 def find_matches(content: str, old: str, new: str) -> list[Match]:
     """Exact places first. If there are none: places that differ only in trailing
-    spaces, line numbers copied from read_file, or one indentation for all lines."""
+    spaces, line numbers copied from read_file, or how far each level is indented."""
     exact = _find_exact(content, old, new)
     if exact:
         return exact
@@ -64,52 +64,85 @@ def _find_loose(content: str, old: str, new: str) -> list[Match]:
     matches = []
     for first in range(len(lines) - len(old_lines) + 1):
         found = lines[first : first + len(old_lines)]
-        shift = _get_shift(old_lines, found)
-        if shift is None:
+        levels = _compare_levels(old_lines, found)
+        if levels is None:
             continue
-        shifted = _shift(new, *shift)
-        if shifted is None:
-            continue
+        indented = _indent(new, levels)
+        if indented is None:
+            return []  # not the next place instead: this one may be meant
         last = first + len(old_lines)
         end = starts[last] if ends else starts[last] - 1
         end = min(end, len(content))
-        note = "with other indentation" if any(shift) else "apart from trailing spaces"
-        matches.append(Match(starts[first], end, shifted, note))
+        same = all(asked == real for asked, real in levels.items())
+        note = "apart from trailing spaces" if same else "with other indentation"
+        matches.append(Match(starts[first], end, indented, note))
     return matches
 
 
-def _get_shift(old: list[str], found: list[str]) -> tuple[str, str] | None:
-    """What to remove from and add to the start of every line, or None if the lines
-    differ in anything else."""
-    shift = None
+def _split(line: str) -> tuple[str, str]:
+    """The indentation, and the text without spaces around it."""
+    text = line.strip()
+    return line[: len(line) - len(line.lstrip())] if text else "", text
+
+
+def _compare_levels(old: list[str], found: list[str]) -> dict[str, str] | None:
+    """Which indentation in the file each one in `old` stands for. None if the text is
+    another one, or if the two do not have the same levels."""
+    levels: dict[str, str] = {}
     for old_line, line in zip(old, found):
-        old_line, line = old_line.rstrip(), line.rstrip()
-        if not old_line or not line:
-            if old_line != line:
-                return None
-            continue
-        if shift is None:
-            old_indent = old_line[: len(old_line) - len(old_line.lstrip())]
-            indent = line[: len(line) - len(line.lstrip())]
-            if indent.endswith(old_indent):
-                shift = "", indent[: len(indent) - len(old_indent)]
-            elif old_indent.endswith(indent):
-                shift = old_indent[: len(old_indent) - len(indent)], ""
-            else:
-                return None
-        remove, add = shift
-        if not old_line.startswith(remove) or add + old_line[len(remove) :] != line:
+        asked, old_text = _split(old_line)
+        real, text = _split(line)
+        if old_text != text:
             return None
-    return shift
-
-
-def _shift(text: str, remove: str, add: str) -> str | None:
-    lines = text.split("\n")
-    if any(line.strip() and not line.startswith(remove) for line in lines):
+        if text and levels.setdefault(asked, real) != real:
+            return None
+    real = [levels[asked] for asked in sorted(levels, key=len)]
+    if any(len(one) >= len(next_one) for one, next_one in zip(real, real[1:])):
         return None
-    return "\n".join(
-        add + line[len(remove) :] if line.strip() else line for line in lines
-    )
+    return levels
+
+
+def _indent(text: str, levels: dict[str, str]) -> str | None:
+    """The new text with the indentation of the file, or None if that is not clear."""
+    lines = []
+    for line in text.split("\n"):
+        asked, _ = _split(line)
+        real = _find_level(asked, levels) if line.strip() else asked
+        if real is None:
+            return None
+        lines.append(real + line[len(asked) :])
+    return "\n".join(lines)
+
+
+def _find_level(asked: str, levels: dict[str, str]) -> str | None:
+    if asked in levels:
+        return levels[asked]
+    # A level that the old text does not have. The others show the rule: so many more or
+    # fewer characters each, or so many for one. If both are possible, nobody knows.
+    known = {old: real for old, real in levels.items() if old or real}
+    if not known:
+        return asked  # nothing but lines that are not indented, in both
+    if any(not real and len(asked) <= len(old) for old, real in levels.items()):
+        return ""  # what is less than nothing
+    if not asked or len(set("".join([asked, *known]))) > 1:
+        return None
+    characters = set("".join(known.values()))
+    if len(characters) != 1:
+        return None
+    [character] = characters
+
+    lengths = set()
+    more = {len(real) - len(old) for old, real in known.items()}
+    if len(more) == 1 and character == asked[0]:
+        lengths.add(len(asked) + more.pop())
+    if "" in levels or character != asked[0]:
+        for_one = {len(real) / len(old) if old else 0 for old, real in known.items()}
+        length = len(asked) * for_one.pop()
+        if not for_one and length == int(length):
+            lengths.add(int(length))
+    if len(lengths) != 1 or min(lengths) <= 0:
+        return None
+    return character * lengths.pop()
 
 
 def show_nearest(content: str, old: str, extra_lines: int = 2) -> str | None:

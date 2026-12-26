@@ -3,10 +3,12 @@
     python evals/run_tasks.py --prove              # no model: are the tasks sound?
     python evals/run_tasks.py                      # the last commit, 3 times each task
     python evals/run_tasks.py --harness b24a4cf    # an older version of the agent
+    python evals/run_tasks.py --harness .          # your files as they are, not committed
     python evals/run_tasks.py --short-prompt       # with the short system prompt
     python evals/run_tasks.py --report             # only show the results so far
 
-    --tasks a,b    or projects        --trials N    how often each task
+    --tasks a,b    or projects, or    --trials N    how often each task
+                   seen, or unseen
     --model NAME   another model      --tokens N    start nothing new after N tokens
     --parallel N   at the same time   (5,000,000 unless you say otherwise)
 
@@ -25,6 +27,10 @@ git ignores. Its projects.json says where each project is, and which Python it n
 {"shop": {"repository": "C:/code/shop", "python": "C:/code/shop/.venv/Scripts/python.exe"}}
 Such a task has "project": "shop". See the fields of Task for what else it can say.
 
+A task with "unseen": true is for the end: it shows whether changes help in general, or
+only with the tasks they were made for. So it runs only when you ask for it, and nobody
+reads its traces to improve the agent.
+
 solved        the check and the old tests pass
 false done    the agent said it was done, it was not, and nothing warned the user
 admitted      not solved either, but the harness said that the work is not verified
@@ -39,6 +45,7 @@ import argparse
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
+import hashlib
 import io
 import json
 import os
@@ -65,6 +72,9 @@ OWN = "codingagent"
 LEFT_OUT = ["learning", "evals"]
 # A change to anything else is no other version of the agent.
 AGENT_CODE = [".", *(f":(exclude){name}" for name in [*LEFT_OUT, "tests", "*.md"])]
+# Part of the name of the results. Raise it when a change here or in the tasks gives a
+# trial other conditions: the old results cannot be compared with the new ones then.
+EDITION = 2
 MAX_TURNS = 60
 WORK_SEC = 20 * 60
 CHECK_SEC = 5 * 60
@@ -85,6 +95,7 @@ class Task:
     folder: str = "."  # where the checks and tests run
     test_command: list[str] = field(default_factory=lambda: ["python", "-m", "unittest"])
     test_folder: str = "tests"  # below `folder`. Put back before the tests run
+    unseen: bool = False
     # From projects.json
     repository: Path | None = None  # None is this one
     python: str = sys.executable
@@ -129,8 +140,7 @@ class ModelUnavailable(Exception):
         self.may_pass = may_pass
 
 
-def load_tasks(names: str | None = None) -> list[Task]:
-    """`names` are tasks or projects."""
+def _read_tasks() -> list[Task]:
     places = OTHER_TASKS / "projects.json"
     projects = json.loads(places.read_text("utf-8")) if places.exists() else {}
     tasks = []
@@ -141,13 +151,23 @@ def load_tasks(names: str | None = None) -> list[Task]:
             settings["repository"] = Path(settings["repository"])
         tasks.append(Task(file.parent.name, **settings))
     tasks.sort(key=lambda task: (task.project != OWN, task.project, task.name))
+    return tasks
+
+
+def load_tasks(names: str | None = None) -> list[Task]:
+    """`names` are tasks, projects, "seen" or "unseen". Without them, all."""
+    tasks = _read_tasks()
     if names is None:
         return tasks
     wanted = set(names.split(","))
-    known = {task.name for task in tasks} | {task.project for task in tasks}
+
+    def get_names(task: Task) -> set[str]:
+        return {task.name, "unseen"} if task.unseen else {task.name, task.project, "seen"}
+
+    known = set().union({"seen", "unseen"}, *map(get_names, tasks))
     if unknown := wanted - known:
         raise SystemExit(f"No such task or project: {', '.join(sorted(unknown))}")
-    return [task for task in tasks if wanted & {task.name, task.project}]
+    return [task for task in tasks if wanted & get_names(task)]
 
 
 # ── Files and processes ───────────────────────────────────────────────────
@@ -184,15 +204,51 @@ def find_version(commit: str) -> str:
     return found[:7]
 
 
-def create_project(task: Task, folder: Path) -> None:
+def prepare_harness(name: str, folder: Path) -> str:
+    """Put a version of the agent into a folder. Returns what to call it."""
+    if name != ".":
+        commit = find_version(name)
+        extract(commit, folder, ["."])
+        return commit
+    listed = git("ls-files", "-z", "-co", "--exclude-standard", "--", *AGENT_CODE)
+    seen = hashlib.sha256()
+    for file in sorted(set(listed.decode("utf-8").split("\0"))):
+        if not file or not (ROOT / file).is_file():
+            continue  # deleted, but that is not committed
+        content = (ROOT / file).read_bytes()
+        seen.update(f"{file}\0{len(content)}\0".encode() + content)
+        (folder / file).parent.mkdir(parents=True, exist_ok=True)
+        (folder / file).write_bytes(content)
+    return f"work-{seen.hexdigest()[:7]}"
+
+
+def create_project(task: Task, folder: Path) -> str:
     """The project as it was before the fix. Its history would show the fix, so it gets
-    a new repository, in which only the start is staged: "git diff" shows the changes."""
+    a new one with a single commit, so that "git diff" and "git stash" work. Returns it."""
     extract(task.base, folder, task.keep, task.repository)
     for name in task.add:
         (folder / name).touch()
     git("init", "-q", folder=folder)
     git("config", "core.autocrlf", "false", folder=folder)
     git("add", "-A", folder=folder)
+    who = ("-c", "user.name=evals", "-c", "user.email=evals@example.com")
+    options = ("-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "--allow-empty")
+    git(*who, *options, "-m", "Start", folder=folder)
+    return git("rev-parse", "HEAD", folder=folder).decode().strip()
+
+
+def get_changes(project: Path, start: str) -> bytes:
+    """Everything that is different from the start, as a patch."""
+    # A repository inside this one is something the agent tried out.
+    tried = [
+        place.parent.relative_to(project).as_posix()
+        for place in project.rglob(".git")
+        if place.parent != project
+    ]
+    names = [".", ":(exclude,glob)**/__pycache__/**", ":(exclude,glob)**/*.pyc"]
+    names += [f":(exclude){name}" for name in tried]
+    git("add", "-A", "-N", "--", *names, folder=project)  # new files are shown as well
+    return git("diff", "--binary", start, "--", *names, folder=project)
 
 
 def run(
@@ -275,11 +331,13 @@ def try_task(
 ) -> Trial:
     with tempfile.TemporaryDirectory(prefix="task-", ignore_cleanup_errors=True) as top:
         folder = Path(top).resolve()
-        project = folder / "project"
-        create_project(task, project)
+        project, scratch = folder / "project", folder / "scratch"
+        start = create_project(task, project)
+        scratch.mkdir()
         order = {
             "harness": str(harness),
             "project": str(project),
+            "scratch": str(scratch),
             "result": str(folder / "result.json"),
             "prompt": task.prompt,
             "settings": settings | {"data_dir": str(folder / "data")},
@@ -289,17 +347,17 @@ def try_task(
             [sys.executable, str(WORKER)],
             folder,
             WORK_SEC,
-            get_env(task.python),
+            # What it tries out must not meet what another trial left behind.
+            get_env(task.python, **dict.fromkeys(("TEMP", "TMP", "TMPDIR"), str(scratch))),
             json.dumps(order),
         )
         seconds = round(time.monotonic() - started)
 
-        if code is None:
-            work = {"ending": f"stopped after {WORK_SEC} seconds"}
-        elif code or not (folder / "result.json").exists():
+        if code or not (folder / "result.json").exists():
             raise RuntimeError(f"{task.name}: the agent crashed\n{printed[-3000:]}")
-        else:
-            work = json.loads((folder / "result.json").read_text("utf-8"))
+        work = json.loads((folder / "result.json").read_text("utf-8"))
+        if code is None:
+            work |= {"finished": False, "ending": f"stopped after {WORK_SEC} seconds"}
         if work.get("api_error"):
             place = _keep_trace(folder, details, f"{task.name}-{number}.unavailable")
             raise ModelUnavailable(
@@ -308,19 +366,20 @@ def try_task(
                 work.get("may_pass", False),
             )
 
-        git("add", "-A", "-N", folder=project)  # new files are shown as well
-        changes = git("diff", folder=project).decode("utf-8", "replace")
+        changes = get_changes(project, start)
         solved, checked = check(task, project)
 
         known = {k: v for k, v in work.items() if k in Trial.__dataclass_fields__}
         trial = Trial(task.name, number, solved, seconds=seconds, **known)
         details.mkdir(parents=True, exist_ok=True)
+        (details / f"{task.name}-{number}.patch").write_bytes(changes)
+        shown = changes.decode("utf-8", "replace")
         calls = "\n".join(work.get("calls", []))
         (details / f"{task.name}-{number}.md").write_text(
             f"# {task.name}, trial {number}: {'solved' if solved else 'NOT solved'}\n\n"
             f"Ending: finished={trial.finished}, verified={trial.verified} {trial.ending}"
             f"\n\n## Answer\n\n{work.get('answer', '')}\n\n## Tool calls\n\n```\n{calls}"
-            f"\n```\n\n## Changes\n\n```diff\n{changes}```\n\n## Check\n\n```\n"
+            f"\n```\n\n## Changes\n\n```diff\n{shown}```\n\n## Check\n\n```\n"
             f"{checked[-6000:]}```\n",
             encoding="utf-8",
         )
@@ -523,7 +582,7 @@ def main() -> None:
     parser.add_argument("--tokens", type=int, default=5_000_000)
     parser.add_argument("--parallel", type=int, default=3)
     options = parser.parse_args()
-    tasks = load_tasks(options.tasks)
+    tasks = load_tasks(options.tasks or (None if options.prove or options.report else "seen"))
 
     if options.prove:
         sys.exit(0 if prove(tasks, options.parallel) else 1)
@@ -547,19 +606,18 @@ def main() -> None:
         | {"api_key": config.api_key, "base_url": config.base_url},
         "max_turns": MAX_TURNS,
     }
-    commit = find_version(options.harness)
-    label = f"{commit}{'-short' if options.short_prompt else ''}"
-    label += "." + re.sub(r"[^\w.-]+", "_", config.model_name)
     if options.short_prompt:
         settings["short_prompt"] = True
     if options.harness == "HEAD" and git("status", "--porcelain", "--", *AGENT_CODE):
         print("Note: changes that are not committed are not part of this.")
 
-    results = Results(label)
-    print(f"{label}: {len(tasks)} tasks, {options.trials} trials each", flush=True)
     with tempfile.TemporaryDirectory(prefix="agent-", ignore_cleanup_errors=True) as top:
         harness = Path(top).resolve()
-        extract(commit, harness, ["."])
+        label = prepare_harness(options.harness, harness)
+        label += "-short" if options.short_prompt else ""
+        label += "." + re.sub(r"[^\w.-]+", "_", config.model_name) + f".v{EDITION}"
+        results = Results(label)
+        print(f"{label}: {len(tasks)} tasks, {options.trials} trials each", flush=True)
         run_trials(
             tasks,
             options.trials,

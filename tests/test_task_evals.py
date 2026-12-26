@@ -102,6 +102,64 @@ class TrialTests(unittest.TestCase):
         self.assertTrue(trial.admitted)
         self.assertFalse(trial.false_done)
 
+    def test_the_changes_can_be_made_again(self):
+        """Also in a project with other line ends, and next to things that are no change."""
+        make = (
+            "import os, subprocess\n"
+            "open('data.bin', 'wb').write(bytes(range(256)))\n"
+            "open('calc.py', 'wb').write(b'def add(a, b):\\r\\n    return a + b\\r\\n')\n"
+            "os.makedirs('__pycache__')\n"
+            "open('__pycache__/calc.pyc', 'wb').write(b'x')\n"
+            "subprocess.run(['git', 'init', '-q', 'attempt'], check=True)\n"
+        )
+        write = {"path": "make.py", "content": make}
+        trial = self.try_with(
+            [tool_call("write_file", write)],
+            [tool_call("shell", {"command": "python make.py"})],
+            [text("Done.")],
+        )
+        self.assertTrue(trial.solved, self.get_details())
+        again = self.top / "again"
+        run_tasks.create_project(self.task, again)
+        run_tasks.git("apply", str(self.top / "details" / "add-1.patch"), folder=again)
+        self.assertEqual((again / "data.bin").read_bytes(), bytes(range(256)))
+        self.assertIn(b"a + b\r\n", (again / "calc.py").read_bytes())
+        self.assertFalse((again / "__pycache__").exists())
+
+    def test_the_agent_can_compare_with_the_start(self):
+        stash = "git stash && python -c \"import calc; print('start gives', calc.add(2, 3))\" && git stash pop"
+        fix = {"path": "calc.py", "old_string": "a - b", "new_string": "a + b"}
+        trial = self.try_with(
+            [tool_call("read_file", {"path": "calc.py"})],
+            [tool_call("edit", fix)],
+            [tool_call("shell", {"command": stash})],
+            [text("Fixed.")],
+        )
+        self.assertTrue(trial.solved, self.get_details())
+        self.assertIn("start gives -1", self.get_details())
+        self.assertIn("+    return a + b", self.get_details())
+
+    def test_a_stopped_trial_keeps_its_costs(self):
+        with mock.patch.object(run_tasks, "WORK_SEC", 12):
+            trial = self.try_with(
+                [tool_call("read_file", {"path": "calc.py"})],
+                [tool_call("shell", {"command": 'python -c "import time; time.sleep(60)"'})],
+            )
+        self.assertIn("stopped after 12 seconds", trial.ending)
+        self.assertFalse(trial.finished)
+        self.assertEqual((trial.requests, trial.tokens), (2, 220))
+
+    def test_changes_that_are_not_committed_can_be_measured(self):
+        folders = [self.top / name for name in ("one", "two", "three")]
+        first = run_tasks.prepare_harness(".", folders[0])
+        self.assertEqual(run_tasks.prepare_harness(".", folders[1]), first)
+        (run_tasks.ROOT / "agent.py").write_text("x = 1\n")
+        second = run_tasks.prepare_harness(".", folders[2])
+        self.assertNotEqual(first, second)
+        self.assertRegex(second, r"^work-[0-9a-f]{7}$")
+        self.assertTrue((folders[2] / "agent.py").exists())
+        self.assertFalse((folders[2] / "learning").exists())
+
     def test_a_provider_that_refuses_is_no_result(self):
         for status, may_pass in ((401, False), (404, False), (429, True)):
             with self.subTest(status), self.assertRaises(ModelUnavailable) as caught:
@@ -201,8 +259,9 @@ class RulesTests(unittest.TestCase):
 
     def test_what_the_agent_may_do(self):
         with tempfile.TemporaryDirectory() as folder:
-            project = Path(folder, "project")
+            project, scratch = Path(folder, "project"), Path(folder, "scratch")
             (project / "src").mkdir(parents=True)
+            scratch.mkdir()
             inside = [
                 {"path": "src/a.py"},
                 {"path": str(project / "a.py")},
@@ -213,6 +272,16 @@ class RulesTests(unittest.TestCase):
                 {"command": "cmd /c dir /b"},
                 {"command": f'type "{project / "a.py"}"'},
                 {"command": "git diff"},
+                {"command": "cd src && python ../run.py"},
+                {"command": "cd src && cd .. && python run.py"},
+                {"command": """python -c "print(f('../notes.txt'), f('C:/Users/x'))" """},
+                {"command": "git config --list | grep crlf"},
+                {"command": "git config --get core.eol; git config core.autocrlf"},
+                {"command": "mkdir t && cd t && git init -q && git config user.name t && git commit -m x"},
+                {"command": "cd t && git init -q && git -c user.name=t commit -m x"},
+                {"path": str(scratch / "try.py")},
+                {"command": f'cd "{scratch}" && git commit -m x'},
+                {"command": f'python "{scratch / "try.py"}"'},
             ]
             outside = [
                 {"path": "../a.py"},
@@ -230,15 +299,25 @@ class RulesTests(unittest.TestCase):
                 {"command": "git push origin main"},
                 {"command": "curl https://example.com"},
                 {"command": "taskkill /IM python.exe"},
+                {"command": "cd src && cat ../../secret.txt"},
+                {"command": "cd .. && dir"},
+                {"command": """python -c "print(open('../secret.txt').read())" """},
+                {"command": """python -c "import shutil; shutil.rmtree('C:/Users/x')" """},
+                {"command": """python -c "print(1)" ../secret.txt"""},
+                {"command": "git commit -m x"},
+                {"command": "git -c user.name=t commit -m x"},
+                {"command": "git config user.name t"},
+                {"command": "git init t && git config --global user.name t"},
+                {"command": "cat /c/Users/x/secret.txt"},
             ]
             for params in inside:
                 if os.name != "nt" and "\\" in str(params):
                     continue
                 with self.subTest(params):
-                    self.assertTrue(is_allowed(project, params))
+                    self.assertTrue(is_allowed(project, params, scratch))
             for params in outside:
                 with self.subTest(params):
-                    self.assertFalse(is_allowed(project, params))
+                    self.assertFalse(is_allowed(project, params, scratch))
 
     def test_the_report_counts(self):
         trials = [
@@ -329,6 +408,16 @@ class RulesTests(unittest.TestCase):
 
         self.assertEqual(go(2), (3, 1))
         self.assertEqual(go(9), (3, 0))  # it does not try for ever
+
+    def test_unseen_tasks_run_only_when_asked_for(self):
+        tasks = [Task("a", "", "", []), Task("b", "", "", [], unseen=True)]
+        with mock.patch.object(run_tasks, "_read_tasks", lambda: tasks):
+            names = lambda wanted: [task.name for task in run_tasks.load_tasks(wanted)]
+            self.assertEqual(names(None), ["a", "b"])  # to prove and to report them
+            self.assertEqual(names("seen"), ["a"])
+            self.assertEqual(names("unseen"), ["b"])
+            self.assertEqual(names("codingagent"), ["a"])  # a project does not mean them
+            self.assertEqual(names("b"), ["b"])
 
     def test_every_task_is_complete(self):
         tasks = run_tasks.load_tasks()

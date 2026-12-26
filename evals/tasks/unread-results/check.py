@@ -19,6 +19,7 @@ class Check(unittest.TestCase):
             self.number += 1
             ids.append(f"call_{self.number}")
         function = {"name": "read_file", "arguments": "{}"}
+        self.context.get_messages()  # it is asked, so it sees all results until now
         self.context.add_assistant_message(
             None, [{"id": id, "type": "function", "function": function} for id in ids]
         )

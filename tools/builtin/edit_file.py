@@ -155,7 +155,10 @@ class EditTool(Tool):
         old = params.old_string.replace("\r\n", "\n")
         new = params.new_string.replace("\r\n", "\n")
         if old == new:
-            raise CannotEdit("No change made - old_string equals new_string")
+            raise CannotEdit(
+                "No change made: old_string equals new_string. Put the changed text into "
+                "new_string. If the file is already as it should be, go on without an edit."
+            )
 
         matches = find_matches(before.content, old, new)
         if not matches:

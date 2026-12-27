@@ -311,6 +311,9 @@ See [05](05-agent-and-react-loop.md), Part 4b.
 | B100 | `agent/evidence.py` | The verdict "verified" pointed the wrong way, see [05](05-agent-and-react-loop.md), Part 4b. Replaced by the facts. This ends B92 to B94 as well |
 | B101 | `main.py` | `/resume` and `/restore` left the scratch folder of the old session behind |
 | B102 | `agent/run.py` | Ctrl+C was ignored if the running tool finished at that very moment: the run just went on |
+| B103 | `main.py` | `/clear` kept the to-do list, so the next conversation was asked about the to-dos of the old one |
+| B104 | `workspace/command.py` | On Windows, 7 of 186 commands that were stopped soon after their start went on anyway, also after a timeout or Ctrl+C. `taskkill /T` lists the children first, and one that starts in between escapes. A job object holds all of them |
+| B105 | `workspace/command.py` | A server started with `&` and its output in a file went on after the agent had ended, and nobody was told |
 
 ---
 

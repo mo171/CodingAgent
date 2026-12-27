@@ -191,6 +191,23 @@ Do NOT modify any files.""",
     timeout_seconds=300,
 )
 
+# Not a tool of the model: the user asks for it when a plan is shown.
+PLAN_REVIEWER = SubagentDefinition(
+    name="plan_reviewer",
+    description="Looks for gaps in a plan",
+    goal_prompt="""You review a plan before anybody builds it. You did not write it.
+Compare it with the request of the user, word for word, and with the code.
+Look for: a part of the request that no step does, a case that would come out wrong, code
+that uses what is changed and is forgotten, a step that cannot work as described, a choice
+left open, a much simpler way that the code already offers.
+Open the files before you claim something. Do NOT modify any files.
+Answer with at most five points, the worst first, each with path:line and what to change.
+No praise and no matters of taste. If the plan is sound, say only that.""",
+    allowed_tools=["read_file", "grep", "glob", "list_dir", "code_outline"],
+    max_turns=25,
+    timeout_seconds=400,
+)
+
 
 def get_default_subagent_definitions() -> list[SubagentDefinition]:
     return [

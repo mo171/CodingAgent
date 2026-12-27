@@ -9,9 +9,9 @@ from safety.approval import ApprovalManager, Verdict
 from safety.effects import Effects
 from tools.base import Tool, ToolInvocation, ToolResult
 import logging
-from tools.builtin import CodeOutlineTool, get_all_builtin_tools
+from tools.builtin import CodeOutlineTool, PresentPlanTool, get_all_builtin_tools
 from tools.subagents import SubagentTool, get_default_subagent_definitions
-from workspace.workspace import Workspace
+from workspace.workspace import Changed, Workspace
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +61,8 @@ class ToolRegistry:
         return [tool for tool in tools if self._is_allowed(tool.name)]
 
     def _is_allowed(self, name: str) -> bool:
+        if name == PresentPlanTool.name and not self.config.plan_mode:
+            return False
         return not self.config.allowed_tools or name in self.config.allowed_tools
 
     def get_schemas(self) -> list[dict[str, Any]]:
@@ -163,7 +165,7 @@ class ToolRegistry:
         if decision.verdict is Verdict.DENY:
             return (
                 f"Operation rejected by safety policy: {decision.reason}. "
-                "Do not try to reach the same in another way"
+                f"{decision.advice or 'Do not try to reach the same in another way'}"
             )
 
         if manager.was_refused(call.name, call.params):
@@ -182,6 +184,7 @@ class ToolRegistry:
 
     async def run(self, call: PreparedCall) -> ToolResult:
         result = call.refusal
+        planning, facts = self.config.plan_mode, len(self.workspace.facts)
         if result is None:
             try:
                 effects = call.tool.effects(call.params, call.invocation.cwd)
@@ -197,11 +200,24 @@ class ToolRegistry:
                     metadata={"tool_name": call.name},
                 )
 
+        if planning:
+            result.notes += self._report_changes(facts)
         if path := result.metadata.get("path"):
             result.notes += self.workspace.get_new_instructions(Path(path))
 
         result.notes += await call.hooks.trigger_after_tool(call.name, call.params, result)
         return result
+
+    def _report_changes(self, start: int) -> list[str]:
+        """The user may allow a command that nobody can judge. Then this tells the truth."""
+        facts = self.workspace.facts[start:]
+        files = [file for f in facts if isinstance(f, Changed) for file in f.files]
+        if not files:
+            return []
+        return [
+            f"[Harness] This changed {', '.join(files[:10])}, although you are only planning. "
+            "Tell the user, and that /undo takes it back."
+        ]
 
 
 @dataclass

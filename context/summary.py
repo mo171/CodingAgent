@@ -58,6 +58,7 @@ def write_summary(
     until: int,
     todos: Iterable[str],
     max_chars: int,
+    plan: str = "",
 ) -> str:
     """The whole text. Without a story from the model, the last steps take its place."""
     if not story:
@@ -68,9 +69,12 @@ def write_summary(
     facts = _describe_facts(log[:until], earlier, todos)
     # On their own, so that long lists cannot push them out.
     answers = truncate_middle(_describe_answers(log[:until]), max_chars // 3)
+    if plan:
+        plan = truncate_middle(f"The plan the user approved:\n{plan}", max_chars // 3)
     parts = [
         HEADER,
-        truncate_middle(story, max_chars * 2 // 3 - len(answers)),
+        truncate_middle(story, max_chars * 2 // 3 - len(answers) - len(plan)),
+        plan,
         answers,
         truncate_middle(facts, max_chars // 3),
     ]
@@ -104,7 +108,7 @@ def _describe_answers(log: tuple[Entry, ...]) -> str:
         if entry.kind is Kind.ASSISTANT:
             asked = {call["id"]: call["function"]["arguments"] for call in entry.calls}
         elif entry.from_user and entry.call_id in asked:
-            question = json.loads(asked[entry.call_id])["question"]
+            question = json.loads(asked[entry.call_id]).get("question", "About the plan:")
             question, answer = (truncate_middle(t, 300) for t in (question, entry.content))
             lines.append(f"- {question} {answer}")
     if not lines:

@@ -22,6 +22,7 @@ from config.config import Config
 from config.loader import AGENT_MD_FILES, get_data_dir
 from utils.files import list_files
 from utils.text import truncate_middle
+from workspace.background import BackgroundCommands, News
 from workspace.checks import pipes_report_failures
 from workspace.command import CommandResult, run_command
 from workspace.history import MISSING, FileHistory, Plan, State
@@ -74,6 +75,7 @@ class FileChanges:
     created: list[str] = field(default_factory=list)  # also in `changed`
     errors: dict[str, str] = field(default_factory=dict)  # file -> syntax error
     known: bool = True
+    left_running: str | None = None  # the id in `background` of what it left
 
 
 @dataclass(frozen=True)
@@ -102,14 +104,19 @@ class Workspace:
         self._instructions_shown: set[Path] = set()
         # What really happened, in this order. Only added to.
         self.facts: list[Changed | Ran] = []
+        self.requests: list[str] = []  # of the user, word for word
         self.broken: dict[str, str] = {}  # files that do not parse -> the error
+        self.background = BackgroundCommands()
+        # The files as they were known last, while something runs in the background.
+        self._known: tuple[Snapshot | None, dict[str, State]] | None = None
         self._history = FileHistory(get_data_dir(config) / "undo")
         self._owns_history = True
 
     def open(self) -> None:
         self.scratch.mkdir(mode=0o700, parents=True, exist_ok=True)
 
-    def close(self) -> None:
+    async def close(self) -> None:
+        await self.background.stop_all()
         # Something that still runs may hold a file there. Then the system removes it.
         shutil.rmtree(self.scratch, ignore_errors=True)
         if self._owns_history:
@@ -146,6 +153,15 @@ class Workspace:
         seen.total = text.content.removesuffix("\n").count("\n") + 1 if text.content else 0
         seen.lines.update(range(first, last + 1))
 
+    def was_seen(self, path: Path) -> bool:
+        """Has the model read it, at least in part? Also true if there is nothing to read."""
+        if _key(path) in self._seen:
+            return True
+        try:
+            return not self.read(path).content
+        except (OSError, ValueError):
+            return True
+
     def require_seen(self, path: Path, text: Text, complete: bool = False) -> None:
         """Raises Unseen unless the model knows this content."""
         seen = self._seen.get(_key(path))
@@ -179,7 +195,7 @@ class Workspace:
                 f"{path.name} is not UTF-8 but {encoding}, which has no {e.object[e.start]!r}"
             ) from e
 
-        before = self._history.look_again(path)
+        before = self._look_before(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
         if not path.is_relative_to(self.scratch):
@@ -217,6 +233,7 @@ class Workspace:
             self.broken.pop(file, None)
         self.broken.update(changes.errors)
         self.facts.append(Changed(files, tuple(changes.created)))
+        self._get_to_know(files)
 
     def adopt(self, other: Workspace) -> None:
         """Take over what a sub-agent did in a workspace of its own."""
@@ -234,11 +251,112 @@ class Workspace:
         # What a check itself writes, such as a report, does not make it outdated. So
         # the command comes after its changes.
         self.facts.append(Ran(command, result.exit_code))
+        if result.left:
+            changes.left_running = self.background.adopt(command, result.left)
+            if self._known is None:
+                self._known = await asyncio.to_thread(self._look_at_all)
         return result, changes
+
+    # ── In the background ─────────────────────────────────
+
+    async def start(
+        self, command: str, cwd: Path, env: dict[str, str]
+    ) -> tuple[News, FileChanges]:
+        if self._known is None:
+            self._known = await asyncio.to_thread(self._look_at_all)
+        pipefail = pipes_report_failures(command)
+        started = await self.background.start(command, cwd, env, pipefail, len(self.facts))
+        return await self.look(started.id, None, 0)
+
+    async def look(
+        self, id: str, wait_for: str | None, timeout: float
+    ) -> tuple[News, FileChanges]:
+        """Raises ValueError for an unknown id."""
+        command = self.background.get(id)
+        news = await self.background.look(command, wait_for, timeout)
+        return news, await self._note_background([news])
+
+    async def stop(self, id: str) -> tuple[News, FileChanges]:
+        """Raises ValueError for an unknown id."""
+        news = await self.background.stop(self.background.get(id))
+        return news, await self._note_background([news])
+
+    async def take_ended(self) -> tuple[list[News], FileChanges]:
+        """Commands that ended since the last look, which the model does not know yet."""
+        ended = await self.background.take_ended()
+        return ended, await self._note_background(ended) if ended else FileChanges()
+
+    async def _note_background(self, all_news: list[News]) -> FileChanges:
+        changes, own = FileChanges(), 0
+        if self._known is not None:
+            before = len(self.facts)
+            changes = await asyncio.to_thread(self._compare, *self._known)
+            self._write_down(changes)
+            own = len(self.facts) - before
+        for news in all_news:
+            command = self.background.get(news.id)
+            if news.running or command.noted:
+                continue
+            command.noted = True
+            # A check that began before a change says nothing about it.
+            since = self.facts[command.first_fact : len(self.facts) - own]
+            if not any(isinstance(fact, Changed) for fact in since):
+                self.facts.append(Ran(news.command, news.exit_code))
+        if not self.background.running:
+            self._known = None
+        return changes
+
+    def _settle(self, snapshot: Snapshot | None, states: dict[str, State]) -> None:
+        """Before somebody else changes files: what they are now is the work of the
+        background. Otherwise nobody would know any more what they were before it."""
+        if self._known is None or self._known[0] is None or snapshot is None:
+            return
+        old, old_states = self._known
+        names = sorted(n for n in {*old, *snapshot} if old.get(n) != snapshot.get(n))
+        for name in names:
+            self._history.record(
+                self.root / name, old_states.get(name, MISSING), states.get(name, MISSING)
+            )
+        self._write_down(
+            FileChanges(
+                changed=[name for name in names if name in snapshot],
+                deleted=[name for name in names if name not in snapshot],
+                created=[name for name in names if name not in old],
+            )
+        )
+        self._known = dict(snapshot), dict(states)
+
+    def _look_before(self, path: Path) -> State:
+        """The same for a single file."""
+        state = self._history.look_again(path)
+        if self._known and self._known[0] is not None and path.is_relative_to(self.root):
+            name = self._name(path)
+            old = self._known[1].get(name, MISSING)
+            # Without an entry it is new, or a file that git ignores.
+            watched = name in self._known[1] or name in list_files(self.root)
+            if watched and not state.is_same(old):
+                self._history.record(path, old, state)
+        return state
+
+    def _get_to_know(self, files: tuple[str, ...]) -> None:
+        """Whoever changed these is known. So nobody else is blamed for it later."""
+        if self._known is None or self._known[0] is None:
+            return
+        snapshot, states = self._known
+        for name in files:
+            try:
+                status = os.stat(self.root / name)
+            except OSError:
+                snapshot.pop(name, None)
+                states.pop(name, None)
+                continue
+            snapshot[name] = (status.st_mtime_ns, status.st_size)
+            states[name] = self._history.look(self.root / name)
 
     async def watch(self, work: Awaitable[T]) -> tuple[T, FileChanges]:
         """Do something nobody can look into, and find out what it did to the files."""
         before, states = await asyncio.to_thread(self._look_at_all)
+        self._settle(before, states)
         try:
             result = await work
         except BaseException:
@@ -252,7 +370,7 @@ class Workspace:
 
     async def watch_files(self, paths: tuple[Path, ...], work: Awaitable[T]) -> T:
         """The same for a tool that says which files it writes. It may do that itself."""
-        before = [self._history.look_again(path) for path in paths]
+        before = [self._look_before(path) for path in paths]
         try:
             return await work
         finally:
@@ -315,8 +433,17 @@ class Workspace:
 
     def begin_request(self, request: str) -> None:
         """What is changed from now on is taken back together."""
+        self.requests.append(request)
+        if self._known is not None:
+            # What happened since the last request may have been the user.
+            self._known = self._look_at_all()
         if self._owns_history:
             self._history.begin(request)
+
+    def finish_request(self) -> None:
+        """What still runs may have changed something that nobody has looked at."""
+        if self._known is not None:
+            self._write_down(self._compare(*self._known))
 
     def share_history(self, child: Workspace) -> None:
         """What a sub-agent changes belongs to the request it was started for."""

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from typing import Callable
 
+from agent.plan import PlannedWork
 from utils.files import FileKind, classify
 from workspace.checks import get_check_name, split_command
 from workspace.workspace import Changed, Ran, Workspace
@@ -19,12 +20,20 @@ class Evidence:
     """What happened to the project in one run."""
 
     # How often the model hears about a problem. After that the run ends as it is.
-    ALLOWED = {"broken": 2, "todos": 1}
+    ALLOWED = {"broken": 2, "todos": 1, "cases": 1, "no plan": 1}
 
-    def __init__(self, workspace: Workspace, get_todos: Callable[[], list[str]]):
+    def __init__(
+        self,
+        workspace: Workspace,
+        get_todos: Callable[[], list[str]],
+        get_work: Callable[[], PlannedWork | None] = lambda: None,
+        plan_is_missing: Callable[[], bool] = lambda: False,
+    ):
         self._workspace = workspace
         self._start = len(workspace.facts)
         self._get_todos = get_todos
+        self._get_work = get_work
+        self._plan_is_missing = plan_is_missing
         self._todos_before = get_todos()
         self._asked: Counter[str] = Counter()
 
@@ -42,7 +51,24 @@ class Evidence:
                 f"These to-dos are still open:\n{items}\nDo them, or update the list "
                 "if they are done or no longer needed."
             )
+        if self._plan_is_missing() and self._may_ask("no plan"):
+            notes.append(
+                "You are in plan mode, and the user cannot start what you only wrote as "
+                "text. If the request is about a change, send the plan with present_plan. "
+                "If it was only a question, give the answer once more."
+            )
+        work = self._get_work()
+        if work and self._has_changes() and self._may_ask("cases"):
+            cases = "\n".join(f"- {c.when} → {c.then}" for c in work.plan.cases)
+            notes.append(
+                f"The plan promised:\n{cases}\nRun now what you have not run since your last "
+                "change, with real input. Then say for each case what came out. "
+                + work.compare(self._workspace)
+            )
         return "[Harness] " + "\n\n".join(notes) if notes else None
+
+    def _has_changes(self) -> bool:
+        return any(isinstance(f, Changed) for f in self._workspace.facts[self._start :])
 
     def stop_asking(self) -> None:
         self._asked.update(self.ALLOWED)
@@ -52,8 +78,13 @@ class Evidence:
         return self._asked[problem] <= self.ALLOWED[problem]
 
     def report(self) -> str:
-        """Which checks ran after the last change of code, and how they ended. Empty if
-        no code was changed."""
+        """Which checks ran after the last change of code, and how they ended, and where
+        the work and the plan differ. Empty if nothing was changed."""
+        work = self._get_work()
+        difference = work.compare(self._workspace) if work and self._has_changes() else ""
+        return " ".join(filter(None, [self._report_checks(), difference]))
+
+    def _report_checks(self) -> str:
         facts = self._workspace.facts[self._start :]
         created = {
             file for fact in facts if isinstance(fact, Changed) for file in fact.created

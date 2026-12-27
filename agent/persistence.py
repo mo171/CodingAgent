@@ -38,6 +38,7 @@ class SessionSnapshot:
     turn_count: int
     log: list[dict[str, Any]]  # Conversation.to_list()
     total_usage: TokenUsage
+    plan: dict[str, Any] | None = None  # approved, and not finished
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -47,6 +48,7 @@ class SessionSnapshot:
             "turn_count": self.turn_count,
             "log": self.log,
             "total_usage": self.total_usage.__dict__,
+            "plan": self.plan,
         }
 
     @classmethod
@@ -58,6 +60,7 @@ class SessionSnapshot:
             turn_count=data["turn_count"],
             log=data["log"] if "log" in data else _upgrade(data["messages"]),
             total_usage=TokenUsage(**data["total_usage"]),
+            plan=data.get("plan"),
         )
 
 
@@ -70,6 +73,17 @@ class PersistenceManager:
         self.checkpoints_dir.mkdir(parents=True, exist_ok=True)
         os.chmod(self.sessions_dir, 0o700)
         os.chmod(self.checkpoints_dir, 0o700)
+
+    def save_plan(self, content: str, file: Path | None = None) -> Path:
+        """A new version of a plan takes the place of the one before."""
+        if file is None:
+            folder = self.data_dir / "plans"
+            folder.mkdir(mode=0o700, exist_ok=True)
+            name = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+            file = folder / f"{name}.md"
+        file.write_text(content + "\n", encoding="utf-8")
+        os.chmod(file, 0o600)
+        return file
 
     def save_session(self, snapshot: SessionSnapshot) -> None:
         file_path = self.sessions_dir / f"{snapshot.session_id}.json"

@@ -219,7 +219,7 @@ through the `tools` field (4 to 6). The full one is what it uses to fill in argu
 
 ---
 
-## Part 7: The 13 built-in tools
+## Part 7: The 14 built-in tools
 
 Each file has the same shape: a `Params` class, then a `Tool` class with five members.
 
@@ -323,6 +323,28 @@ repeated back, which keeps long tasks on track.
 **Params:** `action` (`set`, `get`, `delete`, `list`, `clear`), `key`, `value`. Saved to disk. See
 [08](08-memory.md).
 
+### `background` (`tools/builtin/background.py`)
+**Params:** `id`, `wait_for`, `timeout`, `stop`. A server never ends, so waiting for its end is wrong. `shell` with `background: true`
+starts it and comes back after its first output:
+```
+shell(background) ──▶ "bg1 still runs: ready on 8000"
+   agent works: edits, curl http://localhost:8000 …
+background(bg1, wait_for="POST /") ──▶ only what is new
+   bg1 crashes ──▶ the harness tells the model before its next reply
+session ends, /clear, /resume, /stop ──▶ it and everything it started are stopped
+```
+
+| Trap | What we do |
+|---|---|
+| The server prints without end | Start and end of the output are kept, the middle is dropped |
+| It crashes and nobody looks | `take_ended` in `workspace/background.py`, asked before every request to the model |
+| It changes files while the agent edits others | `_known` in `workspace/workspace.py` holds the last known state. Changes of a tool are entered there, so they are not blamed on it |
+| You edit a file between two requests | That may be you or the command. Nobody can know, so `/undo` leaves it alone |
+| Tests run in the background, and the code changes meanwhile | Their result does not count as a check of the new code |
+| The model writes `server &`, as it learned it | What a command leaves running becomes `bg1` by itself, so it can be stopped and ends with the session. Seen with a real model: before, a server went on and nobody knew |
+| It is stopped while it still starts other programs | On Windows a job object ([`workspace/windows_job.py`](../workspace/windows_job.py)), elsewhere the process group. Listing the children and then stopping them is too slow |
+| Ctrl+C on Windows reaches every program of the console | It gets a process group of its own |
+
 ### `ask_user` (`tools/builtin/ask_user.py`)
 **Params:** `question`, `options` (up to four). You pick a letter, write something else, or press Enter to let the agent decide.
 ```
@@ -349,7 +371,7 @@ The question is the easy part. What follows from it is not:
 | `write_file` | writes, perhaps replaces | also if the file exists |
 | `shell` | a command | unless it is known to be harmless |
 | `web_search`, `web_fetch` | network | never |
-| `memory`, `todos`, `ask_user`, subagents | nothing outside | never. The tools of a subagent ask for themselves |
+| `memory`, `todos`, `ask_user`, `background`, subagents | nothing outside | never. The tools of a subagent ask for themselves |
 | MCP and custom tools | what they say, else unknown | if unknown |
 
 ---

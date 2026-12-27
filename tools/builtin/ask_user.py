@@ -1,12 +1,11 @@
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Any
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field
 
 from safety.effects import Effects
 from tools.base import Question, Tool, ToolInvocation, ToolKind, ToolResult
-
-Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+from utils.lenient import Line, Rows
 
 DECIDE = (
     "Decide yourself what fits the request best, go on, and say in your final answer "
@@ -15,8 +14,8 @@ DECIDE = (
 
 
 class AskUserParams(BaseModel):
-    question: Text = Field(..., description="One question that can be understood alone")
-    options: list[Text] = Field(
+    question: Line = Field(..., description="One question that can be understood alone")
+    options: Rows[Line] = Field(
         default_factory=list,
         max_length=4,
         description="Up to four likely answers, the one you would choose first. The user "

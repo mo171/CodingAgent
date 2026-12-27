@@ -51,14 +51,16 @@ class HookSystem:
             logger.warning(f"Hook '{hook.name}' does not work: {problem}")
 
     async def _run_hook(self, hook: HookConfig, env: dict[str, str]) -> CommandResult:
-        cwd = self.config.cwd
-        if hook.command:
-            return await run_command(hook.command, cwd, env, hook.timeout_sec)
-        if not get_shell().posix:
+        if not hook.command and not get_shell().posix:
             raise RuntimeError(
                 "'script' needs bash. Install Git for Windows or use 'command'"
             )
-        return await run_command(hook.script, cwd, env, hook.timeout_sec)
+        command = hook.command or hook.script
+        result = await run_command(command, self.config.cwd, env, hook.timeout_sec)
+        if result.left:
+            # The user wrote this hook, so what it leaves running is meant to go on.
+            await result.left.close()
+        return result
 
     @staticmethod
     def _get_message(result: CommandResult) -> str:

@@ -42,7 +42,7 @@ readable: the agent loop, the tool system, context compaction, the safety layer.
 
 | | Capability | What that means for you |
 |---|---|---|
-| 🧰 | **13 built-in tools** | Read, write and edit files, search and outline code, run shell commands, search and fetch the web, keep todos and memory, ask you a question |
+| 🧰 | **14 built-in tools** | Read, write and edit files, search and outline code, run shell commands, search and fetch the web, keep todos and memory, ask you a question |
 | 🔎 | **Code search that ranks** | `grep` puts the files that matter first and shows the functions around each match. It reads one function instead of a whole file, and understands the structure of 12 languages |
 | 🧷 | **Knows who is affected** | When an edit changes a function's signature, the agent is told who calls it |
 | 🧠 | **Any model, any provider** | Talks to any OpenAI-compatible API: OpenRouter, OpenAI, Groq, Ollama, vLLM. Switch in `config.toml`, no code |
@@ -56,6 +56,8 @@ readable: the agent loop, the tool system, context compaction, the safety layer.
 | 🪝 | **Hooks** | Run your own scripts before or after the agent, before or after each tool, or on error |
 | 💾 | **Sessions & checkpoints** | Save a conversation, resume it later, or go back to a checkpoint with its files |
 | ❓ | **Questions** | If your request can mean different things, the agent asks you one question, with answers to pick from or your own words. In a script it decides itself and says what it assumed |
+| 🗺️ | **Plan mode** | `/plan <request>`: the agent looks, asks what is open and shows a plan, and changes nothing until you say yes. The plan is checked against your project first: files exist and were read, users of a changed function are not forgotten. After the yes every promised case is asked about, and you see where the work left the plan |
+| 🔄 | **Background commands** | A server, a watcher or a long build runs while the agent works. It reads the new output, waits for a text such as "ready", and hears when the command ends. Everything stops with the session |
 | ↩️ | **Undo** | `/undo` takes back what the last request did to your files, also what its commands did. It never touches your git repository and warns if you changed a file since |
 | 🧩 | **Custom tools** | Put a Python file in `.ai-agent/tools/` and the agent discovers it on start, once you trust the folder |
 
@@ -214,6 +216,10 @@ Type these in interactive mode:
 | `/tools` · `/mcp` | List available tools, MCP server status |
 | `/stats` | Token usage and session statistics |
 | `/save` · `/sessions` · `/resume <id>` | Persist and reload conversations |
+| `/plan <request>` | Look and plan, change nothing until you approve. `/plan` alone only switches it on |
+| `/plan go` | Start the last plan |
+| `/act` | Leave plan mode without a plan |
+| `/stop` | End the commands that run in the background |
 | `/undo` | Take back what the last request did to the files. Again: the one before |
 | `/checkpoint [name]` · `/checkpoints` · `/restore <id>` | Save the conversation and the files, and go back to them |
 | `/config` · `/clear` · `/exit` | Inspect config, reset history, quit |
@@ -228,7 +234,7 @@ Type these in interactive mode:
 ├── client/              # streaming LLM client + response types
 ├── context/             # the conversation, summaries, long results
 ├── tools/
-│   ├── builtin/         # the 13 built-in tools
+│   ├── builtin/         # the 14 built-in tools, and present_plan for plan mode
 │   ├── search/          # ranking, outlines, who uses a function
 │   ├── mcp/             # MCP client + tool adapters
 │   ├── subagents.py     # codebase investigator, code reviewer

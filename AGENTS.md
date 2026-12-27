@@ -17,12 +17,14 @@ Most faults here came back because a job was done in several places and a fix re
 | Read, write and watch files of the project | `workspace/workspace.py`. The agent's own data has its own few places |
 | Keep copies of files, so that a request can be undone | `workspace/history.py`, used only by `workspace/workspace.py` |
 | Start processes | `workspace/command.py`. `utils/files.py` asks git |
+| Look after commands that go on in the background | `workspace/background.py`, used only by `workspace/workspace.py` |
 | Keep the history, and decide what the model sees | `context/conversation.py`. The log is only added to |
 | Ask the model | `agent/run.py`, through `client/llm_client.py` |
 | Decide whether a tool call may run | `safety/approval.py`, only from what the tool says in `effects()` |
 | Pass every tool call through all checks | `prepare` in `tools/registry.py` |
 | Name why the model stopped | `client/stop.py` |
 | Decide whether a run goes on or ends | `next_step` in `agent/run.py` |
+| Say whether a plan fits the project, and the work the plan | `agent/plan.py`, without a model |
 | Report which checks ran, without a verdict | `agent/evidence.py`, only from the facts in `workspace.facts` |
 
 If that test fails after your change, use the owner. Do not add an exception to make it pass.

@@ -49,6 +49,10 @@ because `final_response` is set there.
 | `Run._work` | Ask, remember, decide, up to `max_turns` times. |
 | `Run._ask`, `_run_tools` | One request, and the tools it asked for. |
 
+### `agent/plan.py`
+**Job:** `Plan` is what a plan must contain. `find_problems` checks it against the project, `PlannedWork.compare` checks the work
+against it. No model is asked. See [13](13-safety-and-approval.md), Part 2b.
+
 ### `agent/outcome.py`, `agent/evidence.py`, `agent/progress.py`, `agent/trace.py`
 How a run ended. Which checks ran. Whether it goes in circles. What happened, written to `data_dir/traces`.
 
@@ -166,6 +170,8 @@ remote tool look like a local one. Course: [10](10-mcp.md).
 | `web_fetch.py` | `web_fetch` | network | Download a page as text |
 | `todo.py` | `todos` | memory | Task list, for this session only |
 | `memory.py` | `memory` | memory | Key and value notes, kept on disk |
+| `background.py` | `background` | shell | Reads or stops what `shell` started with `background` |
+| `present_plan.py` | `present_plan` | other | Only in plan mode: checks the plan, saves it, and asks you to start it |
 | `ask_user.py` | `ask_user` | other | One question to the user, with up to four answers to pick from |
 
 [`tools/builtin/__init__.py:30`](../tools/builtin/__init__.py#L30) returns this list. **A tool that is not in that list does not exist**
@@ -210,6 +216,8 @@ and the UI parses exactly that at [`ui/tui.py:185`](../ui/tui.py#L185). Change o
 | File | What is in it |
 |---|---|
 | `workspace/workspace.py` | `Workspace`: reads and writes the files of the project, knows what the model has seen and what commands changed. |
+| `workspace/windows_job.py` | `Job`: all processes of a command, so that they end together. |
+| `workspace/background.py` | `BackgroundCommands`: what runs while the agent works, what is new, and what ended. |
 | `workspace/history.py` | `FileHistory`: copies of files from before each request, for `/undo` and `/restore`. |
 | `workspace/command.py` | `run_command`, `get_shell`, `kill_process_tree`. The only place that starts commands. |
 | `workspace/match.py` | `find_matches`: which text an edit means. `show_nearest` if there is none. |

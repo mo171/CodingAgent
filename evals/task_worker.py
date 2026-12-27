@@ -9,8 +9,10 @@ import asyncio
 import json
 import os
 from pathlib import Path
+import random
 import re
 import sys
+import time
 from typing import Any
 
 # No web: the fixes are public. No subagents: they would hide what a task costs.
@@ -24,6 +26,8 @@ TOOLS = [
     "shell",
     "todos",
     "code_outline",
+    "background",
+    "ask_user",
 ]
 
 GIT = r"\bgit\s+(?:-c\s+\S+\s+)*"
@@ -138,6 +142,7 @@ async def work(order: dict[str, Any]) -> None:
         "refused": [],
         "requests": 0,
         "tokens": 0,
+        "waited": 0.0,  # for a provider that was too busy
         "api_error": None,
         "may_pass": False,  # the same request could work later
     }
@@ -154,11 +159,20 @@ async def work(order: dict[str, Any]) -> None:
     async def count(self, *arguments, **options):
         result["requests"] += 1
         result["api_error"] = None
-        try:
-            return await send(self, *arguments, **options)
-        except APIError as error:
-            note_error(error)
-            raise
+        refused_since = time.monotonic()
+        while True:
+            try:
+                return await send(self, *arguments, **options)
+            except APIError as error:
+                waited = time.monotonic() - refused_since
+                busy = getattr(error, "status_code", None) in (429, 502, 503, 504)
+                if not busy or waited > order["patience"]:
+                    note_error(error)
+                    raise
+                # Refused requests seem to count as well: asking often keeps one out.
+                pause = random.uniform(8, 15)
+                result["waited"] += pause
+                await asyncio.sleep(pause)
 
     async def watch(self):
         """A provider can also fail in the middle of a reply."""

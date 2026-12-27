@@ -113,6 +113,8 @@ class ToolResult:
 class Question:
     text: str
     options: tuple[str, ...] = ()
+    details: str = ""  # Markdown to read first
+    without_answer: str = "the agent decides"
 
 
 @dataclass

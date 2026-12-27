@@ -14,13 +14,14 @@ from rich.markup import escape
 from agent.agent import Agent
 from agent.events import AgentEventType
 from agent.persistence import PersistenceManager, SessionSnapshot
+from agent.plan import Plan, PlannedWork
 from agent.session import Session
 from config.config import ApprovalPolicy, Config
 from config.loader import load_config
 from safety.trust import trust
 from tools.base import Question, ToolConfirmation
 from ui.tui import TUI, get_console
-from workspace.history import Plan
+from workspace.history import Plan as UndoPlan
 
 console = get_console()
 
@@ -72,7 +73,7 @@ class CLI:
             with self._handle_ctrl_c():
                 while True:
                     try:
-                        user_input = console.input("\n[user]>[/user] ").strip()
+                        user_input = console.input(self._get_prompt()).strip()
                         if not user_input:
                             continue
 
@@ -91,6 +92,10 @@ class CLI:
                         break
 
         console.print("\n[dim]Goodbye![/dim]")
+
+    def _get_prompt(self) -> str:
+        mode = "[warning]plan[/warning] " if self.config.plan_mode else ""
+        return f"\n{mode}[user]>[/user] "
 
     @contextmanager
     def _handle_ctrl_c(self) -> Iterator[None]:
@@ -167,6 +172,7 @@ class CLI:
             turn_count=session.turn_count,
             log=session.conversation.to_list(),
             total_usage=session.conversation.total_usage,
+            plan=session.plan.model_dump() if session.plan else None,
         )
 
     async def _load_snapshot(self, snapshot: SessionSnapshot) -> Session:
@@ -182,12 +188,14 @@ class CLI:
 
         session.conversation.load(snapshot.log)
         session.conversation.total_usage = snapshot.total_usage
+        if snapshot.plan:
+            session.work = PlannedWork(Plan(**snapshot.plan))
 
         previous_session = self.agent.session
         self.agent.session = session
         previous = previous_session.tool_registry.workspace
         session.tool_registry.workspace.take_history(previous)
-        previous.close()
+        await previous.close()
         await previous_session.client.close()
         await previous_session.mcp_manager.shutdown()
 
@@ -215,6 +223,22 @@ class CLI:
             return
         await self._put_back(plan, "Bring the files back too?")
 
+    async def _plan(self, request: str) -> None:
+        session = self.agent.session
+        if request.lower() == "go":
+            if session.last_plan is None:
+                console.print("There is no plan yet. Ask for one: /plan <request>")
+                return
+            session.start_work(session.last_plan)
+            await self._process_message("I approve the last plan. Carry it out.")
+            return
+        session.switch_plan_mode(True)
+        console.print(
+            "Plan mode is on: nothing is changed until you approve a plan. /act switches it off."
+        )
+        if request:
+            await self._process_message(request)
+
     async def _undo(self) -> None:
         workspace = self.agent.session.tool_registry.workspace
         plan = await asyncio.to_thread(workspace.plan_undo)
@@ -224,7 +248,7 @@ class CLI:
         console.print(f"Changed by: {escape(shorten(plan.request, 100))}")
         await self._put_back(plan, "Take this back?")
 
-    async def _put_back(self, plan: Plan, question: str) -> None:
+    async def _put_back(self, plan: UndoPlan, question: str) -> None:
         workspace = self.agent.session.tool_registry.workspace
         self._show_plan(plan)
         if not plan.files or not self._confirm(question):
@@ -238,7 +262,7 @@ class CLI:
         if done:
             self.agent.session.conversation.add_note(FILES_BACK_NOTE)
 
-    def _show_plan(self, plan: Plan) -> None:
+    def _show_plan(self, plan: UndoPlan) -> None:
         for path, state in plan.files.items():
             what = "delete " if state.digest is None else "restore"
             mark = ""
@@ -319,7 +343,21 @@ class CLI:
                     event.data.get("exit_code"),
                 )
 
+        self._show_running()
         return final_response
+
+    def _show_running(self) -> None:
+        for command in self.agent.session.tool_registry.workspace.background.running:
+            shown = escape(shorten(command.command, 80))
+            console.print(f"[dim]Still running: {command.id} {shown} (/stop ends it)[/dim]")
+
+    async def _stop(self) -> None:
+        workspace = self.agent.session.tool_registry.workspace
+        if not workspace.background.running:
+            console.print("Nothing is running in the background.")
+        for command in workspace.background.running:
+            await workspace.stop(command.id)
+            console.print(f"Stopped {command.id}")
 
     async def _handle_command(self, command: str) -> bool:
         # Only the command itself ignores case: model names, for example, do not.
@@ -331,7 +369,7 @@ class CLI:
         elif cmd_name == "/help":
             self.tui.show_help()
         elif cmd_name == "/clear":
-            self.agent.session.conversation.clear()
+            await self.agent.session.clear()
             console.print("[success]Conversation cleared [/success]")
         elif cmd_name == "/config":
             console.print("\n[bold]Current Configuration[/bold]")
@@ -434,6 +472,13 @@ class CLI:
                     )
                     files = PersistenceManager(self.config).get_files_path(cmd_args)
                     await self._restore_files(files)
+        elif cmd_name == "/plan":
+            await self._plan(cmd_args)
+        elif cmd_name == "/act":
+            self.agent.session.switch_plan_mode(False)
+            console.print("Plan mode is off. The agent may change files.")
+        elif cmd_name == "/stop":
+            await self._stop()
         elif cmd_name == "/undo":
             await self._undo()
         else:
@@ -471,6 +516,7 @@ def settle_trust(folder: Path, untrusted: dict[str, Any], trust_it: bool) -> boo
     type=click.Path(exists=True, file_okay=False, path_type=Path),
     help="Current working directory",
 )
+@click.option("--plan", is_flag=True, help="Only look and plan, change nothing")
 @click.option(
     "--trust",
     "trust_it",
@@ -480,6 +526,7 @@ def settle_trust(folder: Path, untrusted: dict[str, Any], trust_it: bool) -> boo
 def main(
     prompt: str | None,
     cwd: Path | None,
+    plan: bool,
     trust_it: bool,
 ):
     # A redirected output may not support every symbol: replace it, do not crash.
@@ -495,6 +542,7 @@ def main(
         console.print(f"[error]Configuration Error: {escape(str(e))}[/error]")
         sys.exit(1)
 
+    config.plan_mode = config.plan_mode or plan
     errors = config.validate()
 
     if errors:

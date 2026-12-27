@@ -24,6 +24,7 @@ from client.stop import Stop
 from config.config import Config
 from context.summary import build_summary_request, write_summary
 from tools.base import ToolResult
+from tools.builtin.shell import show_news
 from tools.registry import PreparedCall
 from utils.text import count_tokens
 
@@ -200,7 +201,10 @@ class Run:
         self.limits = Limits()
         self.progress = Progress()
         self.evidence = Evidence(
-            session.tool_registry.workspace, lambda: session.open_todos
+            session.tool_registry.workspace,
+            lambda: session.open_todos,
+            lambda: session.work,
+            lambda: session.plan_is_missing,
         )
         self._outcome: Outcome | None = None
 
@@ -220,13 +224,17 @@ class Run:
             async for event in self._work():
                 yield event
             outcome = self._outcome or Outcome(Status.FAILED, "It ended undecided")
+            if outcome.completed:
+                self.session.finish_work()
         except asyncio.CancelledError:
             self.trace.write("end", status=Status.CANCELLED)
+            self.session.tool_registry.workspace.finish_request()
             raise
         except Exception as e:
             logger.exception("The run crashed")
             outcome = Outcome(Status.FAILED, f"Internal error: {type(e).__name__}: {e}")
 
+        self.session.tool_registry.workspace.finish_request()
         self.trace.write(
             "end",
             status=outcome.status,
@@ -248,6 +256,8 @@ class Run:
 
         for number in range(1, max_turns + 1):
             self.session.increment_turn()
+            self.session.update_prompt()
+            await self._tell_what_ended()
             schemas = self.session.tool_registry.get_schemas()
             await self._make_room(schemas)
 
@@ -305,6 +315,16 @@ class Run:
         async for event in self._stop(f"Maximum turns ({max_turns}) reached"):
             yield event
 
+    async def _tell_what_ended(self) -> None:
+        """A server that crashed would otherwise be noticed only by its effects."""
+        workspace = self.session.tool_registry.workspace
+        ended, changes = await workspace.take_ended()
+        for news in ended:
+            shown = show_news(news, changes).to_model_output()
+            note = f"[Harness] In the background: `{news.command}`. {shown}"
+            self.conversation.add_note(note)
+            self.trace.write("ended", id=news.id, note=note)
+
     async def _stop(self, reason: str) -> AsyncGenerator[AgentEvent, None]:
         """End the run, but let the model say first how things stand. The work so far may
         be useful, or even done, and nobody else knows it."""
@@ -347,7 +367,10 @@ class Run:
                     log, conversation.summarised, until, conversation.limit() * 2
                 )
             )
-            text = write_summary(story, log, until, self.session.open_todos, max_chars)
+            plan = self.session.plan.show() if self.session.plan else ""
+            text = write_summary(
+                story, log, until, self.session.open_todos, max_chars, plan
+            )
             conversation.add_summary(text, until)
             workspace.forget_instructions()
             self.trace.write("summary", text=text, by_model=bool(story))
@@ -499,6 +522,8 @@ class Run:
     def _record(
         self, turn: Turn, call: ToolCall, result: ToolResult, seconds: float
     ) -> None:
+        if plan := result.metadata.get("approved_plan"):
+            self.session.start_work(plan)
         notes = [self.progress.record(call.name, call.arguments, result)]
         if turn.stop is Stop.CUT_OFF and RAW_ARGUMENTS_KEY in call.arguments:
             notes.append(CUT_CALL_NOTE)

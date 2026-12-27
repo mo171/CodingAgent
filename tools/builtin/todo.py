@@ -39,6 +39,9 @@ class TodosTool(Tool):
     def open_items(self) -> list[str]:
         return [item.content for item in self._items if item.status != "completed"]
 
+    def set_items(self, items: list[str]) -> None:
+        self._items = [TodoItem(content=item) for item in items]
+
     def effects(self, params: dict[str, Any], cwd: Path) -> Effects:
         return Effects(alone=True)  # only the agent's own data
 

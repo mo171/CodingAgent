@@ -162,9 +162,18 @@ class TrialTests(unittest.TestCase):
 
     def test_a_provider_that_refuses_is_no_result(self):
         for status, may_pass in ((401, False), (404, False), (429, True)):
-            with self.subTest(status), self.assertRaises(ModelUnavailable) as caught:
+            with (
+                self.subTest(status),
+                mock.patch.object(run_tasks, "PATIENCE_SEC", 0),
+                self.assertRaises(ModelUnavailable) as caught,
+            ):
                 self.try_with(status)
             self.assertEqual(caught.exception.may_pass, may_pass)
+
+    def test_a_busy_provider_is_waited_for_and_the_agent_does_not_notice(self):
+        trial = self.try_with(429, [text("Done.")])
+        self.assertTrue(trial.finished)
+        self.assertEqual(trial.requests, 1)
 
     def test_a_provider_that_fails_in_a_reply_is_no_result(self):
         failure = {"error": {"message": "overloaded", "code": 502}}

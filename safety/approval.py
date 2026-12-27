@@ -56,6 +56,7 @@ class ApprovalManager:
         scratch: Path | None = None,
     ) -> None:
         self.policy = config.approval
+        self._config = config  # plan_mode can be switched at any time
         self.root = Path(config.cwd).resolve()
         # Long results are kept here, and the model is told to look them up.
         self._results = get_data_dir(config).resolve() / "results"
@@ -66,11 +67,32 @@ class ApprovalManager:
 
     def authorize(self, effects: Effects) -> Decision:
         decision = self._judge(effects)
+        if self._config.plan_mode:
+            decision = self._judge_planning(effects, decision)
         if decision.verdict is Verdict.ASK and self.policy is ApprovalPolicy.NEVER:
             return Decision(Verdict.DENY, decision.reason)
         if decision.verdict is Verdict.ASK:
             return replace(decision, advice=self._advise(effects))
         return decision
+
+    def _judge_planning(self, effects: Effects, decision: Decision) -> Decision:
+        """Never allows more than without a plan, and nothing that may change something."""
+        if decision.verdict is Verdict.DENY:
+            return decision
+        if not all(self._is_scratch(path) for path in effects.writes):
+            return Decision(
+                Verdict.DENY, "in plan mode nothing is changed", self._advise_planning()
+            )
+        unclear = effects.unknown or effects.opaque
+        if unclear or (effects.command and not is_safe_command(effects.command)):
+            return Decision(Verdict.ASK, "only planning, and this could change something")
+        return decision
+
+    def _advise_planning(self) -> str:
+        advice = "Make this change a step of the plan."
+        if self._scratch:
+            advice += f" To try something out, write to {self._scratch.as_posix()}."
+        return advice
 
     def _advise(self, effects: Effects) -> str:
         advice = "Do not send it again. "
@@ -156,6 +178,8 @@ class ApprovalManager:
 
         # Nobody can be asked, for example in a script. Only go ahead if the user
         # chose a policy that allows it.
+        if self._config.plan_mode:
+            return False
         return self.policy in {ApprovalPolicy.AUTO, ApprovalPolicy.YOLO}
 
     def ask_user(self, question: Question) -> str | None:

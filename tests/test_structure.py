@@ -141,6 +141,7 @@ FILE_WRITERS = {
     "workspace/workspace.py:Workspace.close",  # only its own scratch folder
     # The agent's own data, not the project.
     "agent/persistence.py:PersistenceManager.save_checkpoint",
+    "agent/persistence.py:PersistenceManager.save_plan",
     "agent/persistence.py:PersistenceManager.save_session",
     "agent/trace.py:Trace._remove_old",
     "agent/trace.py:Trace.write",
@@ -151,8 +152,7 @@ FILE_WRITERS = {
     "tools/builtin/memory.py:MemoryTool._save_memory",
 }
 PROCESS_STARTERS = {
-    "workspace/command.py:run_command",
-    "workspace/command.py:kill_process_tree",
+    "workspace/command.py:_start",
     "workspace/command.py:find_tmp",
     "utils/files.py:_ask_git",
 }

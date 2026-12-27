@@ -1,14 +1,16 @@
 from datetime import datetime
 from typing import Any
 import uuid
+from agent.plan import Plan, PlannedWork
 from agent.trace import Trace
 from client.llm_client import LLMClient
 from config.config import Config
 from context.conversation import Conversation
 from context.results import ResultStore
 from hooks.hook_system import HookSystem
-from prompts.system import get_system_prompt
+from prompts.system import PLAN_MODE, get_system_prompt
 from safety.approval import ApprovalManager
+from tools.builtin import PresentPlanTool
 from tools.builtin.memory import load_user_memory
 from tools.discovery import ToolDiscoveryManager
 from tools.mcp.mcp_manager import MCPManager
@@ -38,6 +40,7 @@ class Session:
         self.updated_at = datetime.now()
 
         self.turn_count = 0
+        self.work: PlannedWork | None = None
         self._checks: list[str] | None = None
 
     async def initialize(self) -> None:
@@ -46,7 +49,7 @@ class Session:
         self.mcp_manager.register_tools(self.tool_registry)
 
         self.discovery_manager.discover_all()
-        prompt = get_system_prompt(
+        self._prompt = get_system_prompt(
             self.config,
             self._load_memory(),
             self.tool_registry.get_tools(),
@@ -54,7 +57,7 @@ class Session:
             self.tool_registry.workspace.scratch,
         )
         results = ResultStore(self.config, self.session_id)
-        self.conversation = Conversation(self.config, prompt, results)
+        self.conversation = Conversation(self.config, self._prompt, results)
 
     @property
     def checks(self) -> list[str]:
@@ -68,6 +71,60 @@ class Session:
     @property
     def open_todos(self) -> list[str]:
         return getattr(self.tool_registry.get("todos"), "open_items", [])
+
+    @property
+    def plan(self) -> Plan | None:
+        """The plan that is being carried out."""
+        return self.work.plan if self.work else None
+
+    @property
+    def plan_is_missing(self) -> bool:
+        return self._can_plan and self._plan_tool.last is None
+
+    @property
+    def last_plan(self) -> Plan | None:
+        return self._plan_tool.last
+
+    @property
+    def _plan_tool(self) -> PresentPlanTool:
+        return self.tool_registry.get(PresentPlanTool.name)
+
+    @property
+    def _can_plan(self) -> bool:
+        """Not a sub-agent of the planner: it may only look, but has nothing to present."""
+        return self._plan_tool in self.tool_registry.get_tools()
+
+    def switch_plan_mode(self, on: bool) -> None:
+        self.config.plan_mode = on
+        self._plan_tool.forget()
+
+    def start_work(self, plan: Plan) -> None:
+        """The user said yes."""
+        self.switch_plan_mode(False)
+        self.work = PlannedWork(plan, len(self.tool_registry.workspace.facts))
+        if todos := self.tool_registry.get("todos"):
+            todos.set_items([step.title for step in plan.steps])
+
+    def finish_work(self) -> None:
+        """A run was completed. The plan is done, unless something is left of it."""
+        if self.work and not self.open_todos:
+            self.work = None
+
+    async def clear(self) -> None:
+        """A fresh start, in the same mode."""
+        # The next conversation would not know of them.
+        await self.tool_registry.workspace.background.stop_all()
+        self.conversation.clear()
+        self.work = None
+        self._plan_tool.forget()
+        if todos := self.tool_registry.get("todos"):
+            todos.set_items([])
+        self.tool_registry.workspace.requests.clear()
+
+    def update_prompt(self) -> None:
+        """The mode can change in the middle of a run."""
+        extra = f"\n\n{PLAN_MODE}" if self._can_plan else ""
+        self.conversation.system_prompt = self._prompt + extra
 
     def _load_memory(self) -> str | None:
         try:

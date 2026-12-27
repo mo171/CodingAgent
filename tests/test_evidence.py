@@ -389,25 +389,11 @@ class FindChecksTests(FileTestCase):
     async def test_they_are_in_the_prompt_and_can_be_set(self):
         self.write("Cargo.toml", "")
         for settings, expected in (({}, "`cargo test`"), ({"checks": ["mine"]}, "`mine`")):
-            for short in (False, True):
-                with self.subTest(expected, short=short):
-                    config = self.config(short_prompt=short, **settings)
-                    _, _, messages = await self.run_agent([[text("Hi")]], config=config)
-                    self.assertIn(expected, messages[0]["content"])
+            with self.subTest(expected):
+                config = self.config(**settings)
+                _, _, messages = await self.run_agent([[text("Hi")]], config=config)
+                self.assertIn(expected, messages[0]["content"])
 
     async def test_every_prompt_asks_to_try_what_was_asked(self):
-        for short in (False, True):
-            config = self.config(short_prompt=short)
-            _, _, messages = await self.run_agent([[text("Hi")]], config=config)
-            self.assertEqual(messages[0]["content"].count(TRY_IT), 1)
-
-    async def test_the_short_prompt_is_short_and_keeps_what_users_wrote(self):
-        self.write("AGENTS.md", "")
-        config = self.config(
-            short_prompt=True, developer_instructions="RULE-1", user_instructions="RULE-2"
-        )
-        _, _, messages = await self.run_agent([[text("Hi")]], config=config)
-        prompt = messages[0]["content"]
-        self.assertLess(len(prompt), 4_000)
-        for part in ("RULE-1", "RULE-2", "Shell", self.cwd.as_posix()):
-            self.assertIn(part, prompt.replace("\\", "/"))
+        _, _, messages = await self.run_agent([[text("Hi")]])
+        self.assertEqual(messages[0]["content"].count(TRY_IT), 1)

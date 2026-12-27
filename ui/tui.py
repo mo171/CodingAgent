@@ -88,12 +88,14 @@ class TUI:
             "read_file": ["path", "symbol", "offset", "limit"],
             "write_file": ["path", "create_directories", "content"],
             "edit": ["path", "replace_all", "old_string", "new_string"],
-            "shell": ["command", "timeout", "cwd"],
+            "shell": ["command", "background", "timeout", "cwd"],
+            "background": ["id", "wait_for", "timeout", "stop"],
             "list_dir": ["path", "include_hidden"],
             "grep": ["path", "glob", "output_mode", "case_insensitive", "pattern"],
             "glob": ["path", "pattern"],
             "todos": ["items"],
             "ask_user": ["question", "options"],
+            "present_plan": ["goal"],
             "memory": ["action", "key", "value"],
         }
 
@@ -146,6 +148,8 @@ class TUI:
         )
 
         display_args = dict(arguments)
+        if name == "present_plan":
+            display_args = {"goal": arguments.get("goal")}  # all of it is shown to read
         for key in ("path", "cwd"):
             val = display_args.get(key)
             if isinstance(val, str) and self.cwd:
@@ -520,6 +524,8 @@ class TUI:
                 )
             )
         else:
+            if plan := (metadata or {}).get("plan_shown"):
+                blocks.append(Markdown(plan))
             if name == "ask_user":
                 blocks.append(Text(str(args.get("question", "")), style="muted"))
             if error and not success:
@@ -604,6 +610,9 @@ class TUI:
         lines += [Text(f"  {letter}) {option}") for letter, option in options.items()]
 
         self.console.print()
+        if question.details:
+            self.console.print(Markdown(question.details))
+            self.console.print()
         self.console.print(
             Panel(
                 Group(*lines),
@@ -615,7 +624,7 @@ class TUI:
             )
         )
         hint = "A letter or your own words" if options else "Your answer"
-        typed = self.console.input(f"\n{hint} (Enter: the agent decides): ").strip()
+        typed = self.console.input(f"\n{hint} (Enter: {question.without_answer}): ").strip()
         return options.get(typed.lower().rstrip(").")) or typed or None
 
     def show_help(self) -> None:
@@ -632,6 +641,10 @@ class TUI:
 - `/tools` - List available tools
 - `/mcp` - Show MCP server status
 - `/save` - Save current session
+- `/plan [request]` - Only look and plan. Nothing is changed until you approve
+- `/plan go` - Start the last plan
+- `/act` - Leave plan mode without a plan
+- `/stop` - End the commands that run in the background
 - `/undo` - Take back what the last request did to the files
 - `/checkpoint [name]` - Save the conversation and the files
 - `/checkpoints` - List available checkpoints

@@ -35,7 +35,7 @@ class Agent:
         exc_tb,
     ) -> None:
         if self.session:
-            self.session.tool_registry.workspace.close()
+            await self.session.tool_registry.workspace.close()
         if self.session and self.session.client and self.session.mcp_manager:
             await self.session.client.close()
             await self.session.mcp_manager.shutdown()

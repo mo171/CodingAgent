@@ -157,7 +157,7 @@ class UndoTests(UndoTestCase):
         self.workspace.share_history(child)
         child.begin_request("task of the sub-agent")
         child.write(self.cwd / "a.txt", "1")
-        child.close()
+        await child.close()
         plan = self.workspace.plan_undo()
         self.assertEqual((plan.request, self.names(plan.files)), ("first", ["a.txt"]))
         self.workspace.put_back(plan)
@@ -196,7 +196,7 @@ class UndoTests(UndoTestCase):
         await self.use("write_file", path="a.txt", content="1")
         self.write("a.txt", "2")
         await self.use("shell", command="echo hi")
-        self.workspace.close()
+        await self.workspace.close()
         folder = self.data / "undo"
         self.assertEqual(list(folder.iterdir()) if folder.exists() else [], [])
 

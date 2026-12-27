@@ -4,7 +4,6 @@
     python evals/run_tasks.py                      # the last commit, 3 times each task
     python evals/run_tasks.py --harness b24a4cf    # an older version of the agent
     python evals/run_tasks.py --harness .          # your files as they are, not committed
-    python evals/run_tasks.py --short-prompt       # with the short system prompt
     python evals/run_tasks.py --report             # only show the results so far
 
     --tasks a,b    or projects, or    --trials N    how often each task
@@ -82,6 +81,9 @@ CHECK_SEC = 5 * 60
 # The network is gone for a moment, or a limit per minute was reached. A trial that
 # broke off starts anew after so many seconds.
 WAITS = (30, 120, 300)
+# How long one request may wait for a provider that is too busy. The agent does not
+# notice it, so every version is measured alike, and it does not count as its time.
+PATIENCE_SEC = 300
 
 
 @dataclass
@@ -342,6 +344,7 @@ def try_task(
             "scratch": str(scratch),
             "result": str(folder / "result.json"),
             "prompt": task.prompt,
+            "patience": PATIENCE_SEC,
             "settings": settings | {"data_dir": str(folder / "data")},
         }
         started = time.monotonic()
@@ -358,6 +361,7 @@ def try_task(
         if code or not (folder / "result.json").exists():
             raise RuntimeError(f"{task.name}: the agent crashed\n{printed[-3000:]}")
         work = json.loads((folder / "result.json").read_text("utf-8"))
+        seconds -= round(work.get("waited", 0))
         if code is None:
             work |= {"finished": False, "ending": f"stopped after {WORK_SEC} seconds"}
         if work.get("api_error"):
@@ -577,7 +581,6 @@ def main() -> None:
     parser.add_argument("--prove", action="store_true")
     parser.add_argument("--report", action="store_true")
     parser.add_argument("--harness", default="HEAD")
-    parser.add_argument("--short-prompt", action="store_true")
     parser.add_argument("--model")
     parser.add_argument("--tasks")
     parser.add_argument("--trials", type=int, default=3)
@@ -608,15 +611,12 @@ def main() -> None:
         | {"api_key": config.api_key, "base_url": config.base_url},
         "max_turns": MAX_TURNS,
     }
-    if options.short_prompt:
-        settings["short_prompt"] = True
     if options.harness == "HEAD" and git("status", "--porcelain", "--", *AGENT_CODE):
         print("Note: changes that are not committed are not part of this.")
 
     with tempfile.TemporaryDirectory(prefix="agent-", ignore_cleanup_errors=True) as top:
         harness = Path(top).resolve()
         label = prepare_harness(options.harness, harness)
-        label += "-short" if options.short_prompt else ""
         label += "." + re.sub(r"[^\w.-]+", "_", config.model_name) + f".v{EDITION}"
         results = Results(label)
         print(f"{label}: {len(tasks)} tasks, {options.trials} trials each", flush=True)

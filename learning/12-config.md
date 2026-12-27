@@ -79,6 +79,7 @@ live in `config.toml`, and `.env` keeps only the project name and objective.
 | `model.temperature` | 1 | Each API call, **if you set it** |
 | `model.context_window` | 256,000 | When to summarise |
 | `cwd` | current folder | Tools, safety, hooks, MCP |
+| `plan_mode` | false | Start in plan mode, as with `--plan` |
 | `max_turns` | 100 | The loop |
 | `approval` | `on-request` | Safety |
 | `allowed_tools` | none, meaning all | Registry |
@@ -90,7 +91,6 @@ live in `config.toml`, and `.env` keeps only the project name and objective.
 | `user_instructions` | none | System prompt |
 | `debug` | false | **Nothing** |
 | `checks` | found from the project files | Commands that test this project. Named in the prompt, and when a proof is missing |
-| `short_prompt` | false | A prompt of about 400 tokens instead of 3,200, for comparing them. One of the two will go |
 | `trace` | true | Writes every run to `data_dir/traces`, so a failure can be explained afterwards |
 
 And from `.env` or the environment only: `PROJECT_NAME`, `PROJECT_OBJECTIVE`, `HOOK_LOG_PATH`.

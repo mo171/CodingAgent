@@ -129,6 +129,8 @@ class Config(BaseModel):
     hooks_enabled: bool = False
     hooks: list[HookConfig] = Field(default_factory=list)
     approval: ApprovalPolicy = ApprovalPolicy.ON_REQUEST
+    # Look and plan, but change nothing. See PLAN_MODE in prompts/system.py
+    plan_mode: bool = False
     max_turns: int = 100
     data_dir: Path | None = Field(
         None,
@@ -147,8 +149,6 @@ class Config(BaseModel):
 
     # Commands that test this project. Found from its files if left out.
     checks: list[str] | None = None
-    # For comparing the two prompts with evals/run_tasks.py. One of them will go.
-    short_prompt: bool = False
 
     # What the project brought along and the user has not allowed. See safety/trust.py
     untrusted: dict[str, Any] = Field(default_factory=dict, exclude=True)

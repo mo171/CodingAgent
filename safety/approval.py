@@ -64,11 +64,29 @@ class ApprovalManager:
         self.question_callback: Callable[[Question], str | None] | None = None
         self._scratch = scratch  # where the model may try things out
         self._refused: set[str] = set()
+        self._allowed: set[str] | None = None  # only remembered after keep_project()
+        self.readable: list[Path] = []  # more folders that need no question
+
+    def keep_project(self) -> None:
+        """For somebody who only tries things out: no tool writes into the project. The
+        same command runs again later, so it is asked about only once."""
+        self._allowed = set()
+
+    @property
+    def can_allow_commands(self) -> bool:
+        if self.policy is ApprovalPolicy.NEVER:
+            return False
+        return self.policy in TRUSTING or self.confirmation_callback is not None
 
     def authorize(self, effects: Effects) -> Decision:
         decision = self._judge(effects)
         if self._config.plan_mode:
             decision = self._judge_planning(effects, decision)
+        if self._allowed is not None and not all(map(self._is_scratch, effects.writes)):
+            place = self._scratch.as_posix()
+            return Decision(
+                Verdict.DENY, "the check changes nothing", f"Write to {place} instead."
+            )
         if decision.verdict is Verdict.ASK and self.policy is ApprovalPolicy.NEVER:
             return Decision(Verdict.DENY, decision.reason)
         if decision.verdict is Verdict.ASK:
@@ -155,6 +173,8 @@ class ApprovalManager:
             path = Path(os.path.realpath(path))
             if path.is_relative_to(self._results) or self._is_scratch(path):
                 continue
+            if any(path.is_relative_to(folder) for folder in self.readable):
+                continue
             if not path.is_relative_to(self.root):
                 return "it reads outside the project"
             if self._is_secret(path):
@@ -171,9 +191,14 @@ class ApprovalManager:
 
     def request_confirmation(self, confirmation: ToolConfirmation) -> bool:
         if self.confirmation_callback:
+            call = _describe(confirmation.tool_name, confirmation.params)
+            if self._allowed is not None and call in self._allowed:
+                return True
             allowed = self.confirmation_callback(confirmation)
+            if allowed and self._allowed is not None:
+                self._allowed.add(call)
             if not allowed:
-                self._refused.add(_describe(confirmation.tool_name, confirmation.params))
+                self._refused.add(call)
             return allowed
 
         # Nobody can be asked, for example in a script. Only go ahead if the user

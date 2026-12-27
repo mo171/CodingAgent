@@ -77,23 +77,33 @@ class Evidence:
         self._asked[problem] += 1
         return self._asked[problem] <= self.ALLOWED[problem]
 
-    def report(self) -> str:
+    def report(self, tried: bool = False) -> str:
         """Which checks ran after the last change of code, and how they ended, and where
-        the work and the plan differ. Empty if nothing was changed."""
+        the work and the plan differ. Empty if nothing was changed. With `tried`, somebody
+        else did run something."""
         work = self._get_work()
         difference = work.compare(self._workspace) if work and self._has_changes() else ""
-        return " ".join(filter(None, [self._report_checks(), difference]))
+        return " ".join(filter(None, [self._report_checks(tried), difference]))
 
-    def _report_checks(self) -> str:
+    @property
+    def changed_code(self) -> bool:
+        return bool(self._find_changes())
+
+    def _find_changes(self) -> list[int]:
+        """Where in the facts of this run code was changed."""
         facts = self._workspace.facts[self._start :]
         created = {
             file for fact in facts if isinstance(fact, Changed) for file in fact.created
         }
-        changes = [
+        return [
             number
             for number, fact in enumerate(facts)
             if isinstance(fact, Changed) and self._matters(fact, created)
         ]
+
+    def _report_checks(self, tried: bool) -> str:
+        facts = self._workspace.facts[self._start :]
+        changes = self._find_changes()
         if not changes:
             return ""
 
@@ -104,6 +114,8 @@ class Evidence:
                 code = fact.exit_code
                 results[fact.command] = "stopped" if code is None else f"exit code {code}"
         report = "After the last change of code, no test, build or program ran."
+        if tried:
+            report = ""
         if results:
             shown = [f"`{_shorten(c)}` ({end})" for c, end in results.items()]
             more = len(shown) - SHOWN_CHECKS
@@ -111,7 +123,7 @@ class Evidence:
             report += f", and {more} more." if more > 0 else "."
         if broken := self._list_broken():
             report += f" There are syntax errors: {broken}."
-        return report
+        return report.strip()
 
     def _list_broken(self) -> str:
         # Not settings: a tsconfig.json with comments is fine and no valid JSON.

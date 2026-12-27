@@ -60,7 +60,7 @@ class TrialTests(unittest.TestCase):
         harness = Path(__file__).resolve().parent.parent
         with FakeApi(list(replies)) as api:
             model = {"name": "test/model", "api_key": KEY, "base_url": api.url}
-            settings = {"model": model, "max_turns": 10}
+            settings = {"model": model, "max_turns": 10, "final_check": False}
             try:
                 return run_tasks.try_task(
                     self.task, 1, harness, settings, self.top / "details"

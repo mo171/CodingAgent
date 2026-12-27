@@ -314,6 +314,7 @@ See [05](05-agent-and-react-loop.md), Part 4b.
 | B103 | `main.py` | `/clear` kept the to-do list, so the next conversation was asked about the to-dos of the old one |
 | B104 | `workspace/command.py` | On Windows, 7 of 186 commands that were stopped soon after their start went on anyway, also after a timeout or Ctrl+C. `taskkill /T` lists the children first, and one that starts in between escapes. A job object holds all of them |
 | B105 | `workspace/command.py` | A server started with `&` and its output in a file went on after the agent had ended, and nobody was told |
+| B106 | `tools/check_case.py` | A fix within the same second and with the same length was not seen by the final check: Python ran its compiled file of the old code. Found by CI on Linux, hidden on the computer of the developer by `PYTHONDONTWRITEBYTECODE` |
 
 ---
 

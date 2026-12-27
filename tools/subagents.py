@@ -90,6 +90,7 @@ class SubagentTool(Tool):
 
         subagent_config = self.config.model_copy(deep=True)
         subagent_config.max_turns = self.definition.max_turns
+        subagent_config.final_check = False  # the whole work is checked, not each part
         subagent_config.allowed_tools = allowed_tools
         subagent_config.mcp_servers = self._get_mcp_servers(allowed_tools)
 

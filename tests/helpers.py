@@ -181,7 +181,8 @@ class AgentTestCase(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(patcher.stop)
 
     def config(self, **settings) -> Config:
-        return Config(**{"cwd": self.cwd, "data_dir": self.data, **settings})
+        defaults = {"cwd": self.cwd, "data_dir": self.data, "final_check": False}
+        return Config(**{**defaults, **settings})
 
     async def run_agent(self, replies, *prompts, config=None, callback=None):
         """Run the agent and return (events, model, messages)."""

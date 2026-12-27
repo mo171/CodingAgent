@@ -7,6 +7,7 @@ notices what commands do to files.
 from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field
+from difflib import unified_diff
 import hashlib
 import json
 import logging
@@ -480,6 +481,42 @@ class Workspace:
         self._write_down(changes)
         self._history.finish(plan, failed)
         return list(failed.values())
+
+    async def take_back(self, restore: bool) -> list[str]:
+        """End what still runs, and undo the last request without a question: for somebody
+        who only tried something out. Returns the files that stay changed."""
+        await self.background.stop_all()
+        self.finish_request()
+        self._known = None
+        plan = self._history.plan_last()
+        # Changed by somebody else in between: not ours to undo.
+        stay = {*plan.lost, *(plan.files if not restore else plan.changed_since)}
+        for path in stay:
+            plan.files.pop(path, None)
+        failed = self.put_back(plan)
+        return sorted(self._name(path) for path in stay) + failed
+
+    def show_request_changes(self, max_chars: int) -> str:
+        """What the current request changed, as a diff."""
+        self.finish_request()
+        names, parts = [], []
+        for path, before, now in self._history.list_changes():
+            name = self._name(path)
+            what = "created" if before.digest is None else "changed"
+            names.append(f"- {name} ({'deleted' if now.digest is None else what})")
+            if not (before.digest is None or before.kept):
+                continue
+            if not (now.digest is None or now.kept):
+                continue
+            old, new = (self._history.get(s) if s.digest else b"" for s in (before, now))
+            if b"\0" in old + new:
+                continue
+            lines = [
+                data.decode("utf-8", errors="replace").replace("\r\n", "\n").splitlines()
+                for data in (old, new)
+            ]
+            parts.append("\n".join(unified_diff(*lines, name, name, lineterm="")))
+        return truncate_middle("\n\n".join(["\n".join(names), *parts]), max_chars)
 
     def _put_back_file(self, path: Path, state: State) -> None:
         if state.digest is None:

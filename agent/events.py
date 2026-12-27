@@ -21,6 +21,9 @@ class AgentEventType(str, Enum):
     TEXT_DELTA = "text_delta"
     TEXT_COMPLETE = "text_complete"
 
+    # What the harness itself is doing now
+    NOTICE = "notice"
+
 
 @dataclass
 class AgentEvent:
@@ -57,6 +60,10 @@ class AgentEvent:
             type=AgentEventType.AGENT_ERROR,
             data={"error": error, "details": details or {}},
         )
+
+    @classmethod
+    def notice(cls, text: str) -> AgentEvent:
+        return cls(type=AgentEventType.NOTICE, data={"text": text})
 
     @classmethod
     def text_delta(cls, content: str) -> AgentEvent:

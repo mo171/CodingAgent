@@ -49,6 +49,10 @@ because `final_response` is set there.
 | `Run._work` | Ask, remember, decide, up to `max_turns` times. |
 | `Run._ask`, `_run_tools` | One request, and the tools it asked for. |
 
+### `agent/check.py`
+**Job:** `FinalCheck`: a second agent tries the work, its commands run again after each fix. The tools for it are in
+`tools/check_case.py`. See [05](05-agent-and-react-loop.md), Part 4c.
+
 ### `agent/plan.py`
 **Job:** `Plan` is what a plan must contain. `find_problems` checks it against the project, `PlannedWork.compare` checks the work
 against it. No model is asked. See [13](13-safety-and-approval.md), Part 2b.

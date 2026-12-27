@@ -132,6 +132,8 @@ class Config(BaseModel):
     # Look and plan, but change nothing. See PLAN_MODE in prompts/system.py
     plan_mode: bool = False
     max_turns: int = 100
+    # Before work counts as done, somebody else tries it. See agent/check.py
+    final_check: bool = True
     data_dir: Path | None = Field(
         None,
         description="Folder for memory, sessions and checkpoints. Defaults to the OS user data dir.",

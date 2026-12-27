@@ -17,6 +17,7 @@ WRITE_TOOLS = {"edit", "write_file"}
 SHOWN_FILES = 30
 SHOWN_STEPS = 15
 SHOWN_REQUESTS = 5
+SHOWN_ANSWERS = 10
 
 HEADER = (
     "[Harness] The conversation became too long. This stands for its start. What is "
@@ -65,13 +66,15 @@ def write_summary(
     # The current one is always shown in full.
     earlier = [log[i].content for i in requests[:-1] if i < until]
     facts = _describe_facts(log[:until], earlier, todos)
-    return "\n\n".join(
-        [
-            HEADER,
-            truncate_middle(story, max_chars * 2 // 3),
-            truncate_middle(facts, max_chars // 3),
-        ]
-    ).strip()
+    # On their own, so that long lists cannot push them out.
+    answers = truncate_middle(_describe_answers(log[:until]), max_chars // 3)
+    parts = [
+        HEADER,
+        truncate_middle(story, max_chars * 2 // 3 - len(answers)),
+        answers,
+        truncate_middle(facts, max_chars // 3),
+    ]
+    return "\n\n".join(part for part in parts if part).strip()
 
 
 def _calls(entry: Entry) -> list[tuple[str, str]]:
@@ -92,6 +95,21 @@ def _get_steps(log: tuple[Entry, ...]) -> list[tuple[str, str, bool]]:
         elif entry.kind is Kind.RESULT and entry.call_id in open_calls:
             steps.append((*open_calls.pop(entry.call_id), entry.success))
     return steps
+
+
+def _describe_answers(log: tuple[Entry, ...]) -> str:
+    lines = []
+    asked: dict[str, str] = {}
+    for entry in log:
+        if entry.kind is Kind.ASSISTANT:
+            asked = {call["id"]: call["function"]["arguments"] for call in entry.calls}
+        elif entry.from_user and entry.call_id in asked:
+            question = json.loads(asked[entry.call_id])["question"]
+            question, answer = (truncate_middle(t, 300) for t in (question, entry.content))
+            lines.append(f"- {question} {answer}")
+    if not lines:
+        return ""
+    return "Questions the user answered:\n" + "\n".join(lines[-SHOWN_ANSWERS:])
 
 
 def _describe_steps(log: tuple[Entry, ...]) -> str:

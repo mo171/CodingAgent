@@ -47,6 +47,10 @@ STOPPED_NOTE = (
     "answer from what you know: what is done, what is not, and what stopped you. Do not "
     "claim what you did not see."
 )
+TOO_EARLY = (
+    "Not run: it came together with a question, so before you knew the answer. Send it "
+    "again if it still fits."
+)
 # Longer than this, and the user should know instead of waiting.
 LONGEST_WAIT_SEC = 60
 
@@ -427,25 +431,35 @@ class Run:
 
     async def _run_tools(self, turn: Turn) -> AsyncGenerator[AgentEvent, None]:
         self.progress.start_turn()
+        registry = self.session.tool_registry
+        answered = interrupted = False
 
         for group in self._group(turn.calls):
             tasks = []
             for call in group:
                 yield AgentEvent.tool_call_start(call.call_id, call.name, call.arguments)
                 # One after the other: hooks and questions must not overlap.
-                prepared = await self.session.tool_registry.prepare(
-                    call.name,
-                    call.arguments,
-                    self.config.cwd,
-                    self.session.hook_system,
-                    self.session.approval_manager,
-                )
+                if answered and registry.may_change(
+                    call.name, call.arguments, self.config.cwd
+                ):
+                    prepared = PreparedCall(
+                        call.name, call.arguments, self.session.hook_system
+                    ).refuse(TOO_EARLY)
+                else:
+                    prepared = await registry.prepare(
+                        call.name,
+                        call.arguments,
+                        self.config.cwd,
+                        self.session.hook_system,
+                        self.session.approval_manager,
+                    )
                 tasks.append(self._run_one(prepared))
 
             tasks = [asyncio.create_task(task) for task in tasks]
             try:
                 await asyncio.wait(tasks)
             except asyncio.CancelledError:
+                interrupted = True
                 for task in tasks:
                     task.cancel()
                 await asyncio.gather(*tasks, return_exceptions=True)
@@ -456,9 +470,10 @@ class Run:
                 if not task.cancelled():
                     self._record(turn, call, *task.result())
                     finished.append((call, task.result()[0]))
-            if len(finished) < len(group):
+            if interrupted or len(finished) < len(group):
                 raise asyncio.CancelledError
             for call, result in finished:
+                answered = answered or result.from_user
                 yield AgentEvent.tool_call_complete(call.call_id, call.name, result)
 
     def _group(self, calls: list[ToolCall]) -> list[list[ToolCall]]:
@@ -492,6 +507,7 @@ class Run:
             "\n\n".join([result.to_model_output(), *filter(None, notes)]),
             result.success,
             result.full_output,
+            result.from_user,
         )
         self.trace.write(
             "tool",

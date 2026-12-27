@@ -1,3 +1,4 @@
+from tools.builtin.ask_user import AskUserTool
 from tools.builtin.code_outline import CodeOutlineTool
 from tools.builtin.edit_file import EditTool
 from tools.builtin.glob import GlobTool
@@ -24,6 +25,7 @@ __all__ = [
     "WebFetchTool",
     "TodosTool",
     "MemoryTool",
+    "AskUserTool",
 ]
 
 
@@ -41,4 +43,5 @@ def get_all_builtin_tools() -> list[type]:
         WebFetchTool,
         TodosTool,
         MemoryTool,
+        AskUserTool,
     ]

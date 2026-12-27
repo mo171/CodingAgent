@@ -4,7 +4,7 @@ from agent.events import AgentEvent
 from agent.run import Run
 from agent.session import Session
 from config.config import Config
-from tools.base import ToolConfirmation
+from tools.base import Question, ToolConfirmation
 
 
 class Agent:
@@ -12,10 +12,13 @@ class Agent:
         self,
         config: Config,
         confirmation_callback: Callable[[ToolConfirmation], bool] | None = None,
+        question_callback: Callable[[Question], str | None] | None = None,
     ):
         self.config = config
         self.session: Session | None = Session(self.config)
-        self.session.approval_manager.confirmation_callback = confirmation_callback
+        manager = self.session.approval_manager
+        manager.confirmation_callback = confirmation_callback
+        manager.question_callback = question_callback
 
     async def run(self, message: str) -> AsyncGenerator[AgentEvent, None]:
         async for event in Run(self.config, self.session).go(message):

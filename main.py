@@ -1,9 +1,11 @@
 import asyncio
+from contextlib import contextmanager
 from pathlib import Path
 import signal
 import sys
 from textwrap import shorten
-from typing import Any, Coroutine
+import threading
+from typing import Any, Coroutine, Iterator
 import zipfile
 
 import click
@@ -16,7 +18,7 @@ from agent.session import Session
 from config.config import ApprovalPolicy, Config
 from config.loader import load_config
 from safety.trust import trust
-from tools.base import ToolConfirmation
+from tools.base import Question, ToolConfirmation
 from ui.tui import TUI, get_console
 from workspace.history import Plan
 
@@ -34,7 +36,7 @@ class CLI:
         self.config = config
         self.tui = TUI(config, console)
         self._current_task: asyncio.Task | None = None
-        self._waiting_for_approval = False
+        self._waiting_for_user = False
 
     async def run_single(self, message: str) -> str | None:
         # In a script or a pipe nobody can answer, so risky actions are refused.
@@ -43,9 +45,11 @@ class CLI:
         async with Agent(
             self.config,
             confirmation_callback=self._ask_for_approval if can_ask else None,
+            question_callback=self._ask_question if can_ask else None,
         ) as agent:
             self.agent = agent
-            return await self._process_message(message)
+            with self._handle_ctrl_c():
+                return await self._run_interruptible(self._process_message(message))
 
     async def run_interactive(self) -> str | None:
         objective = self.config.project_objective
@@ -62,11 +66,10 @@ class CLI:
         async with Agent(
             self.config,
             confirmation_callback=self._ask_for_approval,
+            question_callback=self._ask_question,
         ) as agent:
             self.agent = agent
-            previous_handler = self._handle_ctrl_c()
-
-            try:
+            with self._handle_ctrl_c():
                 while True:
                     try:
                         user_input = console.input("\n[user]>[/user] ").strip()
@@ -86,23 +89,29 @@ class CLI:
                         console.print("\n[dim]Use /exit to quit[/dim]")
                     except EOFError:
                         break
-            finally:
-                signal.signal(signal.SIGINT, previous_handler)
 
         console.print("\n[dim]Goodbye![/dim]")
 
-    def _handle_ctrl_c(self) -> Any:
+    @contextmanager
+    def _handle_ctrl_c(self) -> Iterator[None]:
         """Make Ctrl+C stop the current request instead of the whole program."""
+        if threading.current_thread() is not threading.main_thread():
+            yield  # only the main thread may do this
+            return
         loop = asyncio.get_running_loop()
 
         def on_interrupt(signum: int, frame: Any) -> None:
             task = self._current_task
-            if task and not task.done() and not self._waiting_for_approval:
+            if task and not task.done() and not self._waiting_for_user:
                 loop.call_soon_threadsafe(task.cancel)
             else:
                 raise KeyboardInterrupt
 
-        return signal.signal(signal.SIGINT, on_interrupt)
+        previous_handler = signal.signal(signal.SIGINT, on_interrupt)
+        try:
+            yield
+        finally:
+            signal.signal(signal.SIGINT, previous_handler)
 
     async def _run_interruptible(self, work: Coroutine[Any, Any, Any]) -> Any:
         self._current_task = asyncio.create_task(work)
@@ -116,14 +125,33 @@ class CLI:
             self._current_task = None
 
     def _ask_for_approval(self, confirmation: ToolConfirmation) -> bool:
-        self._waiting_for_approval = True
         try:
-            return self.tui.handle_confirmation(confirmation)
+            with self._wait_for_user():
+                return self.tui.handle_confirmation(confirmation)
         except (KeyboardInterrupt, EOFError):
             console.print("\n[warning]Not approved[/warning]")
             return False
+
+    def _ask_question(self, question: Question) -> str | None:
+        try:
+            with self._wait_for_user():
+                return self.tui.ask_question(question)
+        except EOFError:
+            return None
+        except KeyboardInterrupt:
+            # Unlike a refusal, no answer to a question says what to do instead.
+            if self._current_task:
+                self._current_task.cancel()
+            return None
+
+    @contextmanager
+    def _wait_for_user(self) -> Iterator[None]:
+        """Ctrl+C now belongs to the question and not to the request."""
+        self._waiting_for_user = True
+        try:
+            yield
         finally:
-            self._waiting_for_approval = False
+            self._waiting_for_user = False
 
     def _get_tool_kind(self, tool_name: str) -> str | None:
         # The model can ask for a tool that does not exist.
@@ -145,6 +173,7 @@ class CLI:
         """Replace the current conversation with a saved one."""
         session = Session(config=self.config)
         session.approval_manager.confirmation_callback = self._ask_for_approval
+        session.approval_manager.question_callback = self._ask_question
         await session.initialize()
         session.session_id = snapshot.session_id
         session.created_at = snapshot.created_at
@@ -228,13 +257,12 @@ class CLI:
         return path.relative_to(root).as_posix() if path.is_relative_to(root) else str(path)
 
     def _confirm(self, question: str) -> bool:
-        self._waiting_for_approval = True
         try:
-            return console.input(f"{question} [y/N] ").strip().lower() in {"y", "yes"}
+            with self._wait_for_user():
+                answer = console.input(f"{question} [y/N] ")
         except (KeyboardInterrupt, EOFError):
             return False
-        finally:
-            self._waiting_for_approval = False
+        return answer.strip().lower() in {"y", "yes"}
 
     async def _process_message(self, message: str) -> str | None:
         if not self.agent:

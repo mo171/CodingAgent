@@ -310,6 +310,7 @@ See [05](05-agent-and-react-loop.md), Part 4b.
 | B99 | `agent/run.py` | A run that was stopped by a limit ended without a word about what was done |
 | B100 | `agent/evidence.py` | The verdict "verified" pointed the wrong way, see [05](05-agent-and-react-loop.md), Part 4b. Replaced by the facts. This ends B92 to B94 as well |
 | B101 | `main.py` | `/resume` and `/restore` left the scratch folder of the old session behind |
+| B102 | `agent/run.py` | Ctrl+C was ignored if the running tool finished at that very moment: the run just went on |
 
 ---
 

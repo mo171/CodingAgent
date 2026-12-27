@@ -2,7 +2,7 @@
 
 Each run is a short conversation in which the model and the tools misbehave at random:
 replies that are cut off or empty, errors, broken arguments, huge results, Ctrl+C, a
-small window. Whatever happens, the rules below must hold. This finds the relatives of
+small window. Sometimes the model asks the user something. Whatever happens, the rules below must hold. This finds the relatives of
 known faults that nobody thought of.
 
 A failure names its seed. RANDOM_SEED=<seed> repeats exactly that run, and
@@ -105,6 +105,7 @@ class Run:
         self.prompt = ""
         self.requests = 0
         self.broken: dict[str, str] = {}
+        self.answers: list[str] = []
 
     def breaks(self, rule: str, what: str) -> None:
         self.broken.setdefault(rule, f"seed {self.seed}: {what}")
@@ -122,6 +123,12 @@ class Run:
         ):
             self.tool.unread = []  # the model has read them and answered
         return reply
+
+    def answer_question(self, question) -> str | None:
+        if self.random.random() < 0.2:
+            return None
+        self.answers.append(f"<answer {len(self.answers)}>")
+        return self.answers[-1]
 
     def error(self):
         if self.random.random() < 0.5:
@@ -156,6 +163,8 @@ class Run:
             size = self.random.choice([0, 10, 500, 3_000, 20_000])
             name = "no_such_tool" if self.random.random() < 0.05 else "trouble"
             arguments = {"kind": kind, "size": size}
+            if self.random.random() < 0.15:
+                name, arguments = "ask_user", {"question": f"Question {self.requests}?"}
             call_id = f"call_{self.requests}_{index}"
             calls.append(tool_call(name, arguments, id=call_id, index=index))
         words = [text("Looking. ")] if self.random.random() < 0.5 else []
@@ -195,6 +204,9 @@ class Run:
         lost = [mark for mark in self.tool.unread if mark not in shown]
         if lost:
             self.breaks("unread", f"{lost} never reached the model")
+        lost = [answer for answer in self.answers[-10:] if answer not in shown]
+        if lost:
+            self.breaks("answers", f"{lost} is forgotten")
         if self.prompt not in shown:
             self.breaks("prompt", "the request of the user is not complete")
         size = self.size(request)
@@ -202,7 +214,7 @@ class Run:
             self.breaks("fits", f"{size} tokens in a window of {WINDOW}")
 
     async def go(self, config) -> None:
-        async with Agent(config) as agent:
+        async with Agent(config, question_callback=self.answer_question) as agent:
             agent.session.client._client = FakeModel(self.answer)
             self.tool = TroubleTool(config)
             agent.session.tool_registry.register(self.tool)
@@ -279,6 +291,9 @@ class RandomRunTests(AgentTestCase):
 
     async def test_every_result_reaches_the_model(self):
         await self.assert_rule("unread")
+
+    async def test_no_answer_of_the_user_is_forgotten(self):
+        await self.assert_rule("answers")
 
     async def test_the_request_is_always_there_word_for_word(self):
         await self.assert_rule("prompt")

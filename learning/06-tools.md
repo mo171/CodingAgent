@@ -219,7 +219,7 @@ through the `tools` field (4 to 6). The full one is what it uses to fill in argu
 
 ---
 
-## Part 7: The 12 built-in tools
+## Part 7: The 13 built-in tools
 
 Each file has the same shape: a `Params` class, then a `Tool` class with five members.
 
@@ -323,6 +323,23 @@ repeated back, which keeps long tasks on track.
 **Params:** `action` (`set`, `get`, `delete`, `list`, `clear`), `key`, `value`. Saved to disk. See
 [08](08-memory.md).
 
+### `ask_user` (`tools/builtin/ask_user.py`)
+**Params:** `question`, `options` (up to four). You pick a letter, write something else, or press Enter to let the agent decide.
+```
+request can mean two things ──▶ ask_user ──▶ can somebody answer?
+                                              ├─ yes, "b"   ──▶ "The user answered: SQLite"
+                                              ├─ yes, Enter ──▶ "no answer": decide, say what you assumed
+                                              └─ no (script, subagent) ──▶ "Nobody can answer": the same
+```
+The question is the easy part. What follows from it is not:
+
+| Case | What happens | Where |
+|---|---|---|
+| One reply holds the question and an edit | The edit was written without the answer. It is not run, and the model is told why | `_run_tools` in `agent/run.py` |
+| The conversation gets long | Old tool results are cleared, but this one is something you said. It stays, and every summary names it | `from_user` in `context/conversation.py`, `context/summary.py` |
+| You refused something, then your answer allows it | The refusal is forgotten and you are asked for the permission again. The answer itself is no permission | `ask_user` in `safety/approval.py` |
+| You press Ctrl+C at the question | The request stops | `_ask_question` in `main.py` |
+
 ### Facts at a glance (measured)
 
 | Tool | Says in `effects` | Asks you, by default |
@@ -332,7 +349,7 @@ repeated back, which keeps long tasks on track.
 | `write_file` | writes, perhaps replaces | also if the file exists |
 | `shell` | a command | unless it is known to be harmless |
 | `web_search`, `web_fetch` | network | never |
-| `memory`, `todos`, subagents | nothing outside | never. The tools of a subagent ask for themselves |
+| `memory`, `todos`, `ask_user`, subagents | nothing outside | never. The tools of a subagent ask for themselves |
 | MCP and custom tools | what they say, else unknown | if unknown |
 
 ---

@@ -58,7 +58,7 @@ So: *"It's a cyclic loop over an append-only history."* Cycles need a way out, a
 ## Part 2: The `Agent` class
 
 ### Construction
-[`agent/agent.py:13-20`](../agent/agent.py#L13-L20). It takes a `Config` and a `confirmation_callback`, and builds a `Session`.
+[`agent/agent.py:13-20`](../agent/agent.py#L13-L20). It takes a `Config`, a `confirmation_callback` and a `question_callback`, and builds a `Session`.
 
 The **callback** is a key design choice. The agent needs a human's yes or no, but it must not know
 about terminals. So the CLI passes in a function ([`main.py:54`](../main.py#L54)). A web app would pass a different

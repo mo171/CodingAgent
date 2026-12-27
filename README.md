@@ -42,7 +42,7 @@ readable: the agent loop, the tool system, context compaction, the safety layer.
 
 | | Capability | What that means for you |
 |---|---|---|
-| 🧰 | **12 built-in tools** | Read, write and edit files, search and outline code, run shell commands, search and fetch the web, keep todos and memory |
+| 🧰 | **13 built-in tools** | Read, write and edit files, search and outline code, run shell commands, search and fetch the web, keep todos and memory, ask you a question |
 | 🔎 | **Code search that ranks** | `grep` puts the files that matter first and shows the functions around each match. It reads one function instead of a whole file, and understands the structure of 12 languages |
 | 🧷 | **Knows who is affected** | When an edit changes a function's signature, the agent is told who calls it |
 | 🧠 | **Any model, any provider** | Talks to any OpenAI-compatible API: OpenRouter, OpenAI, Groq, Ollama, vLLM. Switch in `config.toml`, no code |
@@ -55,6 +55,7 @@ readable: the agent loop, the tool system, context compaction, the safety layer.
 | ✅ | **Facts next to "done"** | After a change, you see which tests, builds or programs ran since then and how they ended. Open to-dos and syntax errors go back to the agent |
 | 🪝 | **Hooks** | Run your own scripts before or after the agent, before or after each tool, or on error |
 | 💾 | **Sessions & checkpoints** | Save a conversation, resume it later, or go back to a checkpoint with its files |
+| ❓ | **Questions** | If your request can mean different things, the agent asks you one question, with answers to pick from or your own words. In a script it decides itself and says what it assumed |
 | ↩️ | **Undo** | `/undo` takes back what the last request did to your files, also what its commands did. It never touches your git repository and warns if you changed a file since |
 | 🧩 | **Custom tools** | Put a Python file in `.ai-agent/tools/` and the agent discovers it on start, once you trust the folder |
 
@@ -227,7 +228,7 @@ Type these in interactive mode:
 ├── client/              # streaming LLM client + response types
 ├── context/             # the conversation, summaries, long results
 ├── tools/
-│   ├── builtin/         # the 12 built-in tools
+│   ├── builtin/         # the 13 built-in tools
 │   ├── search/          # ranking, outlines, who uses a function
 │   ├── mcp/             # MCP client + tool adapters
 │   ├── subagents.py     # codebase investigator, code reviewer

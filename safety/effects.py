@@ -20,6 +20,10 @@ class Effects:
     alone: bool = False
 
     @property
+    def may_change(self) -> bool:
+        return bool(self.writes or self.command or self.unknown or self.opaque)
+
+    @property
     def only_reads(self) -> bool:
         """Such calls cannot disturb each other, so they may run together."""
         return not (self.writes or self.command or self.unknown or self.alone)

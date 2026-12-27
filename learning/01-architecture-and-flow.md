@@ -59,7 +59,7 @@ Order matters here, and "why this order?" is a common follow-up question.
 | 4 | [`main.py:357`](../main.py#L357) | `config.validate()` checks for an API key and a real folder. |
 | 5 | [`main.py:368-373`](../main.py#L368-L373) | With a prompt: `run_single`. Without: `run_interactive`. `asyncio.run` starts the event loop. |
 | 6 | [`agent/agent.py:19`](../agent/agent.py#L19) | `Agent.__init__` creates a `Session`. |
-| 7 | [`agent/session.py:20-34`](../agent/session.py#L20-L34) | The session builds its services. The registry already contains the 12 built-in tools and 2 subagents. **No network yet.** |
+| 7 | [`agent/session.py:20-34`](../agent/session.py#L20-L34) | The session builds its services. The registry already contains the 13 built-in tools and 2 subagents. **No network yet.** |
 | 8 | [`agent/agent.py:181`](../agent/agent.py#L181) | Entering `async with Agent(...)` calls `session.initialize()`. |
 | 9 | [`agent/session.py:42-43`](../agent/session.py#L42-L43) | MCP servers connect, and their tools join the registry. |
 | 10 | [`agent/session.py:45`](../agent/session.py#L45) | Custom tools are discovered and join the registry. |

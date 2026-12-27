@@ -93,7 +93,7 @@ approve, run, hook) → results to history → repeat. No tool call means done. 
 | `AgentEvent` | `agent/events.py` | type, data |
 | `SessionSnapshot` | `agent/persistence.py` | session_id, created_at, updated_at, turn_count, messages, total_usage |
 | `Entry` | `context/conversation.py` | kind, content, calls, finished, call_id, success, until, max_chars |
-| `ToolInvocation` | `tools/base.py` | params, cwd, confirmation_callback |
+| `ToolInvocation` | `tools/base.py` | params, cwd, workspace, confirmation_callback, ask_user |
 | `ToolResult` | `tools/base.py` | success, output, error, metadata, truncated, diff, exit_code |
 | `ToolConfirmation` | `tools/base.py` | tool_name, params, description, diff, affected_paths, command, is_dangerous |
 | `FileDiff` | `tools/base.py` | path, old_content, new_content, is_new_file, is_deletion |

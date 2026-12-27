@@ -12,7 +12,7 @@ from rich.console import Group
 from rich.syntax import Syntax
 from rich.markdown import Markdown
 from config.config import Config
-from tools.base import ToolConfirmation
+from tools.base import Question, ToolConfirmation
 from utils.paths import display_path_rel_to_cwd
 import re
 
@@ -93,6 +93,7 @@ class TUI:
             "grep": ["path", "glob", "output_mode", "case_insensitive", "pattern"],
             "glob": ["path", "pattern"],
             "todos": ["items"],
+            "ask_user": ["question", "options"],
             "memory": ["action", "key", "value"],
         }
 
@@ -519,6 +520,8 @@ class TUI:
                 )
             )
         else:
+            if name == "ask_user":
+                blocks.append(Text(str(args.get("question", "")), style="muted"))
             if error and not success:
                 blocks.append(Text(error, style="error"))
 
@@ -592,6 +595,28 @@ class TUI:
         )
 
         return response.lower() in {"y", "yes"}
+
+    def ask_question(self, question: Question) -> str | None:
+        """What the user chose or wrote, or None without an answer."""
+        # Letters, because an answer can be a number.
+        options = dict(zip("abcd", question.options, strict=False))
+        lines = [Text(question.text, style="code")]
+        lines += [Text(f"  {letter}) {option}") for letter, option in options.items()]
+
+        self.console.print()
+        self.console.print(
+            Panel(
+                Group(*lines),
+                title=Text("Question", style="warning"),
+                title_align="left",
+                border_style="warning",
+                box=box.ROUNDED,
+                padding=(1, 2),
+            )
+        )
+        hint = "A letter or your own words" if options else "Your answer"
+        typed = self.console.input(f"\n{hint} (Enter: the agent decides): ").strip()
+        return options.get(typed.lower().rstrip(").")) or typed or None
 
     def show_help(self) -> None:
         help_text = """

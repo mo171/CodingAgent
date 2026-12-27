@@ -59,6 +59,7 @@ class Entry:
     finished: bool = True  # ASSISTANT: False if the reply broke off with an error
     call_id: str = ""  # RESULT
     success: bool = True  # RESULT
+    from_user: bool = False  # RESULT: an answer of the user, which is never cleared
     until: int = 0  # SUMMARY, SHORTEN
     max_chars: int = 0  # SHORTEN
 
@@ -106,12 +107,25 @@ class Conversation:
         self._log.append(Entry(Kind.ASSISTANT, content, calls, finished))
 
     def add_result(
-        self, call_id: str, content: str, success: bool = True, full: str | None = None
+        self,
+        call_id: str,
+        content: str,
+        success: bool = True,
+        full: str | None = None,
+        from_user: bool = False,
     ) -> None:
         """`full` is everything, if `content` is already shortened."""
         if full or len(content) > MAX_RESULT_CHARS:
             self.results.save(len(self._log), full or content)
-        self._log.append(Entry(Kind.RESULT, content, call_id=call_id, success=success))
+        self._log.append(
+            Entry(
+                Kind.RESULT,
+                content,
+                call_id=call_id,
+                success=success,
+                from_user=from_user,
+            )
+        )
 
     def add_summary(self, content: str, until: int) -> None:
         self._log.append(Entry(Kind.SUMMARY, content, until=until))
@@ -235,6 +249,8 @@ class Conversation:
 
     def _max_chars(self, index: int) -> int:
         limits = [e.max_chars for e in self._shortened if e.until > index]
+        if self._log[index].from_user:
+            limits = [limit for limit in limits if limit > 0]
         return min([MAX_RESULT_CHARS, *limits])
 
     @staticmethod
@@ -300,7 +316,10 @@ class Conversation:
 
         total = saved = until = 0
         for index in range(len(self._log) - 1, self.summarised - 1, -1):
-            if self._log[index].kind is not Kind.RESULT or not self._max_chars(index):
+            entry = self._log[index]
+            if entry.kind is not Kind.RESULT or entry.from_user:
+                continue
+            if not self._max_chars(index):
                 continue
             tokens = self._show(index)[1]
             total += tokens

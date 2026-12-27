@@ -508,6 +508,26 @@ class RefusalFaults(FaultTestCase):
                 self.assertEqual(outcome.answer, "I found no such file")
                 self.assertEqual(len(model.requests), replies + 1)
 
+    async def test_32_ctrl_c_counts_also_when_the_tool_is_done_at_that_moment(self):
+        async def press_and_finish(*_):
+            running.cancel()
+            return ToolResult.success_result("finished")
+
+        model = FakeModel(script([tool_call("list_dir")], [text("Done")]))
+        async with Agent(self.config()) as agent:
+            agent.session.client._client = model
+
+            async def work():
+                return [event async for event in agent.run("Do it")]
+
+            with mock.patch.object(ListDirTool, "execute", press_and_finish):
+                running = asyncio.create_task(work())
+                with self.assertRaises(asyncio.CancelledError):
+                    await running
+            messages = agent.session.conversation.messages()
+        self.assertEqual(len(model.requests), 1, "the run went on after Ctrl+C")
+        self.assertEqual(self.tool_results(messages), ["finished"])
+
 
 class EvidenceFaults(FaultTestCase):
     """Done is what was checked, not what the model says."""

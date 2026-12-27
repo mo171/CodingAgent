@@ -72,6 +72,7 @@ class ToolResult:
     truncated: bool = False
     diff: FileDiff | None = None
     exit_code: int | None = None
+    from_user: bool = False  # the user said it, so it must not be forgotten
 
     # What the harness adds for the model, below the output.
     notes: list[str] = field(default_factory=list)
@@ -108,6 +109,12 @@ class ToolResult:
         return "\n\n".join([shown, *self.notes])
 
 
+@dataclass(frozen=True)
+class Question:
+    text: str
+    options: tuple[str, ...] = ()
+
+
 @dataclass
 class ToolInvocation:
     params: dict[str, Any]
@@ -118,6 +125,8 @@ class ToolInvocation:
 
     # How to ask the user, for tools that run an agent of their own.
     confirmation_callback: Callable[[ToolConfirmation], bool] | None = None
+    # Returns None if there is no answer. Not there at all if nobody can answer.
+    ask_user: Callable[[Question], str | None] | None = None
 
 
 @dataclass

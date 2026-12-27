@@ -20,7 +20,7 @@ from safety.effects import Effects
 from utils.files import FileKind, classify
 
 if TYPE_CHECKING:
-    from tools.base import ToolConfirmation
+    from tools.base import Question, ToolConfirmation
 
 # Changing these can change what the agent, or git, runs or allows later.
 PROTECTED_FOLDERS = {".ai-agent", ".git"}
@@ -60,6 +60,7 @@ class ApprovalManager:
         # Long results are kept here, and the model is told to look them up.
         self._results = get_data_dir(config).resolve() / "results"
         self.confirmation_callback = confirmation_callback
+        self.question_callback: Callable[[Question], str | None] | None = None
         self._scratch = scratch  # where the model may try things out
         self._refused: set[str] = set()
 
@@ -156,6 +157,13 @@ class ApprovalManager:
         # Nobody can be asked, for example in a script. Only go ahead if the user
         # chose a policy that allows it.
         return self.policy in {ApprovalPolicy.AUTO, ApprovalPolicy.YOLO}
+
+    def ask_user(self, question: Question) -> str | None:
+        answer = self.question_callback(question)
+        if answer is not None:
+            # Like a new message, it may allow what was refused before.
+            self.forget_refusals()
+        return answer
 
     def was_refused(self, tool: str, params: dict[str, Any]) -> bool:
         """Did the user say no to exactly this, since they last wrote something?"""

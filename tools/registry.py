@@ -6,6 +6,7 @@ from client.response import RAW_ARGUMENTS_KEY
 from config.config import Config
 from hooks.hook_system import HookSystem
 from safety.approval import ApprovalManager, Verdict
+from safety.effects import Effects
 from tools.base import Tool, ToolInvocation, ToolResult
 import logging
 from tools.builtin import CodeOutlineTool, get_all_builtin_tools
@@ -67,14 +68,26 @@ class ToolRegistry:
 
     def runs_together(self, name: str, params: dict[str, Any], cwd: Path) -> bool:
         """May this call overlap with its neighbours? Only if it certainly just reads."""
+        effects = self._get_effects(name, params, cwd)
+        return effects is not None and effects.only_reads
+
+    def may_change(self, name: str, params: dict[str, Any], cwd: Path) -> bool:
+        """Also true if nobody knows."""
+        effects = self._get_effects(name, params, cwd)
+        return effects is None or effects.may_change
+
+    def _get_effects(
+        self, name: str, params: dict[str, Any], cwd: Path
+    ) -> Effects | None:
+        """None if the call is wrong and will be refused."""
         tool = self.get(name)
         if tool is None or RAW_ARGUMENTS_KEY in params or tool.validate_params(params):
-            return False
+            return None
         try:
-            return tool.effects(params, cwd).only_reads
+            return tool.effects(params, cwd)
         except Exception as e:
             logger.warning(f"{name} cannot say what it does: {e}")
-            return False
+            return None
 
     async def invoke(
         self,
@@ -122,6 +135,11 @@ class ToolRegistry:
             workspace=self.workspace,
             confirmation_callback=(
                 approval_manager.confirmation_callback if approval_manager else None
+            ),
+            ask_user=(
+                approval_manager.ask_user
+                if approval_manager and approval_manager.question_callback
+                else None
             ),
         )
         if approval_manager:

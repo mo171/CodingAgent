@@ -21,7 +21,7 @@ and shown by **ui**.*
 | [`main.py:29`](../main.py#L29) | `run_single` | One prompt, then exit. Can ask for approval only in a real terminal, not in a script. |
 | [`main.py:40`](../main.py#L40) | `run_interactive` | The chat loop. |
 | [`main.py:84`](../main.py#L84) | `_handle_ctrl_c` | Makes Ctrl+C stop the request and not the program. |
-| [`main.py:108`](../main.py#L108) | `_ask_for_approval` | The callback that the safety layer uses to ask you. |
+| [`main.py:108`](../main.py#L108) | `_ask_for_approval` | The callback that the safety layer uses to ask you. `_ask_question` is the same for the `ask_user` tool. |
 | [`main.py:118`](../main.py#L118) | `_get_tool_kind` | Looks up a tool's kind so the panel gets the right colour. Returns `None` for an unknown tool. |
 | [`main.py:123`](../main.py#L123) | `_create_snapshot` | Conversation to saved data. Used by `/save` and `/checkpoint`. |
 | [`main.py:134`](../main.py#L134) | `_load_snapshot` | Saved data to a running session. Used by `/resume` and `/restore`. |
@@ -166,6 +166,7 @@ remote tool look like a local one. Course: [10](10-mcp.md).
 | `web_fetch.py` | `web_fetch` | network | Download a page as text |
 | `todo.py` | `todos` | memory | Task list, for this session only |
 | `memory.py` | `memory` | memory | Key and value notes, kept on disk |
+| `ask_user.py` | `ask_user` | other | One question to the user, with up to four answers to pick from |
 
 [`tools/builtin/__init__.py:30`](../tools/builtin/__init__.py#L30) returns this list. **A tool that is not in that list does not exist**
 as far as the agent is concerned.

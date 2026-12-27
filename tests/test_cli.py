@@ -37,7 +37,9 @@ class CliTestCase(AgentTestCase):
         self.cli.tui = TUI(self.settings, console)
 
     async def start(self, *replies):
-        agent = Agent(self.settings, self.cli._ask_for_approval)
+        agent = Agent(
+            self.settings, self.cli._ask_for_approval, self.cli._ask_question
+        )
         self.cli.agent = await agent.__aenter__()
         self.addAsyncCleanup(agent.__aexit__, None, None, None)
         self.model = FakeModel(list(replies))
@@ -203,7 +205,7 @@ class InterruptTests(CliTestCase):
 
             confirmation = ToolConfirmation("shell", {}, "Execute")
             self.assertFalse(self.cli._ask_for_approval(confirmation))
-        self.assertFalse(self.cli._waiting_for_approval)
+        self.assertFalse(self.cli._waiting_for_user)
 
 
 class ConfigTests(AgentTestCase):

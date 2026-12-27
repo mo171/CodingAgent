@@ -11,7 +11,10 @@ import hashlib
 import logging
 import os
 from pathlib import Path
+import shutil
+import tempfile
 from typing import Awaitable, TypeVar
+import uuid
 
 from config.config import Config
 from config.loader import AGENT_MD_FILES
@@ -62,6 +65,7 @@ class FileChanges:
 
     changed: list[str] = field(default_factory=list)
     deleted: list[str] = field(default_factory=list)
+    created: list[str] = field(default_factory=list)  # also in `changed`
     errors: dict[str, str] = field(default_factory=dict)  # file -> syntax error
     known: bool = True
 
@@ -71,6 +75,7 @@ class Changed:
     """Files were changed, by a tool or by a command."""
 
     files: tuple[str, ...]
+    created: tuple[str, ...] = ()  # those that were not there before
 
 
 @dataclass(frozen=True)
@@ -79,17 +84,26 @@ class Ran:
 
     command: str
     exit_code: int | None  # None if it was stopped
-    errors: str = ""
 
 
 class Workspace:
     def __init__(self, config: Config):
         self.root = Path(config.cwd).resolve()
+        # For attempts of the model. Not a part of the project, and gone at the end.
+        name = f"ai-agent-{uuid.uuid4().hex[:8]}"
+        self.scratch = Path(tempfile.gettempdir()).resolve() / name
         self._seen: dict[str, _Seen] = {}
         self._instructions_shown: set[Path] = set()
         # What really happened, in this order. Only added to.
         self.facts: list[Changed | Ran] = []
         self.broken: dict[str, str] = {}  # files that do not parse -> the error
+
+    def open(self) -> None:
+        self.scratch.mkdir(mode=0o700, parents=True, exist_ok=True)
+
+    def close(self) -> None:
+        # Something that still runs may hold a file there. Then the system removes it.
+        shutil.rmtree(self.scratch, ignore_errors=True)
 
     # ── Reading ───────────────────────────────────────────
 
@@ -171,7 +185,10 @@ class Workspace:
         if path.is_relative_to(self.root):
             name = path.relative_to(self.root).as_posix()
         error = find_new_error(path.name, old, new)
-        self._write_down(FileChanges([name], errors={name: error} if error else {}))
+        if not path.is_relative_to(self.scratch):
+            changes = FileChanges([name], errors={name: error} if error else {})
+            changes.created = [name] if old is None else []
+            self._write_down(changes)
         if error is None:
             return None
         return f"[Harness] Syntax error in {path.name}, {error}. The change is saved."
@@ -183,7 +200,7 @@ class Workspace:
         for file in files:
             self.broken.pop(file, None)
         self.broken.update(changes.errors)
-        self.facts.append(Changed(files))
+        self.facts.append(Changed(files, tuple(changes.created)))
 
     def adopt(self, other: Workspace) -> None:
         """Take over what a sub-agent did in a workspace of its own."""
@@ -200,8 +217,7 @@ class Workspace:
         result, changes = await self.watch(work)
         # What a check itself writes, such as a report, does not make it outdated. So
         # the command comes after its changes.
-        errors = result.stderr[-2_000:] + result.stdout[-2_000:]
-        self.facts.append(Ran(command, result.exit_code, errors))
+        self.facts.append(Ran(command, result.exit_code))
         return result, changes
 
     async def watch(self, work: Awaitable[T]) -> tuple[T, FileChanges]:
@@ -235,6 +251,7 @@ class Workspace:
         changes = FileChanges(
             changed=sorted(name for name in after if before.get(name) != after[name]),
             deleted=sorted(name for name in before if name not in after),
+            created=sorted(name for name in after if name not in before),
         )
         for name in changes.changed[:20]:
             if after[name][1] > MAX_CHECKED_BYTES:

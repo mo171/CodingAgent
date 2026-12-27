@@ -1,7 +1,6 @@
 """Which commands prove something, and which ones a project has for that."""
 
 from __future__ import annotations
-from enum import Enum
 import json
 from pathlib import Path
 import re
@@ -36,8 +35,6 @@ NO_CHECK = re.compile(
     )(\s|$)""",
     re.VERBOSE | re.IGNORECASE,
 )
-# Good enough: a wrong folder is noticed by what comes next.
-CANNOT_FAIL = re.compile(r"^(cd|pushd|echo|set|export|source|true)(\s|$)", re.IGNORECASE)
 ONLY_ASKS = re.compile(r"\s(--version|-V|--help|-h|/\?|--collect-only)\s*$")
 # Every edit is checked for syntax errors already, so these say nothing new.
 SYNTAX_MODULES = {"py_compile", "compileall", "tabnanny"}
@@ -57,17 +54,6 @@ PASSES_ON = re.compile(r"^(tail(?!.*\s-\w*f)|cat|tee|sort|wc|cut|tr|uniq)(\s|$)"
 # These read everything too, but fail if they find nothing.
 FILTERS = re.compile(r"^(grep|egrep)(?!.*\s(-\w*[qm]|--q|--si|--m))(\s|$)")
 RUNNERS = re.compile(r"^(uv|poetry|pipenv|hatch)\s+run\s+|^(npx|bunx)\s+(--yes\s+)?")
-NOT_FOUND = re.compile(
-    r"is not recognized as an internal|command not found|No module named|: not found"
-    r"|Missing script|cannot find the (path|file) specified",
-    re.IGNORECASE,
-)
-
-
-class Proof(str, Enum):
-    NONE = "none"  # not a check at all
-    HIDDEN = "hidden"  # a check, but what follows it hides its exit code
-    CLEAR = "clear"
 
 
 def pipes_report_failures(command: str) -> bool:
@@ -80,41 +66,6 @@ def pipes_report_failures(command: str) -> bool:
         and bool(after_pipe)
         and all(PASSES_ON.match(part) or FILTERS.match(part) for part in after_pipe)
     )
-
-
-def read_command(command: str) -> tuple[Proof, set[str]]:
-    """Can the exit code prove something, and which checks run?"""
-    parts = split_command(command)
-    names, hidden = set(), False
-    pipes_report = "pipefail" in command or pipes_report_failures(command)
-    for index, (part, _) in enumerate(parts):
-        name = get_check_name(part)
-        if name is None:
-            continue
-        names.add(name)
-        after = {separator for _, separator in parts[index:-1]}
-        if pipes_report:
-            after.discard("|")
-        hidden = hidden or bool(after - {"&&"})
-    if not names:
-        return Proof.NONE, names
-    return (Proof.HIDDEN if hidden else Proof.CLEAR), names
-
-
-def blames_check(command: str) -> bool:
-    """If this command fails, was it a check? In "git stash && pytest" it may be the
-    stash, and then pytest did not even run."""
-    if read_command(command)[0] is not Proof.CLEAR:
-        return False
-    before = ""
-    parts = split_command(command)
-    for index, (part, after) in enumerate(parts):
-        decides = before == "&&" or after == "&&" or index == len(parts) - 1
-        cannot_fail = PASSES_ON if before == "|" else CANNOT_FAIL
-        if decides and get_check_name(part) is None and not cannot_fail.match(part):
-            return False
-        before = after
-    return True
 
 
 def get_check_name(part: str) -> str | None:

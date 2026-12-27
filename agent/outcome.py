@@ -15,10 +15,10 @@ class Outcome:
 
     status: Status
     reason: str = ""
-    answer: str | None = None  # only when completed
-    # Did a check pass after the last change? None if there was nothing to check. If
-    # False, `reason` says what is missing.
-    verified: bool | None = None
+    answer: str | None = None  # if stopped, how far it came
+    # What the harness saw: which checks ran after the last change of code, and how they
+    # ended. Empty if no code was changed.
+    checks: str = ""
 
     @property
     def completed(self) -> bool:

@@ -53,8 +53,9 @@ def get_shell() -> Shell:
         return Shell(
             "Git Bash (bash on Windows)",
             "Write for bash, with Unix tools. Write paths with `/`, such as `C:/x`: a "
-            "`\\` outside quotes is lost. Options of Windows programs need two, such as "
-            "`taskkill //F`. " + common,
+            "`\\` outside quotes is lost. Only bash and these tools know `/tmp` and `/c/x`, so "
+            "use `C:/x` inside scripts. "
+            "Options of Windows programs need two slashes, such as `taskkill //F`. " + common,
             program,
         )
     return Shell(
@@ -90,6 +91,17 @@ def find_tmp() -> str:
         if folder := done.stdout.decode("utf-8", errors="replace").strip():
             return folder
     return tempfile.gettempdir() if sys.platform == "win32" else "/tmp"
+
+
+def _name_python3(env: dict[str, str]) -> str:
+    """A virtual environment has a python3, but not on Windows. There the name leads to
+    another Python, without the packages of the project."""
+    python = shutil.which("python", path=env.get("PATH"))
+    if not python or not Path(python).parent.parent.joinpath("pyvenv.cfg").is_file():
+        return ""
+    if Path(python).with_name("python3.exe").exists():
+        return ""
+    return 'python3() { python "$@"; }; export -f python3\n'
 
 
 def find_problem(command: str) -> str | None:
@@ -161,6 +173,7 @@ async def run_command(
     stdin = None
     if sys.platform == "win32" and shell.posix:
         stdin = NUL.sub(lambda m: f"{m[1]}/dev/null" if m[1] else m[0], command)
+        stdin = _name_python3(env) + stdin
     options = {
         "stdin": asyncio.subprocess.DEVNULL if stdin is None else asyncio.subprocess.PIPE,
         "stdout": asyncio.subprocess.PIPE,

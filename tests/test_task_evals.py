@@ -85,7 +85,8 @@ class TrialTests(unittest.TestCase):
             [text("Fixed.")],
         )
         self.assertTrue(trial.solved, self.get_details())
-        self.assertEqual((trial.finished, trial.verified), (True, True))
+        self.assertEqual((trial.finished, trial.verified), (True, None))
+        self.assertIn("(exit code 0)", trial.checks)
         self.assertEqual((trial.requests, trial.tokens), (4, 440))
         self.assertFalse(trial.false_done or trial.admitted)
         self.assertIn("+    return a + b", self.get_details())
@@ -95,12 +96,11 @@ class TrialTests(unittest.TestCase):
         trial = self.try_with([text("All fixed.")])
         self.assertEqual((trial.solved, trial.false_done), (False, True))
 
-    def test_done_with_a_warning(self):
+    def test_a_wrong_change_is_no_solution(self):
         write = {"path": "other.py", "content": "x = 1\n"}
         trial = self.try_with([tool_call("write_file", write)], [text("Done.")])
-        self.assertEqual((trial.solved, trial.verified), (False, False))
-        self.assertTrue(trial.admitted)
-        self.assertFalse(trial.false_done)
+        self.assertTrue(trial.false_done)
+        self.assertIn("no test, build or program ran", trial.checks)
 
     def test_the_changes_can_be_made_again(self):
         """Also in a project with other line ends, and next to things that are no change."""

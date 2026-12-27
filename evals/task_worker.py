@@ -215,8 +215,10 @@ async def work(order: dict[str, Any]) -> None:
                 outcome = data.get("outcome")
                 if outcome:
                     result["finished"] = outcome.completed
-                    result["verified"] = outcome.verified
+                    # Newer versions give no verdict. They say which checks ran.
+                    result["verified"] = getattr(outcome, "verified", None)
                     result["ending"] = outcome.reason
+                    result["checks"] = getattr(outcome, "checks", "")
                 else:
                     result["finished"] = not result["ending"]
         if result["finished"]:

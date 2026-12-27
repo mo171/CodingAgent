@@ -174,10 +174,8 @@ class CLI:
                 # None unless the run was completed, whatever it said before.
                 final_response = event.data.get("response")
                 outcome = event.data.get("outcome")
-                if outcome.verified is False:
-                    console.print(
-                        f"\n[warning]Not verified: {escape(outcome.reason)}[/warning]"
-                    )
+                if outcome.checks:
+                    console.print(f"\n[dim]{escape(outcome.checks)}[/dim]")
             elif event.type == AgentEventType.AGENT_ERROR:
                 error = event.data.get("error", "Unknown error")
                 if assistant_streaming:

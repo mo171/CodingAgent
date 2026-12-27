@@ -114,8 +114,7 @@ class HookSystem:
         )
         env["AI_AGENT_RESPONSE"] = self._env_value(outcome.answer)
         env["AI_AGENT_STATUS"] = outcome.status.value
-        verified = {True: "yes", False: "no", None: ""}[outcome.verified]
-        env["AI_AGENT_VERIFIED"] = verified
+        env["AI_AGENT_CHECKS"] = self._env_value(outcome.checks)
 
         await self._run_all(HookTrigger.AFTER_AGENT, env)
 

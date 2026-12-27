@@ -134,6 +134,7 @@ def hides_errors(node: ast.AST) -> bool:
 # The owners: code whose job this is.
 FILE_WRITERS = {
     "workspace/workspace.py:Workspace.write",
+    "workspace/workspace.py:Workspace.close",  # only its own scratch folder
     # The agent's own data, not the project.
     "agent/persistence.py:PersistenceManager.save_checkpoint",
     "agent/persistence.py:PersistenceManager.save_session",

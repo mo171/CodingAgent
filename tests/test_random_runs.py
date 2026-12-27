@@ -66,7 +66,8 @@ class TroubleTool(Tool):
         super().__init__(config)
         self.made = 0
         self.unread: list[str] = []
-        self.proof: bool | None = None  # what a run that ends now should say
+        # What a run that ends now should say about the checks.
+        self.truth = ""
 
     def effects(self, params, cwd):
         return Effects()
@@ -80,11 +81,12 @@ class TroubleTool(Tool):
         facts = invocation.workspace.facts
         if params.kind == "change":
             facts.append(Changed(("a.py",)))
-            self.proof = False
+            self.truth = "no test"
         if params.kind in {"pass", "fail"}:
-            facts.append(Ran("pytest", int(params.kind == "fail")))
-            if self.proof is not None:
-                self.proof = params.kind == "pass"
+            code = int(params.kind == "fail")
+            facts.append(Ran("pytest", code))
+            if self.truth:
+                self.truth = f"`pytest` (exit code {code})"
         self.made += 1
         first, last = f"<first {self.made}>", f"<last {self.made}>"
         self.unread += [first, last]
@@ -211,7 +213,7 @@ class Run:
 
     async def ask(self, agent) -> None:
         before = self.requests
-        self.tool.proof = None
+        self.tool.truth = ""
         events = []
         try:
             async for event in agent.run(self.prompt):
@@ -233,12 +235,13 @@ class Run:
         outcome = events[-1].data["outcome"]
         if outcome.completed != (self.last_reply == "done"):
             self.breaks("honest", f"{outcome} after the reply '{self.last_reply}'")
-        if outcome.completed != bool(outcome.answer):
+        if outcome.completed and not outcome.answer:
             self.breaks("honest", f"{outcome}")
-        if bool(outcome.reason) == (outcome.completed and outcome.verified is not False):
+        if bool(outcome.reason) == outcome.completed:
             self.breaks("honest", f"{outcome}")
-        if outcome.completed and outcome.verified is not self.tool.proof:
-            self.breaks("honest", f"{outcome}, but the truth is {self.tool.proof}")
+        truth = self.tool.truth
+        if outcome.completed and (truth not in outcome.checks or bool(truth) != bool(outcome.checks)):
+            self.breaks("honest", f"{outcome}, but the truth is {truth!r}")
 
 
 class RandomRunTests(AgentTestCase):

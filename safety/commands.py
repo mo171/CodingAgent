@@ -44,7 +44,7 @@ FORBIDDEN_PATTERNS = [
 
 # These can do great damage. Only the mode that allows everything lets them run.
 DANGEROUS_PATTERNS = [
-    RECURSIVE_RM + r"([/~*]|\$HOME)",
+    RECURSIVE_RM + r"([~*]|/(?!tmp/\w(?!\S*\.\.))|\$HOME)",
     COMMAND_START + r"rmdir\s+[/~](?![sq]\b)",
     r"chown\s+-R\s+.*\s+[/~]",
     r"\bnc\s+-l",

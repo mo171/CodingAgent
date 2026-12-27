@@ -33,7 +33,8 @@ reads its traces to improve the agent.
 
 solved        the check and the old tests pass
 false done    the agent said it was done, it was not, and nothing warned the user
-admitted      not solved either, but the harness said that the work is not verified
+admitted      not solved either, but the harness said that the work is not verified.
+              Only versions until December 2026 did
 
 An agent works in a temporary copy, but with your rights. Questions are answered with
 yes inside that copy and with no elsewhere. That is a rule about text and no wall.
@@ -118,6 +119,7 @@ class Trial:
     finished: bool = False
     verified: bool | None = None
     ending: str = ""
+    checks: str = ""  # what the harness told the user about them
     requests: int = 0
     tokens: int = 0
     seconds: int = 0
@@ -377,7 +379,7 @@ def try_task(
         calls = "\n".join(work.get("calls", []))
         (details / f"{task.name}-{number}.md").write_text(
             f"# {task.name}, trial {number}: {'solved' if solved else 'NOT solved'}\n\n"
-            f"Ending: finished={trial.finished}, verified={trial.verified} {trial.ending}"
+            f"Ending: finished={trial.finished}, verified={trial.verified} {trial.ending} {trial.checks}"
             f"\n\n## Answer\n\n{work.get('answer', '')}\n\n## Tool calls\n\n```\n{calls}"
             f"\n```\n\n## Changes\n\n```diff\n{shown}```\n\n## Check\n\n```\n"
             f"{checked[-6000:]}```\n",

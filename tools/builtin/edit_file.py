@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from tools.search.usages import describe_usages
 from utils.paths import resolve_path
-from workspace.match import find_matches, show_nearest
+from workspace.match import find_matches, show_difference, show_nearest
 from workspace.workspace import Text, Unseen
 
 
@@ -205,6 +205,8 @@ class EditTool(Tool):
         nearest = show_nearest(content, old)
         if nearest is None:
             return f"{message} Nothing in it looks similar. Is it the right file?"
+        if difference := show_difference(content, old):
+            message += f" These lines are not the same:\n{difference}\n"
         return (
             f"{message} The most similar place looks like this now. Copy from it, "
             f"without the line numbers:\n\n{nearest}"

@@ -42,6 +42,11 @@ CUT_CALL_NOTE = (
     "[Harness] The arguments were cut off by the output limit. Send the call again with "
     "less in it, for example a large file in several parts."
 )
+STOPPED_NOTE = (
+    "[Harness] The run ends here: {reason}. You have no tools any more. Write the final "
+    "answer from what you know: what is done, what is not, and what stopped you. Do not "
+    "claim what you did not see."
+)
 # Longer than this, and the user should know instead of waiting.
 LONGEST_WAIT_SEC = 60
 
@@ -132,8 +137,7 @@ def next_step(turn: Turn, limits: Limits, evidence: Evidence | None = None) -> S
                 return Finish(Outcome(Status.COMPLETED, answer=turn.text))
             if note := evidence.ask():
                 return AskAgain(note=note)
-            verified, reason = evidence.judge()
-            return Finish(Outcome(Status.COMPLETED, reason, turn.text, verified))
+            return Finish(Outcome(Status.COMPLETED, "", turn.text, evidence.report()))
 
         case Stop.CUT_OFF:
             # The complete calls can run. The one that was cut off gets an error.
@@ -191,12 +195,8 @@ class Run:
         self.trace = session.trace
         self.limits = Limits()
         self.progress = Progress()
-        registry = session.tool_registry
         self.evidence = Evidence(
-            registry.workspace,
-            lambda: session.open_todos,
-            can_check=any(tool.name == "shell" for tool in registry.get_tools()),
-            checks=session.checks,
+            session.tool_registry.workspace, lambda: session.open_todos
         )
         self._outcome: Outcome | None = None
 
@@ -206,6 +206,8 @@ class Run:
         hooks = self.session.hook_system
         self.trace.write("run", message=message, model=self.config.model_name)
         try:
+            # A new message may be the permission for what was refused before.
+            self.session.approval_manager.forget_refusals()
             await hooks.trigger_before_agent(message)
             yield AgentEvent.agent_start(message)
             self.conversation.add_user(message)
@@ -225,7 +227,7 @@ class Run:
             status=outcome.status,
             reason=outcome.reason,
             answer=outcome.answer,
-            verified=outcome.verified,
+            checks=outcome.checks,
         )
         if outcome.status is Status.FAILED:
             await hooks.trigger_on_error(RuntimeError(outcome.reason))
@@ -252,7 +254,7 @@ class Run:
                 yield AgentEvent.text_complete(turn.text)
 
             if number == max_turns:
-                # Nobody could answer any more. Better an answer without proof.
+                # Nobody could answer any more.
                 self.evidence.stop_asking()
             step = next_step(turn, self.limits, self.evidence)
             if isinstance(step, Finish):
@@ -269,7 +271,8 @@ class Run:
                     yield event
                 reason = self.progress.end_turn()
                 if reason:
-                    self._outcome = Outcome(Status.STOPPED, f"No progress: {reason}")
+                    async for event in self._stop(f"No progress: {reason}"):
+                        yield event
                     return
                 if self.progress.moved:
                     self.limits.refill()
@@ -280,7 +283,7 @@ class Run:
                 self.conversation.refused()
                 continue
 
-            # A claim that has to be proven first is not a part of the answer.
+            # What it said before it was sent back is not a part of the answer.
             answer = "" if turn.stop is Stop.DONE else answer + turn.text
             self.trace.write(
                 "again",
@@ -294,8 +297,24 @@ class Run:
             if step.wait:
                 await pause(step.wait)
 
-        reason = f"Maximum turns ({max_turns}) reached"
-        self._outcome = Outcome(Status.STOPPED, reason)
+        async for event in self._stop(f"Maximum turns ({max_turns}) reached"):
+            yield event
+
+    async def _stop(self, reason: str) -> AsyncGenerator[AgentEvent, None]:
+        """End the run, but let the model say first how things stand. The work so far may
+        be useful, or even done, and nobody else knows it."""
+        self.trace.write("again", why="stopped", wait=0, note=reason, error="")
+        self.conversation.add_note(STOPPED_NOTE.format(reason=reason))
+        await self._make_room([])
+        turn = Turn()
+        async for event in self._ask(turn, []):
+            yield event
+        turn.calls = []  # there are no tools any more
+        self._remember(turn)
+        if turn.text:
+            yield AgentEvent.text_complete(turn.text)
+        checks = self.evidence.report()
+        self._outcome = Outcome(Status.STOPPED, reason, turn.text or None, checks)
 
     def _count_tools(self, schemas: list[dict]) -> int:
         return count_tokens(json.dumps(schemas), self.config.model_name)

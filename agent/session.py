@@ -29,6 +29,7 @@ class Session:
         self.mcp_manager = MCPManager(self.config)
         self.approval_manager = ApprovalManager(
             self.config,
+            scratch=self.tool_registry.workspace.scratch,
         )
         self.hook_system = HookSystem(config)
         self.session_id = str(uuid.uuid4())
@@ -40,6 +41,7 @@ class Session:
         self._checks: list[str] | None = None
 
     async def initialize(self) -> None:
+        self.tool_registry.workspace.open()
         await self.mcp_manager.initialize()
         self.mcp_manager.register_tools(self.tool_registry)
 
@@ -49,6 +51,7 @@ class Session:
             self._load_memory(),
             self.tool_registry.get_tools(),
             self.checks,
+            self.tool_registry.workspace.scratch,
         )
         results = ResultStore(self.config, self.session_id)
         self.conversation = Conversation(self.config, prompt, results)

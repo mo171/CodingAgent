@@ -1,48 +1,38 @@
-"""Is it true that the work is done? The harness looks, it does not take the model's
-word for it."""
+"""What the harness saw of the work: for the user it is worth more than the word of the
+model. It reports facts and gives no verdict, because it cannot know if they are enough."""
 
 from __future__ import annotations
 from collections import Counter
 from typing import Callable
 
 from utils.files import FileKind, classify
-from workspace.checks import NOT_FOUND, Proof, blames_check, read_command
+from workspace.checks import get_check_name, split_command
 from workspace.workspace import Changed, Ran, Workspace
 
 # Only these can be wrong in a way that a test or a build would show.
 CHECKED_KINDS = {FileKind.CODE, FileKind.TEST}
+SHOWN_CHECKS = 5
+SHOWN_CHARS = 120
 
 
 class Evidence:
-    """What speaks for and against the work of one run."""
+    """What happened to the project in one run."""
 
     # How often the model hears about a problem. After that the run ends as it is.
-    ALLOWED = {"broken": 2, "failed": 2, "unchecked": 1, "todos": 1}
+    ALLOWED = {"broken": 2, "todos": 1}
 
-    def __init__(
-        self,
-        workspace: Workspace,
-        get_todos: Callable[[], list[str]],
-        can_check: bool,
-        checks: list[str],
-    ):
+    def __init__(self, workspace: Workspace, get_todos: Callable[[], list[str]]):
         self._workspace = workspace
         self._start = len(workspace.facts)
         self._get_todos = get_todos
         self._todos_before = get_todos()
-        self._can_check = can_check  # without a shell nothing can be tried out
-        self._checks = checks
         self._asked: Counter[str] = Counter()
-        self._changes_when_failed = -1  # when it last heard of a failed check
 
     def ask(self) -> str | None:
-        """What the model still has to do before it may finish, or None."""
+        """What is certainly not finished, so that the model may not end yet, or None."""
         notes = []
-        problem, text = self._find_problem()
-        if problem and self._may_ask(problem):
-            if problem == "unchecked" and self._checks:
-                text += f" This project has: {', '.join(f'`{c}`' for c in self._checks)}."
-            notes.append(text)
+        if (broken := self._list_broken()) and self._may_ask("broken"):
+            notes.append(f"There are still syntax errors: {broken}. Fix them.")
 
         todos = self._get_todos()
         # Only if it worked on the list now. An old list is not a problem of this run.
@@ -58,98 +48,60 @@ class Evidence:
         self._asked.update(self.ALLOWED)
 
     def _may_ask(self, problem: str) -> bool:
-        if self._asked[problem] >= self.ALLOWED[problem]:
-            return False
-        if problem == "failed":
-            # It heard that and changed nothing: that was its answer.
-            changes = sum(isinstance(fact, Changed) for fact in self._workspace.facts)
-            if changes == self._changes_when_failed:
-                return False
-            self._changes_when_failed = changes
         self._asked[problem] += 1
-        return True
+        return self._asked[problem] <= self.ALLOWED[problem]
 
-    def judge(self) -> tuple[bool | None, str]:
-        """Is the work verified, and if not, why? None if there is nothing to verify."""
-        if not self._changed_code():
-            return None, ""
-        problem, _ = self._find_problem(always=True)
-        reasons = {
-            "broken": f"syntax errors in {', '.join(self._get_broken())}",
-            "failed": f"this check failed: {', '.join(self._read_checks()[1].values())}",
-            "unchecked": "nothing was run after the last change that could show an error",
+    def report(self) -> str:
+        """Which checks ran after the last change of code, and how they ended. Empty if
+        no code was changed."""
+        facts = self._workspace.facts[self._start :]
+        created = {
+            file for fact in facts if isinstance(fact, Changed) for file in fact.created
         }
-        return (False, reasons[problem]) if problem else (True, "")
+        changes = [
+            number
+            for number, fact in enumerate(facts)
+            if isinstance(fact, Changed) and self._matters(fact, created)
+        ]
+        if not changes:
+            return ""
 
-    def _find_problem(self, always: bool = False) -> tuple[str | None, str]:
-        if not self._changed_code():
-            return None, ""
-        if broken := self._get_broken():
-            errors = "; ".join(f"{file}, {error}" for file, error in broken.items())
-            return "broken", f"There are still syntax errors: {errors}. Fix them."
+        results: dict[str, str] = {}
+        for fact in facts[changes[-1] :]:
+            if isinstance(fact, Ran) and _is_check(fact.command):
+                results.pop(fact.command, None)  # the last ones are shown
+                code = fact.exit_code
+                results[fact.command] = "stopped" if code is None else f"exit code {code}"
+        report = "After the last change of code, no test, build or program ran."
+        if results:
+            shown = [f"`{_shorten(c)}` ({end})" for c, end in results.items()]
+            more = len(shown) - SHOWN_CHECKS
+            report = "Ran after the last change of code: " + ", ".join(shown[-SHOWN_CHECKS:])
+            report += f", and {more} more." if more > 0 else "."
+        if broken := self._list_broken():
+            report += f" There are syntax errors: {broken}."
+        return report
 
-        state, failed = self._read_checks()
-        if failed:
-            return "failed", (
-                f"This check failed and did not pass since: {', '.join(failed.values())}. "
-                "Fix the cause and run it again. If the failure has nothing to do with "
-                "your change, say so in your answer."
-            )
-        if state == "passed" or not (self._can_check or always):
-            return None, ""
-        if state == "hidden":
-            return "unchecked", (
-                "Whether your last check passed cannot be seen: the exit code may come "
-                "from another command in that line, such as a pipe. Run the check alone."
-            )
-        return "unchecked", (
-            "You changed code, and nothing was run after the last change that would show "
-            "whether it works. Valid syntax is not enough. Run the tests, the build or the "
-            "program itself."
-        )
-
-    def _get_broken(self) -> dict[str, str]:
+    def _list_broken(self) -> str:
         # Not settings: a tsconfig.json with comments is fine and no valid JSON.
         broken = self._workspace.broken.items()
-        return {f: error for f, error in broken if classify(f) in CHECKED_KINDS}
-
-    def _changed_code(self) -> bool:
-        return any(
-            isinstance(fact, Changed) and self._matters(fact)
-            for fact in self._workspace.facts[self._start :]
+        return "; ".join(
+            f"{file}, {error}" for file, error in broken if classify(file) in CHECKED_KINDS
         )
 
-    @staticmethod
-    def _matters(change: Changed) -> bool:
-        return any(classify(file) in CHECKED_KINDS for file in change.files)
+    def _matters(self, change: Changed, created: set[str]) -> bool:
+        """Not a script that was only made to try something, and is gone again."""
+        return any(
+            classify(file) in CHECKED_KINDS
+            and not (file in created and not (self._workspace.root / file).exists())
+            for file in change.files
+        )
 
-    def _read_checks(self) -> tuple[str, dict[str, str]]:
-        """How it stands after the last change, and the checks that failed and have not
-        passed since: name -> command."""
-        state = "unchecked"
-        failed: dict[str, str] = {}
-        for fact in self._workspace.facts[self._start :]:
-            if isinstance(fact, Changed):
-                if self._matters(fact):
-                    state = "unchecked"
-                continue
-            proof, names = read_command(fact.command)
-            if proof is Proof.NONE or fact.exit_code is None or self._did_not_run(fact):
-                continue
-            if fact.exit_code and not blames_check(fact.command):
-                state = "hidden" if state != "passed" else state
-            elif fact.exit_code:
-                state = "failed"
-                failed.update({name: f"`{fact.command[:200]}`" for name in names})
-            elif proof is Proof.HIDDEN:
-                state = "hidden" if state != "passed" else state
-            else:
-                state = "passed"
-                for name in names:
-                    failed.pop(name, None)
-        return state, failed
 
-    @staticmethod
-    def _did_not_run(fact: Ran) -> bool:
-        """The program does not exist here. That says nothing about the code."""
-        return bool(fact.exit_code) and bool(NOT_FOUND.search(fact.errors))
+def _is_check(command: str) -> bool:
+    return any(get_check_name(part) for part, _ in split_command(command))
+
+
+def _shorten(command: str) -> str:
+    command = " ".join(command.split())
+    return command if len(command) <= SHOWN_CHARS else command[:SHOWN_CHARS] + "…"

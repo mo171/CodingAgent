@@ -50,7 +50,7 @@ because `final_response` is set there.
 | `Run._ask`, `_run_tools` | One request, and the tools it asked for. |
 
 ### `agent/outcome.py`, `agent/evidence.py`, `agent/progress.py`, `agent/trace.py`
-How a run ended. Whether the work is proven. Whether it goes in circles. What happened, written to `data_dir/traces`.
+How a run ended. Which checks ran. Whether it goes in circles. What happened, written to `data_dir/traces`.
 
 ### `agent/agent.py`
 **Job:** the door for callers: `run`, and `__aenter__` and `__aexit__`, which connect and close things.

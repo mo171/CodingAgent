@@ -278,6 +278,8 @@ visible to commands. A key in `config.toml` is never in the environment at all.
 **Timeout and Ctrl+C** stop the whole process tree. Stopping only the shell would leave the real command running. After a
 timeout the model still gets what was printed until then.
 **Something left running,** such as a server started in the background, does not block: the result comes after a second and says so.
+**Trying something out:** each session has a scratch folder in the temporary folder of the system. The model may write there without a
+question, it is not a part of the project, and it is deleted at the end.
 **Input:** commands get none. One that waits for an answer ends instead of hanging.
 
 ### `list_dir` (`tools/builtin/list_dir.py`)

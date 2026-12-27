@@ -16,7 +16,7 @@ from tests.test_files import FileTestCase
 from tools.registry import create_default_registry
 from utils.paths import resolve_path
 from workspace import command
-from workspace.match import find_matches, show_nearest
+from workspace.match import find_matches, show_difference, show_nearest
 from workspace.syntax import check_syntax, find_new_error
 from workspace.workspace import Workspace
 
@@ -208,6 +208,15 @@ class MatchTests(unittest.TestCase):
         self.assertEqual(self.apply("a\n  b", "b\n", "c\n"), "a\n  c\n")
         self.assertEqual(self.apply("a\n  b  ", "  b", "  c"), "a\n  c  ")
 
+    def test_a_miss_names_the_lines_that_differ(self):
+        code = 'a = 1\nRULE = r"[;&]|\\$\\("\nb = 2\nc = 3\n'
+        shown = show_difference(code, 'a = 1\nRULE = r"[;&]|\\$("\nb = 2')
+        self.assertIn('yours: RULE = r"[;&]|\\$("', shown)
+        self.assertIn('file:  RULE = r"[;&]|\\$\\("', shown)
+        self.assertNotIn("a = 1", shown)
+        self.assertIsNone(show_difference(code, "a = 1\nb = 2"))  # each line is there
+        self.assertIsNone(show_difference("abc", "xyz"))
+
     def test_the_nearest_place_is_shown(self):
         code = "\n".join(f"line {number}" for number in range(50))
         shown = show_nearest(code, "line 20\nline 21 changed\nline 22")
@@ -358,6 +367,18 @@ class CommandTests(SessionTestCase):
             result = await self.invoke("shell", {"command": text}, answer=True)
             self.assertIn("only the first line", result.error)
             self.assertEqual(self.questions, [])
+
+    @unittest.skipUnless(
+        sys.platform == "win32" and sys.prefix != sys.base_prefix, "needs a venv on Windows"
+    )
+    async def test_python3_is_the_one_of_the_virtual_environment(self):
+        """As on other systems. Windows finds one without the packages of the project."""
+        env = dict(os.environ)
+        env["PATH"] = os.path.dirname(sys.executable) + os.pathsep + env["PATH"]
+        show = "-c 'import sys; print(sys.prefix)'"
+        for text in (f"python3 {show}", f"echo x | xargs -I% bash -c \"python3 {show}\""):
+            result = await command.run_command(text, self.cwd, env, 30)
+            self.assertEqual(result.stdout.strip().lower(), sys.prefix.lower(), text)
 
     @unittest.skipUnless(sys.platform == "win32", "elsewhere there is only one /tmp")
     async def test_all_tools_mean_the_same_tmp(self):

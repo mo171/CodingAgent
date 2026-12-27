@@ -1,11 +1,12 @@
 """The one place that decides whether a tool call may run."""
 
 from __future__ import annotations
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
+import json
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 from config.config import ApprovalPolicy, Config
 from config.loader import get_data_dir
@@ -37,9 +38,14 @@ class Verdict(str, Enum):
 class Decision:
     verdict: Verdict
     reason: str = ""
+    advice: str = ""  # for the model, if the user says no
 
 
 ALLOWED = Decision(Verdict.ALLOW)
+
+
+def _describe(tool: str, params: dict[str, Any]) -> str:
+    return json.dumps([tool, params], sort_keys=True, default=str)
 
 
 class ApprovalManager:
@@ -47,18 +53,33 @@ class ApprovalManager:
         self,
         config: Config,
         confirmation_callback: Callable[[ToolConfirmation], bool] | None = None,
+        scratch: Path | None = None,
     ) -> None:
         self.policy = config.approval
         self.root = Path(config.cwd).resolve()
         # Long results are kept here, and the model is told to look them up.
         self._results = get_data_dir(config).resolve() / "results"
         self.confirmation_callback = confirmation_callback
+        self._scratch = scratch  # where the model may try things out
+        self._refused: set[str] = set()
 
     def authorize(self, effects: Effects) -> Decision:
         decision = self._judge(effects)
         if decision.verdict is Verdict.ASK and self.policy is ApprovalPolicy.NEVER:
             return Decision(Verdict.DENY, decision.reason)
+        if decision.verdict is Verdict.ASK:
+            return replace(decision, advice=self._advise(effects))
         return decision
+
+    def _advise(self, effects: Effects) -> str:
+        advice = "Do not send it again. "
+        if self._scratch and (effects.writes or effects.command):
+            place = self._scratch.as_posix()
+            advice += f"To try something out, work in {place}, or in the project. "
+        return advice + "If it cannot be done without this, say so in your answer."
+
+    def _is_scratch(self, path: Path) -> bool:
+        return self._scratch is not None and path.is_relative_to(self._scratch)
 
     def _judge(self, effects: Effects) -> Decision:
         yolo = self.policy is ApprovalPolicy.YOLO
@@ -66,6 +87,9 @@ class ApprovalManager:
 
         if effects.unknown and not trusting:
             return Decision(Verdict.ASK, "it does not say what it does")
+
+        if effects.writes and all(self._is_scratch(path) for path in effects.writes):
+            effects = replace(effects, writes=(), replaces=False)
 
         # Not even yolo writes outside without a question.
         for path in effects.writes:
@@ -106,7 +130,7 @@ class ApprovalManager:
         for path in paths:
             # Links and ".." are followed, so they cannot hide where it leads.
             path = Path(os.path.realpath(path))
-            if path.is_relative_to(self._results):
+            if path.is_relative_to(self._results) or self._is_scratch(path):
                 continue
             if not path.is_relative_to(self.root):
                 return "it reads outside the project"
@@ -124,8 +148,18 @@ class ApprovalManager:
 
     def request_confirmation(self, confirmation: ToolConfirmation) -> bool:
         if self.confirmation_callback:
-            return self.confirmation_callback(confirmation)
+            allowed = self.confirmation_callback(confirmation)
+            if not allowed:
+                self._refused.add(_describe(confirmation.tool_name, confirmation.params))
+            return allowed
 
         # Nobody can be asked, for example in a script. Only go ahead if the user
         # chose a policy that allows it.
         return self.policy in {ApprovalPolicy.AUTO, ApprovalPolicy.YOLO}
+
+    def was_refused(self, tool: str, params: dict[str, Any]) -> bool:
+        """Did the user say no to exactly this, since they last wrote something?"""
+        return _describe(tool, params) in self._refused
+
+    def forget_refusals(self) -> None:
+        self._refused.clear()

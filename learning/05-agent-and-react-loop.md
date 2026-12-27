@@ -96,7 +96,7 @@ the middle of a sentence counted as an answer, and so did an empty one. Now:
 | `Stop` | Meaning | Step |
 |---|---|---|
 | `TOOL_CALLS` | It asked for tools | Run them |
-| `DONE` | An answer | Look at the evidence (Part 4b). Then completed, or ask for the proof |
+| `DONE` | An answer | Completed, unless a file is broken or a to-do is open (Part 4b) |
 | `CUT_OFF` | The output limit, or a stream that broke off | "Continue exactly where it stopped", 3 times at most. The parts are joined |
 | `EMPTY` | No text, no calls | Ask again, twice at most |
 | `RETRYABLE` | 429, 5xx, a lost connection, an error inside the stream | Wait and try again, 3 times, but only if nothing was shown yet |
@@ -142,32 +142,24 @@ before each call hid every repetition.
 
 ---
 
-## Part 4b: Proof before "done"
+## Part 4b: Facts next to "done"
 
-A model says "fixed and verified" easily. [`agent/evidence.py`](../agent/evidence.py) does not take its word. The workspace writes down **facts**
-in the order they happened: these files changed, this command ran and ended with this exit code. When the model wants to
-finish, `Evidence` reads them:
+A model says "fixed and verified" easily. [`agent/evidence.py`](../agent/evidence.py) puts next to it what really happened. The workspace writes
+down **facts** in the order they happened: these files changed, this command ran and ended with this exit code. At the end `Evidence` reads them:
 
 | Facts of this run | What happens |
 |---|---|
-| No code changed. Documentation and settings do not count | Finish. A question is never slowed down |
-| A check passed after the last change | Finish, `verified = True` |
-| Code changed, no check since | Ask once, and name the checks of the project |
-| A check failed and has not passed since, or a file does not parse | Ask, twice at most |
-| Still no proof | Finish, `verified = False`, and you see "Not verified: …" |
+| No code changed. Documentation and settings do not count | Nothing is added |
+| A file does not parse | It goes back to the model, twice at most |
+| The model left to-dos open | They go back to the model, once |
+| Code changed | You see which checks ran after the last change, and their exit codes. Or that none ran |
 
 **What is a check?** ([`workspace/checks.py`](../workspace/checks.py)) Any command that could fail because of the code: tests, a build, a linter, the
-program itself. `git status`, `cat` or `pip install` work just as well with broken code, so they prove nothing.
+program itself. `git status`, `cat` or `pip install` work just as well with broken code, so they are not listed.
 
-**Three traps:**
-- `pytest | tail` ends with the exit code of `tail`. The model is told to run the check alone.
-- After a failed `pytest`, a successful `python -c "print(1)"` proves nothing. The *same* check has to pass.
-- `pytest` that is not installed has not failed. It never ran.
-
-**The limit:** a check proves only what it tests, and a model can run one that tests nothing. How often that happens is
-a question for the evals.
-
-Open to-dos are shown once more at the same moment.
+**Why no verdict?** Until December 2026 the harness said "verified" or "not verified", and sent the model back for a proof. 81 eval trials showed that
+this was worse than nothing: work called "verified" was right in 73% of the cases, work called "not verified" in 91%. The notes cost 22% of all tokens and
+never led to a better solution. An exit code is a fact. Whether it is enough is a judgement, and the harness has no way to make it.
 
 ---
 

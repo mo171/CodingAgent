@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 from dataclasses import dataclass
+import difflib
 import re
 
 LINE_NUMBER = re.compile(r"^\s*\d+\|")
@@ -143,6 +144,19 @@ def _find_level(asked: str, levels: dict[str, str]) -> str | None:
     if len(lengths) != 1 or min(lengths) <= 0:
         return None
     return character * lengths.pop()
+
+
+def show_difference(content: str, old: str, most: int = 3) -> str | None:
+    """The lines of `old` that the file does not have, each with the line it probably
+    means. None if there is nothing useful to say."""
+    lines = [line.strip() for line in content.split("\n")]
+    known = set(lines)
+    wrong = [line.strip() for line in old.split("\n") if line.strip() not in known]
+    shown = []
+    for line in wrong[:most]:
+        if similar := difflib.get_close_matches(line, known, 1, 0.75):
+            shown.append(f"yours: {line[:300]}\nfile:  {similar[0][:300]}")
+    return "\n".join(shown) or None
 
 
 def show_nearest(content: str, old: str, extra_lines: int = 2) -> str | None:

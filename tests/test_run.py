@@ -226,7 +226,8 @@ class RunTests(AgentTestCase):
             config=self.config(max_turns=2),
         )
         self.assertEqual(self.outcome(events).status, Status.STOPPED)
-        self.assertIsNone(events[-1].data["response"])
+        # Not completed, but it says how far it came.
+        self.assertEqual(events[-1].data["response"], "Working")
 
     async def test_a_failed_subagent_says_so(self):
         response = httpx.Response(401, request=REQUEST)

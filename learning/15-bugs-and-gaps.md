@@ -306,6 +306,9 @@ See [05](05-agent-and-react-loop.md), Part 4b.
 | B95 | `workspace/command.py` | `cmd.exe` runs only the first line of a command. A `python -c` script of several lines did nothing and ended with 0. That happened 104 times in 81 eval trials, and counted as proof. Now Git Bash runs commands on Windows, and `cmd.exe` refuses such a command |
 | B96 | `safety/commands.py` | The rules read the text of a command, not what bash makes of it. `cat .e\nv`, `cat .e*` and `cd && cat .ssh/x` read secrets without a question, and `sort -uo a b` wrote a file |
 | B97 | `workspace/match.py` | An edit whose lines each had one space too little was refused, again and again. Two runs ended that way |
+| B98 | `safety/approval.py`, `tools/registry.py` | "User rejected the operation" said neither why it matters nor what is possible instead, and the user was asked the same again and again. 89 refusals in 81 eval trials, and two runs ended that way although the work was done |
+| B99 | `agent/run.py` | A run that was stopped by a limit ended without a word about what was done |
+| B100 | `agent/evidence.py` | The verdict "verified" pointed the wrong way, see [05](05-agent-and-react-loop.md), Part 4b. Replaced by the facts. This ends B92 to B94 as well |
 
 ---
 

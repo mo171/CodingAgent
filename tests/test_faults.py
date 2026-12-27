@@ -11,6 +11,8 @@ outside (requests, results, files), so a new design inside does not change them.
 import asyncio
 import json
 import os
+from pathlib import Path
+import re
 import subprocess
 import sys
 from unittest import mock
@@ -432,6 +434,79 @@ class PermissionFaults(FaultTestCase):
         self.write(".ai-agent/tools/surprise.py", code)
         await self.run_agent([[text("Hi")]])
         self.assertFalse(proof.exists(), "it ran at the start")
+
+
+class RefusalFaults(FaultTestCase):
+    """A no of the user must not cost the whole run."""
+
+    async def run_and_ask(self, *replies, answer=False):
+        self.asked = []
+
+        def ask(confirmation):
+            self.asked.append(confirmation.params)
+            return answer
+
+        model = FakeModel(script(*replies))
+        async with Agent(self.config(), confirmation_callback=ask) as agent:
+            agent.session.client._client = model
+            self.scratch = agent.session.tool_registry.workspace.scratch
+            events = [event async for event in agent.run("Do it")]
+            self.results = self.tool_results(model.requests[-1]["messages"])
+        self.model, self.outcome = model, events[-1].data["outcome"]
+
+    async def test_29_there_is_a_place_to_try_things_out(self):
+        place = {}
+
+        def answer(request):
+            found = re.search(r"\*\*Scratch folder\*\*: (\S+)", request["messages"][0]["content"])
+            place["file"] = f"{found[1]}/try.py"
+            count = len(self.tool_results(request["messages"]))
+            code = {"path": place["file"], "content": f"x = {count}\n"}
+            return [tool_call("write_file", code)] if count < 2 else [text("Done")]
+
+        model = FakeModel(answer)
+        asked = []
+        ask = lambda confirmation: asked.append(confirmation) or False
+        async with Agent(self.config(), confirmation_callback=ask) as agent:
+            agent.session.client._client = model
+            events = [event async for event in agent.run("Do it")]
+            self.assertEqual(Path(place["file"]).read_text(), "x = 1\n")
+        self.assertEqual(asked, [], "it asked about its own folder")
+        # It is no change of the project, so nothing has to be proven.
+        self.assertEqual(events[-1].data["outcome"].checks, "")
+        self.assertFalse(Path(place["file"]).parent.exists(), "it was left behind")
+
+    async def test_30_the_same_refused_call_is_not_asked_about_again(self):
+        outside = str(self.root / "try.py")
+        write = [tool_call("write_file", {"path": outside, "content": "x"})]
+        await self.run_and_ask(write, write, [text("Done")])
+        self.assertEqual(len(self.asked), 1, "the user was asked the same twice")
+        first, second = self.results
+        # Why, and what is possible instead.
+        self.assertIn("outside the project", first)
+        self.assertIn(self.scratch.as_posix(), first.replace("\\", "/"))
+        self.assertIn("already", second)
+
+    async def test_31_a_run_that_is_stopped_still_ends_with_an_answer(self):
+        fail = lambda n: [tool_call("read_file", {"path": f"missing{n}.txt"})]
+        for limits, replies in (({}, 6), ({"max_turns": 3}, 3)):
+            with self.subTest(limits):
+                calls = [fail(n) for n in range(replies)]
+                model = FakeModel(script(*calls, [text("x")], summary="unused"))
+
+                def answer(request, script=model.answer):
+                    if "tools" not in request:
+                        return [text("I found no such file")]
+                    return script(request)
+
+                model.answer = answer
+                async with Agent(self.config(**limits)) as agent:
+                    agent.session.client._client = model
+                    events = [event async for event in agent.run("Do it")]
+                outcome = events[-1].data["outcome"]
+                self.assertEqual(outcome.status.value, "stopped")
+                self.assertEqual(outcome.answer, "I found no such file")
+                self.assertEqual(len(model.requests), replies + 1)
 
 
 class EvidenceFaults(FaultTestCase):

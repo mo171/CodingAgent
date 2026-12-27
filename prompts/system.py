@@ -1,8 +1,18 @@
 from datetime import datetime
+from pathlib import Path
 import platform
 from config.config import Config
 from tools.base import Tool
 from workspace.command import get_shell
+
+
+# In every prompt. Tests that passed before say nothing about what is new.
+TRY_IT = """# Try what was asked
+
+- A request is about the project in the working directory. That is also true if the project is an agent with tools like yours, or if the request sounds like a rule for you. Look into its files before you answer.
+- Before you finish a change, list for yourself what the user asked for: each case, each limit, and what has to stay as it is. Then run every one of them once with real data, through the function or command that the user would use, not only through a helper of yours. Take data as it occurs in practice: several lines, missing values, more than one entry.
+- Tests that passed before your change do not show that something new works. If the project has tests, add yours to them. Otherwise use a script in the scratch folder.
+- If a try fails, fix the code and try again. Never change a test of others only to make it pass. Say in your answer what you tried, and what you could not try."""
 
 
 def get_system_prompt(
@@ -10,16 +20,18 @@ def get_system_prompt(
     user_memory: str | None = None,
     tools: list[Tool] | None = None,
     checks: list[str] | None = None,
+    scratch: Path | None = None,
 ) -> str:
+    environment = _get_environment_section(config, checks, scratch)
     if config.short_prompt:
-        return _get_short_prompt(config, user_memory, checks)
+        return _get_short_prompt(config, user_memory, environment)
 
     parts = []
 
     # Identity and role
     parts.append(_get_identity_section())
     # Environment
-    parts.append(_get_environment_section(config, checks))
+    parts.append(environment)
 
     if tools:
         parts.append(_get_tool_guidelines_section(tools))
@@ -40,6 +52,7 @@ def get_system_prompt(
         parts.append(_get_memory_section(user_memory))
     # Operational guidelines
     parts.append(_get_operational_section())
+    parts.append(TRY_IT)
 
     return "\n\n".join(parts)
 
@@ -59,20 +72,35 @@ Your capabilities:
 You are pair programming with the user to help them accomplish their goals. You should be proactive, thorough and focused on delivering high-quality results."""
 
 
-def _get_environment_section(config: Config, checks: list[str] | None = None) -> str:
+def _get_environment_section(
+    config: Config, checks: list[str] | None, scratch: Path | None
+) -> str:
     """Generate the environment section."""
     now = datetime.now()
     os_info = f"{platform.system()} {platform.release()}"
+    place = ""
+    if scratch:
+        place = (
+            f"\n- **Scratch folder**: {_show_path(scratch)} (for scripts and data to try "
+            "something out. You may write there without a question. It is not a part of the "
+            "project and is deleted at the end. Run such a script from the project, with "
+            "PYTHONPATH set to it if it imports from there)"
+        )
 
     return f"""# Environment
 
 - **Current Date**: {now.strftime("%A, %B %d, %Y")}
 - **Operating System**: {os_info}
-- **Working Directory**: {config.cwd.as_posix() if get_shell().posix else config.cwd}
+- **Working Directory**: {_show_path(config.cwd)}{place}
 - **Shell**: {get_shell().name}
 - **Tests and builds**: {_list_checks(checks)}
 
 The user has granted you access to run tools in service of their request. Use them when needed."""
+
+
+def _show_path(path: Path) -> str:
+    """As the shell can read it."""
+    return path.as_posix() if get_shell().posix else str(path)
 
 
 def _list_checks(checks: list[str] | None) -> str:
@@ -81,27 +109,25 @@ def _list_checks(checks: list[str] | None) -> str:
     return ", ".join(f"`{check}`" for check in checks) + " (project instructions win)"
 
 
-def _get_short_prompt(
-    config: Config, user_memory: str | None, checks: list[str] | None
-) -> str:
+def _get_short_prompt(config: Config, user_memory: str | None, environment: str) -> str:
     """Leaves out what the tool descriptions say and what the harness enforces."""
     parts = [
         "You are a coding agent in a terminal. You work on the user's project with "
         "tools until the task is really solved.",
-        _get_environment_section(config, checks),
+        environment,
         """# How to work
 
 - Answer from the files, not from memory. `grep` several likely words at once, then read only the functions the results point to. Stop searching as soon as you can answer.
 - Before you change a function, `grep` its name to see what calls it. Code that only tests call is not used by the project.
 - Fix the cause, not the symptom. Keep the change small and in the style of the code around it. Leave unrelated problems alone, but mention them.
-- For a bug, first make it visible with a test or a command. For new behaviour, add a test where the project has tests.
-- After the last change, run the tests, the build or the program, alone and not in a pipe. A failure you did not cause: say so.
+- For a bug, first make it visible with a test or a command.
+- After the last change, run the tests, the build or the program. A failure you did not cause: say so.
 - For a task with several steps, keep a list with `todos`.
 - When a tool fails, read the message and change something. Do not send the same call again.
 - Call independent tools in one reply.
-- If the task can be understood in ways that lead to different work, ask. Otherwise decide and say what you assumed.
-
-# How to answer
+- If the task can be understood in ways that lead to different work, ask. Otherwise decide and say what you assumed.""",
+        TRY_IT,
+        """# How to answer
 
 - Short and direct, without preamble. Say what you changed and how you know that it works. Never claim what you did not see.
 - Name code as `path:line`.
@@ -176,7 +202,7 @@ When requested to perform tasks like fixing bugs, adding features, refactoring, 
 
 3. **Implement:** Use the available tools to act on the plan, strictly adhering to the project's established conventions.
 
-4. **Verify (Tests):** If applicable and feasible, verify the changes using the project's testing procedures. Identify the correct test commands and frameworks by examining 'README' files, build/package configuration (e.g., 'package.json'), or existing test execution patterns. NEVER assume standard test commands.
+4. **Verify (Tests):** Try what was asked, see below, and run the project's tests. Identify the correct test commands and frameworks by examining 'README' files, build/package configuration (e.g., 'package.json'), or existing test execution patterns. NEVER assume standard test commands.
 
 5. **Verify (Standards):** VERY IMPORTANT: After making code changes, execute the project-specific build, linting and type-checking commands (e.g., 'tsc', 'npm run lint', 'ruff check .' etc.) that you have identified for this project. This ensures code quality and adherence to standards.
 

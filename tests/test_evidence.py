@@ -10,6 +10,7 @@ from agent.outcome import Status
 from client.llm_client import LLMClient
 from config.config import HookConfig
 from hooks.hook_system import HookSystem
+from prompts.system import TRY_IT
 from safety.effects import Effects
 from tests.helpers import AgentTestCase, FakeModel, finish, text, tool_call
 from tests.test_files import FileTestCase
@@ -17,11 +18,9 @@ from tools.base import Tool, ToolInvocation, ToolResult
 from tools.registry import create_default_registry
 from tools.subagents import SubagentDefinition, SubagentTool
 from workspace.checks import (
-    Proof,
-    blames_check,
     find_checks,
     get_check_name,
-    read_command,
+    pipes_report_failures,
 )
 from workspace.workspace import Changed, Ran, Workspace
 
@@ -62,208 +61,130 @@ class CommandTests(unittest.TestCase):
             with self.subTest(command):
                 self.assertEqual(get_check_name(command), expected)
 
-    def test_when_the_exit_code_says_something(self):
+    def test_a_failure_before_a_pipe_is_reported_where_the_shell_can(self):
         cases = {
-            "pytest": Proof.CLEAR,
-            "cd app && pytest": Proof.CLEAR,
-            "pytest && echo ok": Proof.CLEAR,
-            "pytest 2>&1": Proof.CLEAR,
-            "echo start; pytest": Proof.CLEAR,
-            'python -c "a; b | c"': Proof.CLEAR,
-            "pytest | head -5": Proof.HIDDEN,
-            "set -o pipefail; pytest | tail -5": Proof.CLEAR,
-            "pytest || true": Proof.HIDDEN,
-            "pytest; echo done": Proof.HIDDEN,
-            "npm start &": Proof.CLEAR,
-            "npm start & sleep 1": Proof.HIDDEN,
-            "ls && cat a": Proof.NONE,
-        }
-        for command, expected in cases.items():
-            with self.subTest(command):
-                self.assertEqual(read_command(command)[0], expected)
-
-    def test_a_pipe_hides_a_failure_only_where_the_shell_cannot_tell(self):
-        # What the exit code proves, and if a failure must come from the check.
-        cases = {
-            "pytest | tail -5": (Proof.CLEAR, True),
-            "cd app && pytest 2>&1 | cat | tail -5": (Proof.CLEAR, True),
-            "pytest | grep passed": (Proof.CLEAR, False),  # or it found nothing
-            "pytest | head -5": (Proof.HIDDEN, False),
-            "pytest | grep -m1 x": (Proof.HIDDEN, False),
-            "pytest | grep -q x | tail": (Proof.HIDDEN, False),
-            "pytest | tail -5; echo done": (Proof.HIDDEN, False),
+            "pytest | tail -5": True,
+            "cd app && pytest 2>&1 | cat | tail -5": True,
+            "pytest | grep passed": True,
+            "pytest | head -5": False,  # it stops reading, which looks like a failure
+            "pytest | grep -m1 x": False,
+            "pytest | grep -q x | tail": False,
+            "pytest": False,  # there is no pipe
         }
         with mock.patch("workspace.checks.get_shell") as shell:
             for command, expected in cases.items():
                 with self.subTest(command):
                     shell.return_value.can_report_pipes = True
-                    found = read_command(command)[0], blames_check(command)
-                    self.assertEqual(found, expected)
+                    self.assertEqual(pipes_report_failures(command), expected)
                     shell.return_value.can_report_pipes = False
-                    self.assertEqual(read_command(command)[0], Proof.HIDDEN)
+                    self.assertFalse(pipes_report_failures(command))
 
 
-class JudgeTests(AgentTestCase):
+class ReportTests(AgentTestCase):
+    """What the harness saw, without a verdict."""
+
     def setUp(self):
         super().setUp()
         self.space = Workspace(self.config())
         self.todos: list[str] = []
         self.evidence = self.make()
 
-    def make(self, can_check=True, checks=()):
-        return Evidence(self.space, lambda: list(self.todos), can_check, list(checks))
+    def make(self):
+        return Evidence(self.space, lambda: list(self.todos))
 
-    def change(self, *files):
-        self.space.facts.append(Changed(files))
+    def change(self, *files, **more):
+        for file in files:
+            (self.cwd / file).parent.mkdir(parents=True, exist_ok=True)
+            (self.cwd / file).touch()
+        self.space.facts.append(Changed(files, **more))
 
-    def run_command(self, command, exit_code=0, errors=""):
-        self.space.facts.append(Ran(command, exit_code, errors))
+    def ran(self, command, exit_code=0):
+        self.space.facts.append(Ran(command, exit_code))
 
-    def verified(self):
-        return self.evidence.judge()[0]
-
-    def test_nothing_to_verify(self):
-        self.run_command("pytest", 1)
+    def test_nothing_to_report(self):
+        self.ran("pytest", 1)
         self.change("README.md", "data.csv")
-        self.assertIsNone(self.evidence.ask())
-        self.assertEqual(self.evidence.judge(), (None, ""))
+        self.assertEqual((self.evidence.ask(), self.evidence.report()), (None, ""))
 
-    def test_a_check_counts_only_after_the_last_change(self):
+    def test_only_what_ran_after_the_last_change_of_code(self):
         self.change("a.py")
-        self.assertFalse(self.verified())
-        self.run_command("pytest")
-        self.assertTrue(self.verified())
+        self.assertIn("no test, build or program ran", self.evidence.report())
+        self.ran("ruff check .")
+        self.change("a.py")
+        self.ran("pytest -q", 1)
         self.change("README.md")
-        self.assertTrue(self.verified())
-        self.change("a.py")
-        self.assertFalse(self.verified())
+        report = self.evidence.report()
+        self.assertIn("`pytest -q` (exit code 1)", report)
+        self.assertNotIn("ruff", report)
 
-    def test_other_commands_prove_nothing(self):
+    def test_the_last_result_of_each_check(self):
         self.change("a.py")
-        for command in ("git status", "cat a.py", "python --version"):
-            self.run_command(command)
-        self.run_command("pytest", None)  # a timeout
-        self.assertIn("nothing was run", self.evidence.judge()[1])
+        for command, code in (("pytest", 1), ("npm test", None), ("pytest", 0)):
+            self.ran(command, code)
+        report = self.evidence.report()
+        self.assertIn("`pytest` (exit code 0)", report)
+        self.assertIn("`npm test` (stopped)", report)
+        self.assertNotIn("exit code 1", report)
 
-    def test_another_check_does_not_make_up_for_a_failed_one(self):
+    def test_what_only_shows_something_is_left_out(self):
         self.change("a.py")
-        self.run_command("pytest", 1)
-        self.run_command('python -c "print(1)"')
-        self.assertIn("`pytest`", self.evidence.judge()[1])
-        self.change("a.py")
-        self.run_command("python -m pytest tests")
-        self.assertTrue(self.verified())
-
-    def test_a_program_that_does_not_exist_is_no_failed_check(self):
-        self.change("a.py")
-        for errors in (
-            "'pytest' is not recognized as an internal or external command",
-            "bash: pytest: command not found",
-            "python.exe: No module named pytest",
-        ):
-            self.run_command("pytest", 1, errors)
-        self.run_command("python -m unittest")
-        self.assertTrue(self.verified())
-
-    def test_valid_syntax_does_not_show_that_it_works(self):
-        """Every edit is checked for that already, so it would always be "verified"."""
         for command in (
-            "python -m py_compile a.py b.py && echo OK",
+            "git status",
+            "cat a.py",
+            "python --version",
+            "python -m py_compile a.py && echo OK",
             f"{PYTHON} -m compileall -q .",
             'python -c "import ast; ast.parse(open(\'a.py\').read())"',
             "node --check a.js",
-            "node -c a.js",
             "bash -n run.sh",
-            "php -l a.php",
-            "ruby -c a.rb",
         ):
-            with self.subTest(command):
-                self.change("a.py")
-                self.run_command(command)
-                self.assertFalse(self.verified())
-        self.assertIn("syntax is not enough", self.evidence.ask())
-        self.run_command("python -m py_compile a.py && python -m unittest")
-        self.assertTrue(self.verified())
+            self.ran(command)
+        self.assertIn("no test, build or program ran", self.evidence.report())
 
-    def test_a_check_is_not_blamed_for_another_command(self):
-        for command in (
-            "git stash && pytest",
-            "cd app && git stash && pytest 2>&1 | tail -5 && git stash pop",
-            "pip install -e . && pytest",
-            "pytest && git commit -m x",
-            "pytest | grep passed",
-        ):
-            with self.subTest(command):
-                self.evidence = self.make()
-                self.change("a.py")
-                self.run_command(command, 1)
-                self.assertNotIn("check failed", self.evidence.ask())
-                self.assertFalse(self.verified())
-        for command in (
-            "cd app && pytest",
-            "echo start && pytest && echo ok",
-            "git stash; pytest",
-            "ruff check . && pytest",
-        ):
-            with self.subTest(command):
-                self.evidence = self.make()
-                self.change("a.py")
-                self.run_command(command, 1)
-                self.assertIn("check failed", self.evidence.ask())
-
-    def test_a_hidden_exit_code_is_explained(self):
+    def test_an_attempt_that_is_gone_is_no_change(self):
         self.change("a.py")
-        self.run_command("pytest | head -3")
-        self.assertIn("pipe", self.evidence.ask())
-        self.assertFalse(self.verified())
+        self.change("try.py", created=("try.py",))
+        self.ran("python try.py")
+        (self.cwd / "try.py").unlink()
+        self.space.facts.append(Changed(("try.py",)))
+        self.assertIn("`python try.py` (exit code 0)", self.evidence.report())
+        # A file that was there before is something else.
+        (self.cwd / "a.py").unlink()
+        self.space.facts.append(Changed(("a.py",)))
+        self.assertIn("no test, build or program ran", self.evidence.report())
 
-    def test_syntax_errors_come_first_but_not_in_settings(self):
+    def test_it_stays_short(self):
         self.change("a.py")
-        self.run_command("pytest")
+        for number in range(30):
+            self.ran(f"python run{number}.py " + "x" * 500)
+        report = self.evidence.report()
+        self.assertLess(len(report), 1_000)
+        self.assertIn("run29.py", report)
+        self.assertIn("25 more", report)
+
+    def test_syntax_errors_but_not_in_settings(self):
+        self.change("a.py")
         self.space.broken["tsconfig.json"] = "line 1"
-        self.assertTrue(self.verified())
+        self.assertIsNone(self.evidence.ask())
         self.space.broken["a.py"] = "line 3: oops"
-        self.assertIn("a.py, line 3: oops", self.evidence.ask())
-        self.assertIn("a.py", self.evidence.judge()[1])
+        asked = [self.evidence.ask() for _ in range(4)]
+        self.assertIn("a.py, line 3: oops", asked[0])
+        self.assertEqual([bool(a) for a in asked], [True, True, False, False])
+        self.assertIn("a.py, line 3: oops", self.evidence.report())
 
-    def test_it_never_argues_without_end(self):
-        self.change("a.py")
-        asked = [bool(self.evidence.ask()) for _ in range(4)]
-        self.assertEqual(asked, [True, False, False, False])
-        asked = []
-        for _ in range(4):
-            self.change("a.py")
-            self.run_command("pytest", 1)
-            asked.append(bool(self.evidence.ask()))
-        self.assertEqual(asked, [True, True, False, False])
-
-    def test_an_answer_is_not_asked_for_twice(self):
-        """It said that the failure is not its own, and changed nothing. The same note
-        again would only push it to work on what nobody asked for."""
-        self.change("a.py")
-        self.run_command("pytest", 1)
-        self.assertIn("nothing to do with your change", self.evidence.ask())
-        self.run_command("pytest", 1)
-        self.assertIsNone(self.evidence.ask())
-        self.assertFalse(self.verified())
-
-    def test_the_checks_of_the_project_are_named(self):
-        self.evidence = self.make(checks=["make test"])
-        self.change("a.py")
-        self.assertIn("`make test`", self.evidence.ask())
-
-    def test_without_a_shell_nobody_asks_but_the_truth_is_told(self):
-        self.evidence = self.make(can_check=False)
+    def test_nobody_is_asked_for_a_proof(self):
+        """It cost a fifth of all tokens and never led to a better solution. Two runs
+        changed tests and code that nobody had asked about."""
         self.change("a.py")
         self.assertIsNone(self.evidence.ask())
-        self.assertFalse(self.verified())
+        self.ran("pytest", 1)
+        self.assertIsNone(self.evidence.ask())
 
     def test_only_this_run_counts(self):
         self.change("a.py")
         self.todos = ["old"]
         self.evidence = self.make()
-        self.assertIsNone(self.evidence.ask())
-        self.assertIsNone(self.verified())
+        self.assertEqual((self.evidence.ask(), self.evidence.report()), (None, ""))
 
     def test_open_todos_are_shown_once(self):
         self.todos = ["write tests"]
@@ -287,66 +208,65 @@ class RunTests(FileTestCase):
     def shell(self, command):
         return [tool_call("shell", {"command": command})]
 
-    async def test_proven(self):
+    async def test_the_outcome_says_what_ran(self):
         outcome, model, _ = await self.go(
             self.new_file(), self.shell(f"{PYTHON} a.py"), [text("Done")]
         )
-        self.assertEqual((outcome.verified, outcome.reason), (True, ""))
+        self.assertIn("a.py` (exit code 0)", outcome.checks)
         self.assertEqual(len(model.requests), 3)
 
-    async def test_asked_then_proven(self):
-        outcome, model, _ = await self.go(
-            self.new_file(),
-            [text("All done!")],
-            self.shell(f"{PYTHON} a.py"),
-            [text("It runs.")],
-        )
-        self.assertTrue(outcome.verified)
-        # The first claim is not part of the answer.
-        self.assertEqual(outcome.answer, "It runs.")
-        self.assertIn("nothing was run", model.requests[2]["messages"][-1]["content"])
-
-    async def test_never_proven(self):
-        outcome, model, _ = await self.go(
-            self.new_file(), [text("Done")], [text("Really done")]
-        )
-        self.assertEqual(outcome.status, Status.COMPLETED)
-        self.assertIs(outcome.verified, False)
-        self.assertIn("nothing was run", outcome.reason)
-        self.assertEqual(len(model.requests), 3)
+    async def test_an_answer_is_accepted_without_a_question(self):
+        outcome, model, _ = await self.go(self.new_file(), [text("Done")])
+        self.assertEqual((outcome.status, outcome.answer), (Status.COMPLETED, "Done"))
+        self.assertIn("no test, build or program ran", outcome.checks)
+        self.assertEqual(len(model.requests), 2)
 
     async def test_the_last_turn_is_not_wasted_on_a_question(self):
-        outcome, _, _ = await self.go(self.new_file(), [text("Done")], max_turns=2)
-        self.assertEqual((outcome.answer, outcome.verified), ("Done", False))
+        outcome, _, _ = await self.go(self.new_file("x = ("), [text("Done")], max_turns=2)
+        self.assertEqual(outcome.answer, "Done")
+        self.assertIn("a.py, line 1", outcome.checks)
 
     async def test_a_check_that_writes_a_report_still_counts(self):
         self.write("b.py", "open('report.py', 'w').write('x = 1')\n")
         outcome, _, _ = await self.go(
             self.new_file(), self.shell(f"{PYTHON} b.py"), [text("Done")]
         )
-        self.assertTrue(outcome.verified)
+        self.assertIn("b.py` (exit code 0)", outcome.checks)
 
-    async def test_changes_by_a_command_need_proof_too(self):
-        self.write("b.py", "open('a.py', 'w').write('x = 1')\n")
+    async def test_changes_by_a_command_count_too(self):
+        self.write("b.py", "x = 1\n")
         self.git("init", "-q")
         self.git("add", ".")
+        outcome, _, _ = await self.go(self.shell("git rm -q -f b.py"), [text("Done")])
+        self.assertIn("no test, build or program ran", outcome.checks)
+
+    async def test_an_attempt_made_and_removed_by_tools(self):
         outcome, _, _ = await self.go(
-            self.shell("git rm -q -f b.py"), [text("Done")], [text("Done")]
+            self.new_file(),
+            self.new_file("print(1)\n", "try.py"),
+            self.shell(f"{PYTHON} try.py"),
+            self.shell("rm try.py"),
+            [text("Done")],
         )
-        self.assertIs(outcome.verified, False)
+        self.assertIn("try.py` (exit code 0)", outcome.checks)
 
     async def test_a_question_is_answered_at_once(self):
         outcome, model, _ = await self.go(
             [tool_call("list_dir")], [text("There is nothing")]
         )
-        self.assertIsNone(outcome.verified)
+        self.assertEqual(outcome.checks, "")
         self.assertEqual(len(model.requests), 2)
 
     async def test_a_cut_off_answer_after_the_question_is_joined(self):
         outcome, _, _ = await self.go(
-            self.new_file(), [text("Done")], [text("Not "), finish("length")], [text("tested")]
+            self.new_file("x = ("),
+            [text("Done")],
+            [text("Not "), finish("length")],
+            [text("tested")],
+            [text("Not fixed")],
         )
-        self.assertEqual(outcome.answer, "Not tested")
+        # The first claim is not a part of the answer.
+        self.assertEqual(outcome.answer, "Not fixed")
 
     async def test_the_list_of_todos(self):
         def todos(*states):
@@ -365,14 +285,14 @@ class RunTests(FileTestCase):
         self.assertEqual(outcome.answer, "Now done")
 
     async def test_a_hook_and_the_trace_learn_it(self):
-        code = "import os; open('seen.txt', 'w').write(os.environ['AI_AGENT_VERIFIED'])"
+        code = "import os; open('seen.txt', 'w').write(os.environ['AI_AGENT_CHECKS'])"
         hook = HookConfig(name="h", trigger="after_agent", command=f'{PYTHON} -c "{code}"')
         await self.go(
-            self.new_file(), [text("a")], [text("b")], hooks_enabled=True, hooks=[hook]
+            self.new_file(), [text("a")], hooks_enabled=True, hooks=[hook]
         )
-        self.assertEqual((self.cwd / "seen.txt").read_text(), "no")
+        self.assertIn("no test", (self.cwd / "seen.txt").read_text())
         trace = next((self.data / "traces").glob("*.jsonl")).read_text("utf-8")
-        self.assertIs(json.loads(trace.splitlines()[-1])["verified"], False)
+        self.assertIn("no test", json.loads(trace.splitlines()[-1])["checks"])
 
     async def test_what_a_subagent_changed_counts_for_its_parent(self):
         parent = Workspace(self.config())
@@ -382,9 +302,9 @@ class RunTests(FileTestCase):
             result = await tool.execute(
                 ToolInvocation({"goal": "write"}, self.cwd, parent)
             )
-        self.assertIn("Not verified: syntax errors in a.py", result.output)
+        self.assertIn("syntax errors: a.py", result.output)
         self.assertIn("a.py", parent.broken)
-        self.assertEqual(parent.facts, [Changed(("a.py",))])
+        self.assertEqual(parent.facts, [Changed(("a.py",), created=("a.py",))])
 
 
 class NoParams(BaseModel):
@@ -418,7 +338,7 @@ class OpaqueToolTests(AgentTestCase):
                 tool.declared = effects
                 registry.register(tool)
                 await registry.invoke("silent", {}, self.cwd, HookSystem(config), None)
-                self.assertEqual(registry.workspace.facts, [Changed(("a.py",))])
+                self.assertEqual(registry.workspace.facts[0].files, ("a.py",))
                 self.assertIn("a.py", registry.workspace.broken)
 
 
@@ -474,6 +394,12 @@ class FindChecksTests(FileTestCase):
                     config = self.config(short_prompt=short, **settings)
                     _, _, messages = await self.run_agent([[text("Hi")]], config=config)
                     self.assertIn(expected, messages[0]["content"])
+
+    async def test_every_prompt_asks_to_try_what_was_asked(self):
+        for short in (False, True):
+            config = self.config(short_prompt=short)
+            _, _, messages = await self.run_agent([[text("Hi")]], config=config)
+            self.assertEqual(messages[0]["content"].count(TRY_IT), 1)
 
     async def test_the_short_prompt_is_short_and_keeps_what_users_wrote(self):
         self.write("AGENTS.md", "")

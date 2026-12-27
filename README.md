@@ -52,7 +52,7 @@ readable: the agent loop, the tool system, context compaction, the safety layer.
 | 🔁 | **Loop detection** | Notices when the agent repeats itself and breaks the cycle |
 | 🤖 | **Subagents** | Hands focused jobs to specialists: a *codebase investigator* and a *code reviewer* |
 | 🔌 | **MCP integration** | Plug in any Model Context Protocol server over stdio, streamable HTTP or SSE |
-| ✅ | **Proof before "done"** | After a change, the agent must run a test, a build or the program. If nothing passed, it says "Not verified" |
+| ✅ | **Facts next to "done"** | After a change, you see which tests, builds or programs ran since then and how they ended. Open to-dos and syntax errors go back to the agent |
 | 🪝 | **Hooks** | Run your own scripts before or after the agent, before or after each tool, or on error |
 | 💾 | **Sessions & checkpoints** | Save a conversation, resume it later, or roll back to a checkpoint |
 | 🧩 | **Custom tools** | Put a Python file in `.ai-agent/tools/` and the agent discovers it on start, once you trust the folder |

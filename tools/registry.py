@@ -148,11 +148,19 @@ class ToolRegistry:
                 "Do not try to reach the same in another way"
             )
 
+        if manager.was_refused(call.name, call.params):
+            return (
+                f"The user already rejected exactly this ({decision.reason}), so nobody "
+                f"was asked again. {decision.advice}"
+            )
         confirmation = await call.tool.get_confirmation(call.invocation)
         confirmation.description += f"\n({decision.reason})"
         if manager.request_confirmation(confirmation):
             return None
-        return f"User rejected the operation ({decision.reason})"
+        return (
+            f"User rejected the operation ({decision.reason}). It was not run. "
+            f"{decision.advice}"
+        )
 
     async def run(self, call: PreparedCall) -> ToolResult:
         result = call.refusal

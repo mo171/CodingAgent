@@ -145,8 +145,8 @@ class SubagentTool(Tool):
         name = self.definition.name
         called = f"Tools called: {', '.join(tool_calls) or 'None'}"
         if outcome.completed:
-            if outcome.verified is False:
-                called += f"\nNot verified: {outcome.reason}"
+            if outcome.checks:
+                called += f"\n{outcome.checks}"
             return ToolResult.success_result(
                 f"Sub-agent '{name}' completed. {called}\n\nResult:\n{outcome.answer}"
             )

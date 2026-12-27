@@ -17,6 +17,7 @@ from safety.approval import ApprovalManager
 from safety.effects import Effects
 from tests.helpers import AgentTestCase, FakeModel, text, tool_call, usage
 from tests.test_cli import CliTestCase
+from workspace.workspace import Workspace
 
 PYTHON = f'"{Path(sys.executable).as_posix()}"'
 WRONG = "def add(a, b):\n    return a * b\n"
@@ -89,6 +90,32 @@ class RuleTests(CheckTestCase):
         self.assertTrue(self.outcome.completed)
         self.assertEqual(self.outcome.answer, "Fixed")
         self.assertEqual(len(self.checker.requests), 2)
+
+    async def test_a_fix_within_the_same_second_is_seen(self):
+        """Python knows by time and size whether its compiled file is still right. Both can be
+        the same after a small fix. On a fast computer the old code was tried again."""
+        really_write = Workspace.write
+
+        def write_at_the_same_time(space, path, content, like=None):
+            really_write(space, path, content, like)
+            os.utime(path, (1_700_000_000, 1_700_000_000))
+
+        # With this variable Python keeps no such files, and the test would prove nothing.
+        with mock.patch.dict(os.environ):
+            os.environ.pop("PYTHONDONTWRITEBYTECODE", None)
+            await self.fix_at_once(write_at_the_same_time)
+
+    async def fix_at_once(self, write_file) -> None:
+        with mock.patch.object(Workspace, "write", write_file):
+            for before in ([], [[tool_call("shell", {"command": TRY}, id="own")]]):
+                with self.subTest(builder_ran_it_too=bool(before)):
+                    (self.cwd / "calc.py").unlink(missing_ok=True)
+                    await self.work(
+                        [write(WRONG), *before, say(), write(RIGHT, id="w2"), say("Fixed")],
+                        [case(), say(), say()],
+                    )
+                    self.assertEqual((self.cwd / "calc.py").read_text(), RIGHT)
+                    self.assertTrue(self.outcome.completed, self.outcome.reason)
 
     async def test_it_is_never_done_while_a_case_fails(self):
         await self.work(

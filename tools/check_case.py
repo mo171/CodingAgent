@@ -8,7 +8,9 @@ only prints something always ends well, also if the result is wrong.
 from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
+import tempfile
 from typing import Any
+import uuid
 
 from pydantic import BaseModel, Field
 
@@ -61,6 +63,7 @@ class CaseList:
     def __init__(self) -> None:
         self.cases: dict[str, Case] = {}
         self.withdrawn: dict[str, str] = {}  # name -> the reason
+        self.nowhere = str(Path(tempfile.gettempdir()) / f"no-cache-{uuid.uuid4().hex}")
 
 
 class CaseParams(ShellParams):
@@ -84,6 +87,15 @@ class CaseShellTool(ShellTool):
     def __init__(self, config: Config, found: CaseList):
         super().__init__(config)
         self._found = found
+
+    def _build_environment(self) -> dict[str, str]:
+        """Python must not run a compiled file of the code before the fix. It takes one for
+        right if time and size are the same. Here it looks into a folder that stays empty."""
+        empty = self._found.nowhere
+        return super()._build_environment() | {
+            "PYTHONPYCACHEPREFIX": empty,
+            "PYTHONDONTWRITEBYTECODE": "1",
+        }
 
     async def execute(self, invocation: ToolInvocation) -> ToolResult:
         params = CaseParams(**invocation.params)

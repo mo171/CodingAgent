@@ -80,6 +80,7 @@ live in `config.toml`, and `.env` keeps only the project name and objective.
 | `model.context_window` | 256,000 | When to summarise |
 | `cwd` | current folder | Tools, safety, hooks, MCP |
 | `plan_mode` | false | Start in plan mode, as with `--plan` |
+| `final_check` | true | Somebody else tries the work before it counts as done |
 | `max_turns` | 100 | The loop |
 | `approval` | `on-request` | Safety |
 | `allowed_tools` | none, meaning all | Registry |

@@ -163,6 +163,42 @@ never led to a better solution. An exit code is a fact. Whether it is enough is 
 
 ---
 
+## Part 4c: Somebody else tries it
+
+Facts next to "done" are honest, but they stop nothing. The most common mistake of a model is this: it changes the code, the old
+tests pass, it says "done", and what you asked for does not work. The one who wrote it looks at it with the same blind spot.
+
+```
+builder says "done" ──▶ code changed? ──no──▶ done
+                              │ yes
+                              ▼
+        a fresh agent gets: your request + the diff.   Not: what the builder says
+                              │  one command for each thing you asked for, and what must come out
+                              ▼
+        compared ── all fit ──▶ done, "Final check: 5 of 5 cases hold"
+             │ one does not
+             ▼
+        back to the builder, with command and output
+             │ "done" again
+             ▼
+        THE SAME COMMANDS run again, without a model ── all fit ──▶ done
+             │ still not: the checker looks at its own case again. It may correct or withdraw it
+             ▼
+        after 3 times: the run ends as "stopped", with the case that fails. Never as done
+```
+
+| Decision | Why |
+|---|---|
+| The checker writes down what must come out **before** it runs the command. The harness compares | At first only the exit code counted. Then a checker printed a wrong result, wrote "this does not work", and it counted as right, because printing always ends with 0 |
+| Its words never decide. If they contradict the cases, it has to send a case | A model says "looks good" easily |
+| The checker does not see what the builder claims | It would look where the builder looked |
+| All cases run again after a fix | A fix can break what held before |
+| The checker may correct or withdraw a case | It can be wrong too. You see the reason in the report |
+| What its commands change is taken back | The work must not look different because it was checked |
+| It has the same rules, hooks and questions as the builder | Otherwise it would be a way around them |
+
+**What it cannot do:** think of a case that nobody thinks of. It proves that the tried cases hold, not that there are enough.
+
 ## Part 5: Change it yourself
 
 | I want to… | Do this |

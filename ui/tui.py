@@ -644,6 +644,7 @@ class TUI:
 - `/plan [request]` - Only look and plan. Nothing is changed until you approve
 - `/plan go` - Start the last plan
 - `/act` - Leave plan mode without a plan
+- `/check on|off` - Whether somebody else tries the work before it counts as done
 - `/stop` - End the commands that run in the background
 - `/undo` - Take back what the last request did to the files
 - `/checkpoint [name]` - Save the conversation and the files

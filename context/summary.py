@@ -68,7 +68,7 @@ def write_summary(
     earlier = [log[i].content for i in requests[:-1] if i < until]
     facts = _describe_facts(log[:until], earlier, todos)
     # On their own, so that long lists cannot push them out.
-    answers = truncate_middle(_describe_answers(log[:until]), max_chars // 3)
+    answers = truncate_middle(describe_answers(log[:until]), max_chars // 3)
     if plan:
         plan = truncate_middle(f"The plan the user approved:\n{plan}", max_chars // 3)
     parts = [
@@ -101,7 +101,7 @@ def _get_steps(log: tuple[Entry, ...]) -> list[tuple[str, str, bool]]:
     return steps
 
 
-def _describe_answers(log: tuple[Entry, ...]) -> str:
+def describe_answers(log: tuple[Entry, ...]) -> str:
     lines = []
     asked: dict[str, str] = {}
     for entry in log:

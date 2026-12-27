@@ -306,6 +306,8 @@ class CLI:
                 if assistant_streaming:
                     self.tui.end_assistant()
                     assistant_streaming = False
+            elif event.type == AgentEventType.NOTICE:
+                console.print(f"\n[dim]{escape(event.data['text'])}[/dim]")
             elif event.type == AgentEventType.AGENT_END:
                 # None unless the run was completed, whatever it said before.
                 final_response = event.data.get("response")
@@ -474,6 +476,11 @@ class CLI:
                     await self._restore_files(files)
         elif cmd_name == "/plan":
             await self._plan(cmd_args)
+        elif cmd_name == "/check":
+            if cmd_args.lower() in {"on", "off"}:
+                self.config.final_check = cmd_args.lower() == "on"
+            state = "on" if self.config.final_check else "off"
+            console.print(f"The final check is {state}. Change it with /check on or /check off")
         elif cmd_name == "/act":
             self.agent.session.switch_plan_mode(False)
             console.print("Plan mode is off. The agent may change files.")

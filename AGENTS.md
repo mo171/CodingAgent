@@ -25,6 +25,7 @@ Most faults here came back because a job was done in several places and a fix re
 | Name why the model stopped | `client/stop.py` |
 | Decide whether a run goes on or ends | `next_step` in `agent/run.py` |
 | Say whether a plan fits the project, and the work the plan | `agent/plan.py`, without a model |
+| Try the work before it counts as done | `agent/check.py`. Only what commands really gave decides, compared by the harness, see `tools/check_case.py` |
 | Report which checks ran, without a verdict | `agent/evidence.py`, only from the facts in `workspace.facts` |
 
 If that test fails after your change, use the owner. Do not add an exception to make it pass.

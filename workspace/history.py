@@ -170,21 +170,35 @@ class FileHistory:
     def plan_undo(self) -> Plan | None:
         """The last request that changed something which is still changed."""
         for number in range(len(self._steps) - 1, -1, -1):
-            step = self._steps[number]
-            plan = Plan(step.request, {}, unwatched=step.unwatched, step=number)
-            for path, before in step.before.items():
-                now = self.look_again(path)
-                if now.is_same(before):
-                    continue
-                if not before.kept:
-                    plan.lost.append(path)
-                    continue
-                plan.files[path] = before
-                if path in step.touched or not now.is_same(step.after[path]):
-                    plan.changed_since.append(path)
+            plan = self._plan_step(number)
             if plan.files or plan.lost:
                 return plan
         return None
+
+    def _plan_step(self, number: int) -> Plan:
+        step = self._steps[number]
+        plan = Plan(step.request, {}, unwatched=step.unwatched, step=number)
+        for path, before in step.before.items():
+            now = self.look_again(path)
+            if now.is_same(before):
+                continue
+            if not before.kept:
+                plan.lost.append(path)
+                continue
+            plan.files[path] = before
+            if path in step.touched or not now.is_same(step.after[path]):
+                plan.changed_since.append(path)
+        return plan
+
+    def plan_last(self) -> Plan:
+        """Only the last request, even if it changed nothing."""
+        self._current()
+        return self._plan_step(len(self._steps) - 1)
+
+    def list_changes(self) -> list[tuple[Path, State, State]]:
+        """What is different since the last request began: file, before, now."""
+        changes = [(p, s, self.look_again(p)) for p, s in self._current().before.items()]
+        return [change for change in changes if not change[1].is_same(change[2])]
 
     def plan_states(self, request: str, states: dict[Path, State]) -> Plan | None:
         """Bring files to these states. What has no copy now is left alone."""

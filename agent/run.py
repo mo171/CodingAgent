@@ -8,6 +8,7 @@ import random
 from time import monotonic
 from typing import AsyncGenerator
 
+from agent.check import FinalCheck
 from agent.events import AgentEvent
 from agent.evidence import Evidence
 from agent.outcome import Outcome, Status
@@ -127,7 +128,19 @@ class Limits:
         self._used.clear()
 
 
-def next_step(turn: Turn, limits: Limits, evidence: Evidence | None = None) -> Step:
+def write_report(evidence: Evidence, check: FinalCheck | None) -> str:
+    """What the user is told about the checks."""
+    if check is None:
+        return evidence.report()
+    return " ".join(filter(None, [evidence.report(check.tried), check.report()]))
+
+
+def next_step(
+    turn: Turn,
+    limits: Limits,
+    evidence: Evidence | None = None,
+    check: FinalCheck | None = None,
+) -> Step:
     """What happens after a reply. The only place that decides it."""
 
     def fail(reason: str) -> Finish:
@@ -142,7 +155,12 @@ def next_step(turn: Turn, limits: Limits, evidence: Evidence | None = None) -> S
                 return Finish(Outcome(Status.COMPLETED, answer=turn.text))
             if note := evidence.ask():
                 return AskAgain(note=note)
-            return Finish(Outcome(Status.COMPLETED, "", turn.text, evidence.report()))
+            report = write_report(evidence, check)
+            if check and check.failed:
+                if note := check.ask():
+                    return AskAgain(note=note)
+                return Finish(Outcome(Status.STOPPED, check.explain(), turn.text, report))
+            return Finish(Outcome(Status.COMPLETED, "", turn.text, report))
 
         case Stop.CUT_OFF:
             # The complete calls can run. The one that was cut off gets an error.
@@ -206,6 +224,7 @@ class Run:
             lambda: session.work,
             lambda: session.plan_is_missing,
         )
+        self.check = FinalCheck(config, session, self.evidence)
         self._outcome: Outcome | None = None
 
     async def go(self, message: str) -> AsyncGenerator[AgentEvent, None]:
@@ -233,6 +252,8 @@ class Run:
         except Exception as e:
             logger.exception("The run crashed")
             outcome = Outcome(Status.FAILED, f"Internal error: {type(e).__name__}: {e}")
+        finally:
+            await self.check.close()
 
         self.session.tool_registry.workspace.finish_request()
         self.trace.write(
@@ -271,9 +292,18 @@ class Run:
             if number == max_turns:
                 # Nobody could answer any more.
                 self.evidence.stop_asking()
+                self.check.stop_asking()
             step = next_step(turn, self.limits, self.evidence)
+            if (
+                isinstance(step, Finish)
+                and step.outcome.completed
+                and self.check.is_due()
+            ):
+                async for event in self.check.run(answer + turn.text):
+                    yield event
+                step = next_step(turn, self.limits, self.evidence, self.check)
             if isinstance(step, Finish):
-                if step.outcome.completed:
+                if step.outcome.answer is not None:
                     full_answer = answer + turn.text
                     self._outcome = replace(step.outcome, answer=full_answer)
                 else:
@@ -338,7 +368,7 @@ class Run:
         self._remember(turn)
         if turn.text:
             yield AgentEvent.text_complete(turn.text)
-        checks = self.evidence.report()
+        checks = write_report(self.evidence, self.check)
         self._outcome = Outcome(Status.STOPPED, reason, turn.text or None, checks)
 
     def _count_tools(self, schemas: list[dict]) -> int:

@@ -171,7 +171,7 @@ class ToolRegistry:
                 if effects.unknown or effects.opaque:
                     result, _ = await self.workspace.watch(work)
                 else:
-                    result = await work
+                    result = await self.workspace.watch_files(effects.writes, work)
             except Exception as e:
                 logger.exception(f"Tool {call.name} raised unexpected error")
                 result = ToolResult.error_result(

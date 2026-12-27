@@ -141,3 +141,7 @@ class PersistenceManager:
             return None
 
         return self._read_snapshot(file_path)
+
+    def get_files_path(self, checkpoint_id: str) -> Path:
+        """Where the files of the project at that time are."""
+        return self.checkpoints_dir / f"{checkpoint_id}.zip"

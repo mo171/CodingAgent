@@ -208,6 +208,7 @@ class Run:
         try:
             # A new message may be the permission for what was refused before.
             self.session.approval_manager.forget_refusals()
+            self.session.tool_registry.workspace.begin_request(message)
             await hooks.trigger_before_agent(message)
             yield AgentEvent.agent_start(message)
             self.conversation.add_user(message)

@@ -73,6 +73,7 @@ Learn this table by heart. It is the fastest way to look like you own the repo.
 | Change when history is summarised | `Run._make_room` in `agent/run.py`, `Conversation.limit` | `context_window` in `config/config.py` |
 | Change how it is summarised | `prompts/system.py`, `get_compression_prompt` | `context/summary.py` |
 | Change what is remembered across sessions | `tools/builtin/memory.py` (write) | `agent/session.py`, `_load_memory` (read) |
+| Change what `/undo` can bring back | `workspace/history.py`, the two `MAX_` constants | `workspace/workspace.py`, `watch` |
 | Change what is saved by `/save` | `agent/persistence.py`, `SessionSnapshot` | `main.py` (`/save`, `/checkpoint`, `/resume`, `/restore`) |
 | Change which files a search shows first | `tools/search/ranking.py` | check with `evals/run_commits.py` |
 | Add a programming language | `codeindex/languages.py` | `requirements.txt`, `tests/test_codeindex.py` |

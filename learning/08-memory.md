@@ -126,8 +126,10 @@ aside as `user_memory.damaged.json` rather than overwriting it.
 `SessionSnapshot` ([`agent/persistence.py:18-24`](../agent/persistence.py#L18-L24)): id, created and updated times, turn count, all messages,
 and token totals.
 
-**What is not saved:** todos, the model name, the approval mode, the working
-directory, and your files. So `/restore` rolls back the **conversation, not your code**. Use git for that.
+A checkpoint also has a `.zip` with the files of the project. `/restore` shows which of them differ and asks
+whether they should come back too. `/save` keeps only the conversation.
+
+**What is not saved:** todos, the model name and the approval mode.
 
 ### Session or checkpoint?
 
@@ -155,6 +157,39 @@ Step 2 is a smart choice: an old prompt could mention tools that no longer exist
 callback, so after resuming, **every risky action was approved without asking** (B6). One copy also crashed at
 the end (B13). Now there is one function, so there is one place to get it right. That is the real argument
 against copied code: *bugs get copied too.*
+
+---
+
+## Part 5b: Undo
+
+`/undo` takes back what the last request did to your files. Again, and it takes back the one before.
+
+```
+request starts ──▶ new step (empty)
+                     │
+write / edit ───────▶│ copy of this one file, then write
+command ────────────▶│ copy of every file that is new or changed since the last look, then run,
+                     │ then compare: which files are different now?
+                     ▼
+              step = { file: state before, state after }
+
+/undo ──▶ now == after?  yes ──▶ bring back "before"
+                         no  ──▶ somebody else changed it: say so, then ask
+```
+
+| Question | Answer |
+|---|---|
+| Why a copy *before* every command? | Afterwards one can see *that* a file changed, but its old content is gone |
+| Is that not slow? | Only the first time: about 2 seconds for 4,600 files (96 MB). After that only files with a new time or size are read |
+| Where are the copies? | One after the other in **one** temporary file in the data folder. One file per copy took 14.6 seconds instead of 1.1. The system deletes it when the program ends, also after a crash |
+| Why not git, as Cline does? | It would write into your repository, or need one of its own. Git keeps only a reference for a repository inside another, and may change line ends |
+| Does the model know? | Yes, a note says so. It also has to read a file again before it may edit it |
+
+**What it cannot bring back:** files that git ignores and a command changed, files over 5 MB, more than 500 MB in one session,
+commits, databases, and anything a command did outside the project. Files without a copy are named and left alone. Undo ends with
+the program; a checkpoint stays.
+
+The code: `workspace/history.py` keeps and compares, `workspace/workspace.py` watches and writes, `main.py` asks you.
 
 ---
 
@@ -206,7 +241,7 @@ permission today.
 ## Recall check
 1. Which of the five stores survive a restart?
 2. When does a new memory reach the system prompt?
-3. What does `/restore` not restore?
+3. What can `/undo` not bring back?
 4. Why is memory written to a second file first?
 5. In one sentence, why is this not an LSTM?
 
@@ -214,7 +249,7 @@ permission today.
 
 1. `user_memory.json`, and saved sessions and checkpoints.
 2. At the next session start.
-3. Your files, todos, model, approval mode.
+3. Ignored files that a command changed, files over 5 MB, commits, databases, anything a command did outside the project.
 4. Opening a file for writing empties it. If the write then fails, the old content is gone.
 5. An LSTM is a trained neural network layer; this is text that our code stores and re-sends.
 </details>

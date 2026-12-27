@@ -15,6 +15,7 @@ Most faults here came back because a job was done in several places and a fix re
 | Job | Owner |
 |---|---|
 | Read, write and watch files of the project | `workspace/workspace.py`. The agent's own data has its own few places |
+| Keep copies of files, so that a request can be undone | `workspace/history.py`, used only by `workspace/workspace.py` |
 | Start processes | `workspace/command.py`. `utils/files.py` asks git |
 | Keep the history, and decide what the model sees | `context/conversation.py`. The log is only added to |
 | Ask the model | `agent/run.py`, through `client/llm_client.py` |

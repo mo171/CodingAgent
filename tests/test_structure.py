@@ -83,10 +83,10 @@ def writes_files(node: ast.AST) -> bool:
         return True
     if name in {"os.remove", "os.rename", "os.replace", "shutil.move", "shutil.copy"}:
         return True
-    if last != "open":
+    if last not in {"open", "ZipFile"}:
         return False
-    # open(path, mode) and path.open(mode)
-    position = 1 if name == "open" else 0
+    # open(path, mode), ZipFile(path, mode) and path.open(mode)
+    position = 1 if name == "open" or last == "ZipFile" else 0
     modes = node.args[position : position + 1]
     modes += [k.value for k in node.keywords if k.arg == "mode"]
     return any(
@@ -134,6 +134,10 @@ def hides_errors(node: ast.AST) -> bool:
 # The owners: code whose job this is.
 FILE_WRITERS = {
     "workspace/workspace.py:Workspace.write",
+    "workspace/workspace.py:Workspace._put_back_file",
+    # The archive of a checkpoint
+    "workspace/workspace.py:Workspace.save_files",
+    "workspace/workspace.py:Workspace._save_files",
     "workspace/workspace.py:Workspace.close",  # only its own scratch folder
     # The agent's own data, not the project.
     "agent/persistence.py:PersistenceManager.save_checkpoint",
@@ -264,9 +268,10 @@ class RuleTests(unittest.TestCase):
                 "open(p, mode='ab')",
                 "p.open('r+')",
                 "open(p, mode)",
+                "zipfile.ZipFile(p, 'w')",
                 "os.replace(a, b)",
             ],
-            ["open(p)", "open(p, 'rb')", "p.open()", "p.read_text()", "text.replace(a, b)"],
+            ["zipfile.ZipFile(p)", "open(p)", "open(p, 'rb')", "p.open()", "p.read_text()", "text.replace(a, b)"],
         )
 
     def test_starting(self):

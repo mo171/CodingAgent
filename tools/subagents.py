@@ -120,6 +120,8 @@ class SubagentTool(Tool):
                 confirmation_callback=invocation.confirmation_callback,
             ) as agent:
                 child = agent.session.tool_registry.workspace
+                if invocation.workspace:
+                    invocation.workspace.share_history(child)
                 async for event in agent.run(prompt):
                     if event.type == AgentEventType.TOOL_CALL_START:
                         tool_calls.append(event.data.get("name"))

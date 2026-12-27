@@ -607,9 +607,10 @@ class TUI:
 - `/tools` - List available tools
 - `/mcp` - Show MCP server status
 - `/save` - Save current session
-- `/checkpoint [name]` - Create a checkpoint
+- `/undo` - Take back what the last request did to the files
+- `/checkpoint [name]` - Save the conversation and the files
 - `/checkpoints` - List available checkpoints
-- `/restore <checkpoint_id>` - Restore a checkpoint
+- `/restore <checkpoint_id>` - Restore a checkpoint, with or without the files
 - `/sessions` - List saved sessions
 - `/resume <session_id>` - Resume a saved session
 

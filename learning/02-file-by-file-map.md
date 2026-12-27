@@ -209,6 +209,7 @@ and the UI parses exactly that at [`ui/tui.py:185`](../ui/tui.py#L185). Change o
 | File | What is in it |
 |---|---|
 | `workspace/workspace.py` | `Workspace`: reads and writes the files of the project, knows what the model has seen and what commands changed. |
+| `workspace/history.py` | `FileHistory`: copies of files from before each request, for `/undo` and `/restore`. |
 | `workspace/command.py` | `run_command`, `get_shell`, `kill_process_tree`. The only place that starts commands. |
 | `workspace/match.py` | `find_matches`: which text an edit means. `show_nearest` if there is none. |
 | `workspace/checks.py` | Which commands prove something, and which ones a project has for that. |

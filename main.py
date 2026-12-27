@@ -2,7 +2,10 @@ import asyncio
 from pathlib import Path
 import signal
 import sys
+from textwrap import shorten
 from typing import Any, Coroutine
+import zipfile
+
 import click
 from rich.markup import escape
 
@@ -15,8 +18,14 @@ from config.loader import load_config
 from safety.trust import trust
 from tools.base import ToolConfirmation
 from ui.tui import TUI, get_console
+from workspace.history import Plan
 
 console = get_console()
+
+FILES_BACK_NOTE = (
+    "[Harness] The user took back changes of files. What you know of the files may be "
+    "outdated: read them again before you rely on them."
+)
 
 
 class CLI:
@@ -147,10 +156,85 @@ class CLI:
 
         previous_session = self.agent.session
         self.agent.session = session
+        previous = previous_session.tool_registry.workspace
+        session.tool_registry.workspace.take_history(previous)
+        previous.close()
         await previous_session.client.close()
         await previous_session.mcp_manager.shutdown()
 
         return session
+
+    async def _save_files(self, file: Path) -> None:
+        workspace = self.agent.session.tool_registry.workspace
+        try:
+            await asyncio.to_thread(workspace.save_files, file)
+        except OSError as e:
+            console.print(f"[error]Only the conversation was saved: {escape(str(e))}[/error]")
+
+    async def _restore_files(self, file: Path) -> None:
+        if not file.exists():
+            console.print("This checkpoint holds only the conversation.")
+            return
+        workspace = self.agent.session.tool_registry.workspace
+        try:
+            plan = await asyncio.to_thread(workspace.plan_restore, file)
+        except (OSError, ValueError, KeyError, zipfile.BadZipFile) as e:
+            console.print(f"[error]The files stay as they are: {escape(str(e))}[/error]")
+            return
+        if plan is None:
+            console.print("The files are the same as in the checkpoint.")
+            return
+        await self._put_back(plan, "Bring the files back too?")
+
+    async def _undo(self) -> None:
+        workspace = self.agent.session.tool_registry.workspace
+        plan = await asyncio.to_thread(workspace.plan_undo)
+        if plan is None:
+            console.print("Nothing to undo: no request of this session changed files.")
+            return
+        console.print(f"Changed by: {escape(shorten(plan.request, 100))}")
+        await self._put_back(plan, "Take this back?")
+
+    async def _put_back(self, plan: Plan, question: str) -> None:
+        workspace = self.agent.session.tool_registry.workspace
+        self._show_plan(plan)
+        if not plan.files or not self._confirm(question):
+            console.print("The files were not changed.")
+            return
+        failed = await asyncio.to_thread(workspace.put_back, plan)
+        for problem in failed:
+            console.print(f"[error]Not brought back: {escape(problem)}[/error]")
+        done = len(plan.files) - len(failed)
+        console.print(f"[success]{done} files brought back[/success]")
+        if done:
+            self.agent.session.conversation.add_note(FILES_BACK_NOTE)
+
+    def _show_plan(self, plan: Plan) -> None:
+        for path, state in plan.files.items():
+            what = "delete " if state.digest is None else "restore"
+            mark = ""
+            if path in plan.changed_since:
+                mark = " [warning](changed since, not by the agent: that is lost)[/warning]"
+            console.print(f"  {what} {escape(self._show_path(path))}{mark}")
+        for path in plan.lost:
+            console.print(
+                f"  [warning]no copy, stays as it is: {escape(self._show_path(path))}[/warning]"
+            )
+        if plan.unwatched:
+            console.print("  [warning]Too many files to see what commands changed[/warning]")
+
+    def _show_path(self, path: Path) -> str:
+        root = self.agent.session.tool_registry.workspace.root
+        return path.relative_to(root).as_posix() if path.is_relative_to(root) else str(path)
+
+    def _confirm(self, question: str) -> bool:
+        self._waiting_for_approval = True
+        try:
+            return console.input(f"{question} [y/N] ").strip().lower() in {"y", "yes"}
+        except (KeyboardInterrupt, EOFError):
+            return False
+        finally:
+            self._waiting_for_approval = False
 
     async def _process_message(self, message: str) -> str | None:
         if not self.agent:
@@ -297,9 +381,9 @@ class CLI:
                         f"[success]Resumed session: {session.session_id}[/success]"
                     )
         elif cmd_name == "/checkpoint":
-            checkpoint_id = PersistenceManager(self.config).save_checkpoint(
-                self._create_snapshot(), cmd_args
-            )
+            manager = PersistenceManager(self.config)
+            checkpoint_id = manager.save_checkpoint(self._create_snapshot(), cmd_args)
+            await self._save_files(manager.get_files_path(checkpoint_id))
             console.print(f"[success]Checkpoint created: {checkpoint_id}[/success]")
         elif cmd_name == "/checkpoints":
             checkpoints = PersistenceManager(self.config).list_checkpoints()
@@ -320,6 +404,10 @@ class CLI:
                     console.print(
                         f"[success]Resumed session: {session.session_id}, checkpoint: {escape(cmd_args)}[/success]"
                     )
+                    files = PersistenceManager(self.config).get_files_path(cmd_args)
+                    await self._restore_files(files)
+        elif cmd_name == "/undo":
+            await self._undo()
         else:
             console.print(f"[error]Unknown command: {escape(cmd_name)}[/error]")
 

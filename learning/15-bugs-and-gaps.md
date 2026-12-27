@@ -309,6 +309,7 @@ See [05](05-agent-and-react-loop.md), Part 4b.
 | B98 | `safety/approval.py`, `tools/registry.py` | "User rejected the operation" said neither why it matters nor what is possible instead, and the user was asked the same again and again. 89 refusals in 81 eval trials, and two runs ended that way although the work was done |
 | B99 | `agent/run.py` | A run that was stopped by a limit ended without a word about what was done |
 | B100 | `agent/evidence.py` | The verdict "verified" pointed the wrong way, see [05](05-agent-and-react-loop.md), Part 4b. Replaced by the facts. This ends B92 to B94 as well |
+| B101 | `main.py` | `/resume` and `/restore` left the scratch folder of the old session behind |
 
 ---
 

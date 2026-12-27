@@ -239,8 +239,8 @@ only difficulty is approval: the callback is a normal function that returns at o
 takes time. Make it async (`Callable[..., Awaitable[bool]]`) and await it at [`tools/registry.py:137`](../tools/registry.py#L137).
 
 **"Let people undo the agent's edits."**
-Every edit already produces a `FileDiff` with the old content. Keep them in a list on the session, and add
-`/undo`, which writes `old_content` back. Two files: `agent/session.py` and `main.py`.
+Done, see [08](08-memory.md), Part 5b. The tempting short way is to keep the old content of each edit. It misses
+everything that *commands* change, and those are known only afterwards. So the copy has to be made before.
 
 ---
 

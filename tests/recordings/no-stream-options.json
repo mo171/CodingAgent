@@ -1,0 +1,80 @@
+{
+ "about": "A server that does not know stream_options refuses them once. Then the same request works without them",
+ "source": "constructed",
+ "exchanges": [
+  {
+   "request": {
+    "method": "POST",
+    "path": "/v1/chat/completions",
+    "body": {
+     "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+     "stream": true,
+     "messages": [
+      {
+       "role": "system",
+       "content": "You are a coding agent."
+      },
+      {
+       "role": "user",
+       "content": "hello"
+      }
+     ],
+     "stream_options": {
+      "include_usage": true
+     }
+    }
+   },
+   "response": {
+    "status": 400,
+    "headers": {
+     "content-type": "application/json"
+    },
+    "lines": [
+     "{\"object\": \"error\", \"message\": \"[{'type': 'extra_forbidden', 'loc': ('body', 'stream_options'), 'msg': 'Extra inputs are not permitted'}]\", \"type\": \"BadRequestError\", \"param\": null, \"code\": 400}"
+    ],
+    "breaks_off": false
+   }
+  },
+  {
+   "request": {
+    "method": "POST",
+    "path": "/v1/chat/completions",
+    "body": {
+     "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+     "stream": true,
+     "messages": [
+      {
+       "role": "system",
+       "content": "You are a coding agent."
+      },
+      {
+       "role": "user",
+       "content": "hello"
+      }
+     ]
+    }
+   },
+   "response": {
+    "status": 200,
+    "headers": {
+     "content-type": "text/event-stream; charset=utf-8"
+    },
+    "lines": [
+     "data: {\"id\": \"chatcmpl-5f0c\", \"object\": \"chat.completion.chunk\", \"created\": 1798300000, \"model\": \"nvidia/nemotron-3.5-super-vl-120b-a12b\", \"choices\": [{\"index\": 0, \"delta\": {\"role\": \"assistant\", \"content\": \"Hi\"}, \"logprobs\": null, \"finish_reason\": null, \"stop_reason\": null}], \"usage\": null}",
+     "",
+     "data: {\"id\": \"chatcmpl-5f0c\", \"object\": \"chat.completion.chunk\", \"created\": 1798300000, \"model\": \"nvidia/nemotron-3.5-super-vl-120b-a12b\", \"choices\": [{\"index\": 0, \"delta\": {}, \"logprobs\": null, \"finish_reason\": \"stop\", \"stop_reason\": null}], \"usage\": null}",
+     "",
+     "data: [DONE]",
+     "",
+     ""
+    ],
+    "breaks_off": false
+   }
+  }
+ ],
+ "expect": {
+  "text": "Hi",
+  "stop": "done",
+  "finish_reason": "stop"
+ }
+}

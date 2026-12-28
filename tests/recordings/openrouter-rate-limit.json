@@ -1,0 +1,45 @@
+{
+ "about": "Too many requests. The reason of the provider and the time to wait have to arrive",
+ "source": "constructed",
+ "exchanges": [
+  {
+   "request": {
+    "method": "POST",
+    "path": "/api/v1/chat/completions",
+    "body": {
+     "model": "nvidia/nemotron-3.5-super-vl:free",
+     "stream": true,
+     "messages": [
+      {
+       "role": "system",
+       "content": "You are a coding agent."
+      },
+      {
+       "role": "user",
+       "content": "hello"
+      }
+     ],
+     "stream_options": {
+      "include_usage": true
+     }
+    }
+   },
+   "response": {
+    "status": 429,
+    "headers": {
+     "content-type": "application/json",
+     "retry-after": "12"
+    },
+    "lines": [
+     "{\"error\": {\"message\": \"Provider returned error\", \"code\": 429, \"metadata\": {\"raw\": \"nvidia/nemotron-3.5-super-vl:free is temporarily rate-limited upstream\", \"provider_name\": \"Nvidia\"}}}"
+    ],
+    "breaks_off": false
+   }
+  }
+ ],
+ "expect": {
+  "stop": "retryable",
+  "error": "Rate limit exceeded: Error code: 429 - Provider returned error (Nvidia: nvidia/nemotron-3.5-super-vl:free is temporarily rate-limited upstream)",
+  "retry_after": 12.0
+ }
+}

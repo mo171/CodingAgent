@@ -1,0 +1,49 @@
+{
+ "about": "The status is 200, and then the provider behind OpenRouter fails before the first word",
+ "source": "constructed",
+ "exchanges": [
+  {
+   "request": {
+    "method": "POST",
+    "path": "/api/v1/chat/completions",
+    "body": {
+     "model": "nvidia/nemotron-3.5-super-vl:free",
+     "stream": true,
+     "messages": [
+      {
+       "role": "system",
+       "content": "You are a coding agent."
+      },
+      {
+       "role": "user",
+       "content": "hello"
+      }
+     ],
+     "stream_options": {
+      "include_usage": true
+     }
+    }
+   },
+   "response": {
+    "status": 200,
+    "headers": {
+     "content-type": "text/event-stream; charset=utf-8"
+    },
+    "lines": [
+     ": OPENROUTER PROCESSING",
+     "",
+     "data: {\"id\": \"gen-1\", \"object\": \"chat.completion.chunk\", \"created\": 1798300000, \"model\": \"nvidia/nemotron-3.5-super-vl:free\", \"provider\": \"Nvidia\", \"error\": {\"code\": 502, \"message\": \"Provider returned error\", \"metadata\": {\"provider_name\": \"Nvidia\", \"raw\": \"{\\\"detail\\\":\\\"ResourceExhausted: Worker local total request limit reached (33/32)\\\"}\"}}, \"choices\": [{\"index\": 0, \"delta\": {\"content\": \"\"}, \"finish_reason\": \"error\"}]}",
+     "",
+     "data: [DONE]",
+     "",
+     ""
+    ],
+    "breaks_off": false
+   }
+  }
+ ],
+ "expect": {
+  "stop": "retryable",
+  "error": "API error: Provider returned error (Nvidia: ResourceExhausted: Worker local total request limit reached (33/32))"
+ }
+}

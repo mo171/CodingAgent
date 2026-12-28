@@ -1,0 +1,98 @@
+{
+ "about": "The output limit cuts a large file in the middle of its arguments. The call must not look complete",
+ "source": "constructed",
+ "exchanges": [
+  {
+   "request": {
+    "method": "POST",
+    "path": "/v1/chat/completions",
+    "body": {
+     "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+     "stream": true,
+     "messages": [
+      {
+       "role": "system",
+       "content": "You are a coding agent."
+      },
+      {
+       "role": "user",
+       "content": "Write the page"
+      }
+     ],
+     "stream_options": {
+      "include_usage": true
+     },
+     "tool_choice": "auto",
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "write_file",
+        "description": "Write a file",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "path": {
+           "type": "string"
+          },
+          "content": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "path",
+          "content"
+         ]
+        }
+       }
+      }
+     ]
+    }
+   },
+   "response": {
+    "status": 200,
+    "headers": {
+     "content-type": "text/event-stream; charset=utf-8"
+    },
+    "lines": [
+     "data: {\"id\": \"chatcmpl-5f0c\", \"object\": \"chat.completion.chunk\", \"created\": 1798300000, \"model\": \"nvidia/nemotron-3.5-super-vl-120b-a12b\", \"choices\": [{\"index\": 0, \"delta\": {\"role\": \"assistant\", \"content\": \"I write it now.\"}, \"logprobs\": null, \"finish_reason\": null, \"stop_reason\": null}], \"usage\": null}",
+     "",
+     "data: {\"id\": \"chatcmpl-5f0c\", \"object\": \"chat.completion.chunk\", \"created\": 1798300000, \"model\": \"nvidia/nemotron-3.5-super-vl-120b-a12b\", \"choices\": [{\"index\": 0, \"delta\": {\"tool_calls\": [{\"index\": 0, \"id\": \"chatcmpl-tool-1b\", \"type\": \"function\", \"function\": {\"name\": \"write_file\", \"arguments\": \"\"}}]}, \"logprobs\": null, \"finish_reason\": null, \"stop_reason\": null}], \"usage\": null}",
+     "",
+     "data: {\"id\": \"chatcmpl-5f0c\", \"object\": \"chat.completion.chunk\", \"created\": 1798300000, \"model\": \"nvidia/nemotron-3.5-super-vl-120b-a12b\", \"choices\": [{\"index\": 0, \"delta\": {\"tool_calls\": [{\"index\": 0, \"function\": {\"arguments\": \"{\\\"path\\\": \\\"a.html\\\", \\\"content\\\": \\\"<p>one</p>\\\\n\"}}]}, \"logprobs\": null, \"finish_reason\": null, \"stop_reason\": null}], \"usage\": null}",
+     "",
+     "data: {\"id\": \"chatcmpl-5f0c\", \"object\": \"chat.completion.chunk\", \"created\": 1798300000, \"model\": \"nvidia/nemotron-3.5-super-vl-120b-a12b\", \"choices\": [{\"index\": 0, \"delta\": {\"tool_calls\": [{\"index\": 0, \"function\": {\"arguments\": \"<p>two<\"}}]}, \"logprobs\": null, \"finish_reason\": null, \"stop_reason\": null}], \"usage\": null}",
+     "",
+     "data: {\"id\": \"chatcmpl-5f0c\", \"object\": \"chat.completion.chunk\", \"created\": 1798300000, \"model\": \"nvidia/nemotron-3.5-super-vl-120b-a12b\", \"choices\": [{\"index\": 0, \"delta\": {\"content\": \"\"}, \"logprobs\": null, \"finish_reason\": \"length\", \"stop_reason\": null}], \"usage\": null}",
+     "",
+     "data: {\"id\": \"chatcmpl-5f0c\", \"object\": \"chat.completion.chunk\", \"created\": 1798300000, \"model\": \"nvidia/nemotron-3.5-super-vl-120b-a12b\", \"choices\": [], \"usage\": {\"prompt_tokens\": 900, \"total_tokens\": 4996, \"completion_tokens\": 4096, \"prompt_tokens_details\": null}}",
+     "",
+     "data: [DONE]",
+     "",
+     ""
+    ],
+    "breaks_off": false
+   }
+  }
+ ],
+ "expect": {
+  "text": "I write it now.",
+  "calls": [
+   {
+    "id": "chatcmpl-tool-1b",
+    "name": "write_file",
+    "arguments": {
+     "raw_arguments": "{\"path\": \"a.html\", \"content\": \"<p>one</p>\\n<p>two<"
+    }
+   }
+  ],
+  "stop": "cut_off",
+  "finish_reason": "length",
+  "usage": {
+   "prompt_tokens": 900,
+   "completion_tokens": 4096,
+   "total_tokens": 4996,
+   "cached_tokens": 0
+  }
+ }
+}

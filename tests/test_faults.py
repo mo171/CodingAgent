@@ -18,6 +18,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import unittest
 from unittest import mock
 import zipfile
 
@@ -362,6 +363,41 @@ class WorkspaceFaults(FaultTestCase):
 
         result = await self.invoke("grep", {"pattern": "needle"})
         self.assertIn("a.py", result.output)
+
+    @unittest.skipIf(sys.platform == "win32", "Windows ends a whole job at once")
+    @open_fault(65)
+    async def test_65_stopped_is_said_only_once_it_is_true(self):
+        """What a command left running can still write until the signal arrives. That is a
+        moment on a busy computer. Here it is a second, so that the order is certain."""
+        kill, arrived = os.killpg, []
+
+        def deliver(group, sign):
+            if not arrived:
+                arrived.append(group)
+                kill(group, sign)
+
+        def send(group, sign):
+            if sign == 0:
+                return kill(group, 0)
+            self.addCleanup(deliver, group, sign)
+            asyncio.get_running_loop().call_later(1, deliver, group, sign)
+            return None
+
+        settings = self.config()
+        registry = create_default_registry(settings)
+        registry.workspace.open()
+        self.addAsyncCleanup(registry.workspace.close)
+
+        async def use(name, **params):
+            result = await registry.invoke(name, params, self.cwd, HookSystem(settings), None)
+            return result.to_model_output()
+
+        begun = await use("shell", command="sleep 60 > out.txt 2>&1 &")
+        with mock.patch("os.killpg", send):
+            said = await use("background", id="bg1", stop=True)
+        if "stopped" not in said:
+            raise RuntimeError(f"nothing was stopped: {begun} {said}")
+        self.assertTrue(arrived, "it is said before the signal has arrived")
 
 
 class NoParams(BaseModel):

@@ -1,14 +1,16 @@
 name: Tests
 
 # No job asks a model, and none may use a secret: tests/test_ci_guards.py checks that.
+# A pull request is tested once, and main after each merge. A branch without one is not.
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
   contents: read
 
-# A newer push to a pull request stops the older run. Every push to a branch is tested.
+# A newer push to a pull request stops the older run. Every push to main is tested.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -21,18 +23,18 @@ jobs:
   tests:
     strategy:
       fail-fast: false
-      matrix: &everywhere
-        os: [windows-latest, ubuntu-latest]
-        python: ["3.10", "3.13", "3.14"]
+      # Both systems, and the oldest and the newest Python. nightly.yml has all of them.
+      matrix:
+        include:
+          - { os: windows-latest, python: "3.14" }
+          - { os: ubuntu-latest, python: "3.10" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
-      - &checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - &python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
           cache: pip
@@ -59,30 +61,16 @@ jobs:
         env:
           DOCKER_HOST: tcp://127.0.0.1:1
 
-  random-runs:
-    strategy:
-      fail-fast: false
-      matrix: *everywhere
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
-    steps:
-      - *checkout
-      - *python
-      - *install
-      - *vocabulary-folder
-      - *vocabulary-cache
-      - *vocabulary
-      # Other runs than on the developer's computer, and more of them.
-      - run: python -m unittest tests.test_random_runs
-        env:
-          RANDOM_RUNS: 300
-
-  lint-and-types:
+  code:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
-      - *checkout
-      - &guard-python
+      - &checkout-history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - &newest-python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
@@ -90,24 +78,12 @@ jobs:
           cache-dependency-path: |
             requirements.lock
             ci/requirements.lock
-      - &guard-install
-        run: |
+      - run: |
           python -m pip install --require-hashes --only-binary :all: -r requirements.lock -r ci/requirements.lock
-      - run: python -m ci.findings
-
-  guards:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - &checkout-history
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
-      # These need nothing but Python. Each runs, whatever the one before says.
+      - *vocabulary-folder
+      - *vocabulary-cache
+      - *vocabulary
+      # Each of these runs, whatever the one before says.
       - name: Secrets
         run: python -m ci.find_secrets
       - name: Secrets in any commit
@@ -121,18 +97,12 @@ jobs:
         run: python -m ci.numbers --base "$(python -m ci.base)"
         env: &base
           BASE_CANDIDATE: ${{ github.event.before }}
-
-  parser-coverage:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - *checkout
-      - *guard-python
-      - *guard-install
-      - *vocabulary-folder
-      - *vocabulary-cache
-      - *vocabulary
-      - run: python -m ci.parser_coverage
+      - name: Lint and types
+        if: ${{ !cancelled() }}
+        run: python -m ci.findings
+      - name: Coverage of the parsers
+        if: ${{ !cancelled() }}
+        run: python -m ci.parser_coverage
 
   evals:
     runs-on: ubuntu-latest
@@ -140,7 +110,7 @@ jobs:
     steps:
       # The tasks start from old commits.
       - *checkout-history
-      - *guard-python
+      - *newest-python
       - *install
       - run: python -m ci.check_evals --base "$(python -m ci.base)"
         env: *base
@@ -148,7 +118,7 @@ jobs:
   # The one name that branch protection has to require. Skipped or cancelled is not passed.
   all-checks:
     if: ${{ always() }}
-    needs: [tests, random-runs, lint-and-types, guards, parser-coverage, evals]
+    needs: [tests, code, evals]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

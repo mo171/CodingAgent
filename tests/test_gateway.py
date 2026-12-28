@@ -6,6 +6,7 @@ import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import logging
+import math
 from pathlib import Path
 import socket
 import subprocess
@@ -162,7 +163,9 @@ class Clock:
 
     async def sleep(self, seconds: float) -> None:
         self.sleeps.append(seconds)
-        self.now += seconds
+        # A rest that is lost in the rounding would stop this clock, and whoever waits for a
+        # time would wait for ever. A real one always goes on.
+        self.now = max(self.now + seconds, math.nextafter(self.now, math.inf))
         await asyncio.sleep(0)
 
 

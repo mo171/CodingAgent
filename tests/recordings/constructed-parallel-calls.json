@@ -1,6 +1,6 @@
 {
- "about": "Two calls at once, as NVIDIA sends them: the arguments in pieces, mixed, and the usage in a chunk without choices",
- "source": "constructed",
+ "about": "Two calls at once, in the form of an NVIDIA endpoint: the arguments in pieces, mixed, and the usage in a chunk without choices",
+ "source": "constructed after the documented form, not recorded",
  "exchanges": [
   {
    "request": {

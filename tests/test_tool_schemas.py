@@ -16,7 +16,7 @@ import agent.agent  # so that every module with a tool is loaded
 from config.config import MCPServerConfig
 from hooks.hook_system import HookSystem
 from tests.helpers import AgentTestCase, load_cases
-from tools.base import Tool
+from tools.base import Tool, ToolResult
 from tools.builtin import get_all_builtin_tools
 from tools.check_case import CaseList, CaseShellTool, WithdrawCaseTool
 from tools.mcp.mcp_tool import MCPTool
@@ -176,6 +176,13 @@ class SchemaTests(AgentTestCase):
                 with self.subTest(case.tool, why=case.why):
                     follows = jsonschema.Draft202012Validator(schema).is_valid(case.arguments)
                     self.assertEqual(follows, not case.follows_schema)
+
+
+class OutputTests(unittest.TestCase):
+    def test_nothing_printed_is_said(self):
+        for output, shown in (("", "(no output)"), (" \n\t", "(no output)"), (" a\n", " a\n")):
+            with self.subTest(output):
+                self.assertEqual(ToolResult.success_result(output).to_model_output(), shown)
 
 
 class ServerToolTests(AgentTestCase):

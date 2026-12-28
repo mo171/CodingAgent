@@ -1,4 +1,8 @@
-"""Real replies of a provider, kept in a file and played back without a network.
+"""Replies in the exact bytes of a provider, played back from a file without a network.
+
+The files named constructed-* are NOT recorded: they were written by hand after the
+documented form of a stream. Only a file whose "source" is "recorded from a provider" shows
+what a provider really sent. There is none yet.
 
 The bytes go through the real openai client into LLMClient, so everything that reads them
 is tested. Nothing here is ever skipped: a recording that is missing, that was not used, or
@@ -13,8 +17,6 @@ Before a recording is written, keys and private folders are replaced, and what s
 like one stops it: then there is no file. Read the file before you commit it. "expect" is
 what the client made of the bytes at that time, so compare it with the lines by eye.
 
-"source" says where the bytes are from: "recorded" from a provider, or "constructed" by hand
-after the form that a provider uses.
 """
 
 from __future__ import annotations
@@ -37,7 +39,9 @@ from config.config import Config
 RECORDINGS = Path(__file__).with_name("recordings")
 ENDPOINT = "/chat/completions"
 KEPT_HEADERS = ("content-type", "retry-after")
-SOURCES = {"recorded", "constructed"}
+RECORDED = "recorded from a provider"
+CONSTRUCTED = "constructed after the documented form, not recorded"
+SOURCES = {RECORDED, CONSTRUCTED}
 
 
 # ── What the client made of a reply ───────────────────────
@@ -438,7 +442,7 @@ async def record(
     stream: bool = True,
     *,
     about: str = "",
-    source: str = "recorded",
+    source: str = RECORDED,
     transport: httpx.AsyncBaseTransport | None = None,
     folder: Path = RECORDINGS,
 ) -> Path:

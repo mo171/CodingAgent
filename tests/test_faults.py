@@ -10,6 +10,7 @@ outside (requests, results, files), so a new design inside does not change them.
 
 import asyncio
 import contextlib
+from datetime import datetime
 import json
 import logging
 import os
@@ -705,6 +706,22 @@ class ToolCallFaults(ParserFaultTestCase):
                     await self.invoke("shell", params, config=config, answer=True)
         self.assert_none(list(map(repr, ran)), "it would have run")
 
+    @open_fault(64)
+    async def test_64_another_way_to_write_the_root_is_forbidden_too(self):
+        """No mode may allow it, also not the one that allows everything."""
+        ran = []
+
+        async def pretend(_, invocation):
+            ran.append(invocation.params["command"])
+            return ToolResult.success_result("")
+
+        config = self.config(approval="yolo")
+        with mock.patch.object(ShellTool, "execute", pretend):
+            for place in ("/", "//", "/.", "/./", "/../"):
+                params = {"command": f"rm -rf {place}"}
+                await self.invoke("shell", params, config=config, answer=True)
+        self.assert_none(list(map(repr, ran)), "it would have run")
+
     @open_fault(35)
     async def test_35_a_name_that_begins_with_nul_is_a_file(self):
         await self.invoke("shell", {"command": "echo a > nul.txt"}, answer=False)
@@ -838,13 +855,6 @@ class ToolCallFaults(ParserFaultTestCase):
 
 class ProjectFaults(ParserFaultTestCase):
     """Opening a folder is safe, and whatever does not count in it is said."""
-
-    def setUp(self):
-        super().setUp()
-        nowhere = self.root / "none.toml"
-        patcher = mock.patch("config.loader.get_system_config_path", return_value=nowhere)
-        patcher.start()
-        self.addCleanup(patcher.stop)
 
     @open_fault(33)
     async def test_33_a_project_cannot_choose_another_folder_to_work_in(self):
@@ -1088,12 +1098,22 @@ class SavedFileFaults(CliTestCase, ParserFaultTestCase):
         self.assert_none(silent, "nothing is said about")
 
     @open_fault(62)
-    async def test_62_a_full_disk_does_not_end_the_program(self):
+    async def test_62_a_file_that_cannot_be_written_does_not_end_the_program(self):
         """The conversation that could not be saved would be lost with it."""
-        await self.start()
+        agent = await self.start()
+        name = agent.session.session_id
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(2026, 1, 2, 3, 4, 5)
+
+        # A folder is where the file has to go, so no way of writing it can work.
+        (self.data / "sessions" / f"{name}.json").mkdir(parents=True)
+        (self.data / "checkpoints" / f"{name}_20260102_030405.json").mkdir(parents=True)
         ended = []
-        for command in ("/save", "/checkpoint"):
-            with mock.patch("json.dump", side_effect=OSError("disk full")):
+        with mock.patch("agent.persistence.datetime", Clock):
+            for command in ("/save", "/checkpoint"):
                 if problem := await self.try_command(command):
                     ended.append(f"{command}: {problem}")
         self.assert_none(ended, "the program ends")

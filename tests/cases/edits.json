@@ -21,6 +21,7 @@
   {"why": "the numbers of read_file are left out", "before": "a\nb\n", "old": "     1|a\n     2|b", "new": "     1|a\n     2|c", "after": "a\nc\n"},
   {"why": "a file that really has such numbers is taken as it is", "before": "1|a\n2|b\n", "old": "2|b", "new": "2|c", "after": "1|a\n2|c\n"},
   {"why": "a loose match that fits twice is not guessed either", "before": "  a\n  b\n\n    a\n    b\n", "old": "a\nb", "new": "c", "error": ["found 2 times"]},
+  {"why": "two levels in the text that are one level in the file: it is other code", "before": "a\nb\n", "old": "a\n  b", "new": "x", "error": ["not found"]},
   {"why": "letters that only look the same are not the same", "before": "e\u0301\n", "old": "\u00e9", "new": "e", "error": ["not found"]},
   {"why": "text that is special in a pattern is only text", "before": "a.*b\naxxb\n", "old": "a.*b", "new": "\\1", "after": "\\1\naxxb\n"},
   {"why": "acceptable: a file with only the old line end of the Mac gets the common one. Nobody writes such files any more", "before": "a\rb\r", "old": "b", "new": "c", "after": "a\nc\n"},

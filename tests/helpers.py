@@ -179,6 +179,12 @@ class AgentTestCase(unittest.IsolatedAsyncioTestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
+        # Nor the settings that the developer has for all projects.
+        nowhere = self.root / "no-config.toml"
+        patcher = mock.patch("config.loader.get_system_config_path", return_value=nowhere)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
         # A request that breaks a rule is an error here, not only a line in the log.
         patcher = mock.patch.object(Conversation, "strict", True)
         patcher.start()

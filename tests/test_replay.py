@@ -1,4 +1,4 @@
-"""Real bytes of providers through the real client, and the player that keeps them honest."""
+"""The bytes of a stream through the real client, and the player that keeps them honest."""
 
 import contextlib
 import copy
@@ -26,7 +26,7 @@ def make(name="sample", lines=("data: [DONE]", ""), content="hello", **changes) 
     body["stream_options"] = {"include_usage": True}
     headers = {"content-type": "text/event-stream"}
     exchange = Exchange("POST", "/v1/chat/completions", body, 200, headers, list(lines))
-    values = {"about": "a test", "source": "constructed", "exchanges": [exchange], "expect": {}}
+    values = {"about": "a test", "source": replay.CONSTRUCTED, "exchanges": [exchange], "expect": {}}
     return Recording(name=name, **{**values, **changes})
 
 
@@ -41,12 +41,25 @@ class RecordedTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(file.suffix, ".json")
                 recording, reply = await replay.play_again(file.stem)
                 self.assertTrue(recording.expect, "it expects nothing")
+                by_hand = recording.source == replay.CONSTRUCTED
+                self.assertEqual(file.stem.startswith("constructed-"), by_hand)
                 self.assertEqual(reply.summary(), recording.expect)
 
     async def test_no_recording_holds_a_secret(self):
         for file in replay.RECORDINGS.iterdir():
             with self.subTest(file.name):
                 self.assertEqual(replay.find_secrets(file.read_text("utf-8"), [], Path.home()), [])
+
+
+    async def test_options_that_are_refused_are_left_out(self):
+        for status in (400, 422):
+            with self.subTest(status):
+                recording = load("constructed-refused-stream-options")
+                recording.exchanges[0].status = status
+                with replay.Player(recording) as player:
+                    messages = recording.exchanges[0].body["messages"]
+                    reply = await replay.ask(player.client(), messages)
+                self.assertEqual(reply.text, "Hi")
 
 
 class PlayerTests(unittest.IsolatedAsyncioTestCase):
@@ -235,7 +248,7 @@ class RecordTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(seen, [f"Bearer {KEY}"])
         self.assertNotIn("Bearer", text)
         self.assertNotIn("private", text)
-        self.assertEqual(recording.source, "recorded")
+        self.assertEqual(recording.source, replay.RECORDED)
         self.assertEqual(recording.exchanges[0].path, "/api/v1/chat/completions")
         self.assertEqual("\n".join(recording.exchanges[0].lines).encode("utf-8"), body)
         self.assertEqual(reply.text, "Grüße 👋")

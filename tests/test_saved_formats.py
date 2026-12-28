@@ -5,6 +5,7 @@ What goes wrong today is in tests/test_faults.py: sessions with one odd entry, m
 set aside without a word, a list of trusted folders with another shape, a damaged archive.
 """
 
+from dataclasses import replace
 from datetime import datetime
 import json
 from pathlib import Path
@@ -119,6 +120,33 @@ class SessionFileTests(AgentTestCase):
         self.assertEqual(self.manager.load_checkpoint(id_), saved)
         [listed] = self.manager.list_checkpoints()
         self.assertEqual((listed["checkpoint_id"], listed["turn_count"]), (id_, 7))
+
+    def test_a_long_name_of_a_checkpoint_is_cut(self):
+        id_ = self.manager.save_checkpoint(self.snapshot(), "x" * 80)
+        self.assertRegex(id_, r"^s_\d{8}_\d{6}_x{50}$")
+
+    def test_the_last_one_comes_first(self):
+        for name, day in (("b", 2), ("c", 3), ("a", 1)):
+            saved = replace(self.snapshot(), session_id=name, updated_at=datetime(2026, 5, day))
+            self.manager.save_session(saved)
+        listed = [one["session_id"] for one in self.manager.list_sessions()]
+        self.assertEqual(listed, ["c", "b", "a"])
+
+    def test_an_old_session_with_a_message_without_text(self):
+        call = {"id": "1", "type": "function", "function": {"name": "x", "arguments": "{}"}}
+        old = self.snapshot().to_dict()
+        del old["log"]
+        old["messages"] = [
+            {"role": "user", "content": "go"},
+            {"role": "assistant", "content": None, "tool_calls": [call]},
+            {"role": "tool", "tool_call_id": "1", "content": None},
+        ]
+        self.file.write_text(json.dumps(old), encoding="utf-8")
+        conversation = self.conversation()
+        conversation.load(self.manager.load_session("s").log)
+        _, user, asked, answer = conversation.messages()
+        self.assertEqual((user["content"], asked["tool_calls"]), ("go", [call]))
+        self.assertEqual((answer["tool_call_id"], answer["content"]), ("1", ""))
 
     def assert_named(self, file: Path, load) -> None:
         with self.assertLogs("agent.persistence", "WARNING") as logs:

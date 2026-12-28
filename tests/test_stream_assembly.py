@@ -9,7 +9,7 @@ import httpx
 import openai
 
 from client.llm_client import LLMClient, _describe
-from client.response import RAW_ARGUMENTS_KEY
+from client.response import RAW_ARGUMENTS_KEY, TokenUsage
 from client.stop import (
     CUT_OFF,
     FINISHED,
@@ -258,8 +258,15 @@ class WholeReplyTests(StreamTestCase):
             [call["arguments"] for call in reply.calls],
             [{"n": 1}, {RAW_ARGUMENTS_KEY: '{"n": 1'}],
         )
+        self.assertEqual(reply.stop, "tool_calls")
         self.assertEqual((await self.read_whole({"content": ""}, "stop")).stop, "empty")
         self.assertEqual((await self.read_whole({"content": "Hal"}, "length")).stop, "cut_off")
+
+
+class UsageTests(unittest.TestCase):
+    def test_every_number_is_added(self):
+        total = TokenUsage(1, 2, 3, 4) + TokenUsage(10, 20, 30, 40)
+        self.assertEqual(total, TokenUsage(11, 22, 33, 44))
 
 
 class StopTests(unittest.TestCase):
@@ -289,6 +296,12 @@ class StopTests(unittest.TestCase):
                 expected = Stop.RETRYABLE
             with self.subTest(status):
                 self.assertEqual(read_error(self.error(status), "problem"), expected)
+
+    def test_a_request_that_is_too_long(self):
+        for status in (400, 413, 422):
+            with self.subTest(status):
+                stop = read_error(self.error(status), "maximum context length is 8000 tokens")
+                self.assertEqual(stop, Stop.OVERFLOW)
 
     def test_an_empty_account_is_no_matter_of_waiting(self):
         for text in ("insufficient_quota", "Insufficient credits", "insufficient balance"):

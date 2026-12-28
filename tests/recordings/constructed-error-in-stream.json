@@ -1,6 +1,6 @@
 {
  "about": "The status is 200, and then the provider behind OpenRouter fails before the first word",
- "source": "constructed",
+ "source": "constructed after the documented form, not recorded",
  "exchanges": [
   {
    "request": {
@@ -32,7 +32,7 @@
     "lines": [
      ": OPENROUTER PROCESSING",
      "",
-     "data: {\"id\": \"gen-1\", \"object\": \"chat.completion.chunk\", \"created\": 1798300000, \"model\": \"nvidia/nemotron-3.5-super-vl:free\", \"provider\": \"Nvidia\", \"error\": {\"code\": 502, \"message\": \"Provider returned error\", \"metadata\": {\"provider_name\": \"Nvidia\", \"raw\": \"{\\\"detail\\\":\\\"ResourceExhausted: Worker local total request limit reached (33/32)\\\"}\"}}, \"choices\": [{\"index\": 0, \"delta\": {\"content\": \"\"}, \"finish_reason\": \"error\"}]}",
+     "data: {\"id\": \"gen-1\", \"object\": \"chat.completion.chunk\", \"created\": 1798300000, \"model\": \"nvidia/nemotron-3.5-super-vl:free\", \"provider\": \"Nvidia\", \"error\": {\"code\": 502, \"message\": \"Provider returned error\", \"metadata\": {\"provider_name\": \"Nvidia\", \"raw\": \"{\\\"detail\\\":\\\"No worker is free\\\"}\"}}, \"choices\": [{\"index\": 0, \"delta\": {\"content\": \"\"}, \"finish_reason\": \"error\"}]}",
      "",
      "data: [DONE]",
      "",
@@ -44,6 +44,6 @@
  ],
  "expect": {
   "stop": "retryable",
-  "error": "API error: Provider returned error (Nvidia: ResourceExhausted: Worker local total request limit reached (33/32))"
+  "error": "API error: Provider returned error (Nvidia: No worker is free)"
  }
 }

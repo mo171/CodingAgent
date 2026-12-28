@@ -130,6 +130,7 @@ class MatchTests(unittest.TestCase):
             ("\t\t", {"": "", "\t": "    "}, "        "),
             ("     ", {" ": "  ", "   ": "    "}, "      "),  # one more on each line
             ("      ", {"  ": "    "}, "        "),  # where the text starts is not known
+            (" " * 12, {" " * 8: "    "}, " " * 8),  # four less on each line
             ("  ", {"": ""}, "  "),
             ("  ", {}, "  "),
             ("", {"  ": "    "}, None),

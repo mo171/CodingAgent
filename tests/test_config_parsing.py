@@ -11,7 +11,8 @@ import os
 from unittest import mock
 
 from config.config import load_env_file
-from config.loader import get_data_dir, load_config
+from config.loader import get_data_dir, get_untrusted, load_config
+from safety.trust import trust
 from tests.helpers import AgentTestCase, load_cases, text
 from utils.errors import ConfigError
 from workspace.checks import find_checks
@@ -68,6 +69,15 @@ class SettingsTests(ConfigTestCase):
         config = load_config(self.cwd)
         self.assertEqual(
             (config.max_turns, config.model.name, config.model.temperature), (5, "b", 0.5)
+        )
+
+    def test_a_project_can_switch_off_a_server_and_the_rest_of_it_stays(self):
+        self.everywhere.write_text('[mcp_servers.a]\ncommand = "x"\nenv = {A = "1", B = "2"}\n')
+        self.here.write_text('[mcp_servers.a]\nenabled = false\nenv = {B = "3"}\n')
+        trust(self.cwd, get_untrusted(self.cwd))
+        server = load_config(self.cwd).mcp_servers["a"]
+        self.assertEqual(
+            (server.enabled, server.command, server.env), (False, "x", {"A": "1", "B": "3"})
         )
 
     def test_a_list_of_the_project_replaces_the_other(self):

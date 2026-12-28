@@ -6,6 +6,7 @@ import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import logging
+import math
 from pathlib import Path
 import socket
 import subprocess
@@ -162,7 +163,9 @@ class Clock:
 
     async def sleep(self, seconds: float) -> None:
         self.sleeps.append(seconds)
-        self.now += seconds
+        # A rest that is lost in the rounding would stop this clock, and whoever waits for a
+        # time would wait for ever. A real one always goes on.
+        self.now = max(self.now + seconds, math.nextafter(self.now, math.inf))
         await asyncio.sleep(0)
 
 
@@ -1009,7 +1012,7 @@ class RecordTests(GatewayCase):
 class LimitTests(GatewayCase):
     def test_no_minute_has_too_many_requests(self):
         self.start(refusal(429), whole(), per_minute=5)
-        times = []
+        started, times = self.clock(), []
         wait = self.gateway._limit.wait
 
         async def noted_wait():
@@ -1033,7 +1036,11 @@ class LimitTests(GatewayCase):
         self.assertEqual(len(times), 24)  # the second try counts as well
         for early, late in zip(times, times[5:]):
             self.assertGreaterEqual(late - early, 60)
-        self.assertGreater(usage.waited, 60)
+        # Time passes only while a call waits. Whose call that is depends on which thread
+        # was faster, so the two together have to know of all of it.
+        passed = self.clock() - started
+        self.assertGreaterEqual(passed, 4 * 60)
+        self.assertGreaterEqual(usage.waited + other.waited, passed - 0.001)
 
     def test_first_come_first_served(self):
         clock = Clock()

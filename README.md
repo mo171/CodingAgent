@@ -277,12 +277,9 @@ the request, the changed files are the right answer. On 105 commits that were no
 the searches, with 949 tokens on average. How it works, what was tried and what was dropped (vectors, for example):
 [learning/18](learning/18-code-search.md).
 
-**Does it solve real tasks?** `python evals/run_tasks.py` lets the agent fix 12 faults this project once had. It gets the old code and
-the words of a user, and a check it never sees decides. This uses your model and costs money, so it stops after 5 million tokens
-unless you say otherwise (`--tokens`). It counts what was solved, and also how often the agent said "done" when it was not.
-`--harness <commit>` tries an older version of the agent, `--report` shows all results side by side, and `--prove` checks the tasks
-themselves without a model. Tasks from your own projects go into `evals/tasks.local`, which git ignores: one project alone says little
-about others. The agent works in a temporary copy, but with your rights: see the top of the file.
+**Does it solve real tasks?** `python evals/run_tasks.py` lets the agent repair faults that real projects once had, each trial
+in a container of its own without internet. It gets the old code and what a user would say, and hidden checks judge the result.
+What counts as a score, how two versions are compared, and how to watch a run live is in [evals/README.md](evals/README.md).
 
 ---
 

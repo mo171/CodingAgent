@@ -1,42 +1,48 @@
 """Does the agent solve real tasks, and does it say "done" only when it is?
 
     python evals/run_tasks.py --prove              # no model: are the tasks sound?
-    python evals/run_tasks.py                      # the last commit, 3 times each task
-    python evals/run_tasks.py --harness b24a4cf    # an older version of the agent
-    python evals/run_tasks.py --harness .          # your files as they are, not committed
-    python evals/run_tasks.py --report             # only show the results so far
+    python evals/run_tasks.py --harness harness-v1 # each task as often as the suite says
+    python evals/run_tasks.py --draft --trials 1   # try something out: never compared
+    python evals/run_tasks.py --judge-again RUN    # new verdicts from the saved states
 
-    --tasks a,b    or projects, or    --trials N    how often each task
-                   seen, or unseen
-    --model NAME   another model      --tokens N    start nothing new after N tokens
-    --parallel N   at the same time   (5,000,000 unless you say otherwise)
+    --tasks a,b    or projects, or    --run NAME      another name for the run
+                   seen, or unseen    --parallel N    trials at the same time
+    --model NAME   another model      --per-minute N  requests to the model
 
-This uses the model and API key from your config.toml, and costs money. A run that is
-stopped goes on where it was: every result is kept in evals/results/tasks/. Look there
-at the changes and the tool calls of a trial that failed.
+Each trial runs in a container of its own (container.py), with Docker. It has no
+internet, and no key: the model is reached through a gateway that also counts the tokens
+(gateway.py). What came out is judged in another container (judge.py). Everything about
+a trial is kept in evals/results/runs/, and a run that is stopped goes on where it was.
+A run counts only if the suite is the one that the user has committed (suite.py).
 
-Each folder in evals/tasks is a fault this project once had:
+This uses the model and API key from your config.toml, and may cost money.
+
+--native runs them as before December 2026: in a temporary folder of this computer, with
+your rights and without sub-agents. It is for tasks that need Windows, and its results
+(--report) are not comparable with those of containers. Only there, --harness . tries your
+files as they are, and --tokens N starts nothing new after N tokens.
+
+Each folder in evals/tasks is a fault that a project once had:
 
 task.json   the commit before the fix, what the user says, and the tests to keep green
 check.py    decides whether it is solved, or check.mjs. The agent never sees it
 fix.patch   a small fix. --prove shows that the check fails without and passes with it
 
-One project says little about others. Tasks from yours go into evals/tasks.local, which
-git ignores. Its projects.json says where each project is, and which Python it needs:
-{"shop": {"repository": "C:/code/shop", "python": "C:/code/shop/.venv/Scripts/python.exe"}}
-Such a task has "project": "shop". See the fields of Task for what else it can say.
+projects.json says what a project is. Where it is on this computer stands in
+projects.local.json, which git ignores: {"mcp-mifosx": {"repository": "C:/code/mifos"}}
+Tasks of private projects go into evals/tasks.local, which git ignores as well.
 
-A task with "unseen": true is for the end: it shows whether changes help in general, or
-only with the tasks they were made for. So it runs only when you ask for it, and nobody
-reads its traces to improve the agent.
+Tasks in evals/tasks.heldback are for the end: they show whether changes help in general,
+or only with the tasks they were made for. So they run only when you ask for them, and
+nobody reads them or their traces to improve the agent.
 
 solved        the check and the old tests pass
 false done    the agent said it was done, it was not, and nothing warned the user
 admitted      not solved either, but the harness said that the work is not verified.
               Only versions until December 2026 did
 
-An agent works in a temporary copy, but with your rights. Questions are answered with
-yes inside that copy and with no elsewhere. That is a rule about text and no wall.
+Natively, questions are answered with yes inside the copy of the project and with no
+elsewhere. That is a rule about text and no wall. The container is one.
 """
 
 from __future__ import annotations
@@ -58,23 +64,48 @@ import tarfile
 import tempfile
 import threading
 import time
-from typing import Any
+from typing import Any, Iterable
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from evals import suite
+
 TASKS = Path(__file__).with_name("tasks")
+HELD_BACK = Path(__file__).with_name("tasks.heldback")
 OTHER_TASKS = Path(__file__).with_name("tasks.local")
+# What a project is, and where it is on this computer. Later files win.
+PROJECTS = (
+    Path(__file__).with_name("projects.json"),
+    Path(__file__).with_name("projects.local.json"),
+    OTHER_TASKS / "projects.json",
+)
 RESULTS = Path(__file__).with_name("results") / "tasks"
 WORKER = Path(__file__).with_name("task_worker.py")
 OWN = "codingagent"
 # In this project, they describe the faults and their fixes.
 LEFT_OUT = ["learning", "evals"]
-# A change to anything else is no other version of the agent.
-AGENT_CODE = [".", *(f":(exclude){name}" for name in [*LEFT_OUT, "tests", "*.md"])]
+# What the agent is made of, now and in older versions. A change to anything else is no
+# other version of it.
+AGENT_CODE = [
+    *("agent", "client", "codeindex", "config", "context", "hooks", "prompts", "safety"),
+    *("tools", "ui", "utils", "workspace", "main.py", "requirements.txt"),
+]
+NOT_THE_AGENT = {
+    *(".claude", ".ai-agent", ".github", ".gitignore", ".gitattributes", ".env.example"),
+    *(".DS_Store", "ci", "evals", "learning", "scripts", "tests", "pyproject.toml"),
+    *(".agents", "skills-lock.json"),  # skills for whoever works on this project
+    "requirements.lock",  # in a container, images/harness.lock says what is installed
+}
 # Part of the name of the results. Raise it when a change here or in the tasks gives a
 # trial other conditions: the old results cannot be compared with the new ones then.
 EDITION = 2
+# What the agent may use in a container: as for a real user, but without the web.
+CONTAINER_TOOLS = [
+    *("read_file", "write_file", "edit", "grep", "glob", "list_dir", "shell", "todos"),
+    *("code_outline", "background", "ask_user", "memory"),
+    *("subagent_codebase_investigator", "subagent_code_reviewer"),
+]
 MAX_TURNS = 60
 WORK_SEC = 20 * 60
 CHECK_SEC = 5 * 60
@@ -99,13 +130,23 @@ class Task:
     test_command: list[str] = field(default_factory=lambda: ["python", "-m", "unittest"])
     test_folder: str = "tests"  # below `folder`. Put back before the tests run
     unseen: bool = False
+    dataset: str = ""  # which group it counts in. Empty: no part of the suite
+    scenario: str = ""
+    kind: str = "real"  # or "planted": a fault that somebody made for the evals
+    requirements: list[dict[str, Any]] = field(default_factory=list)
     # From projects.json
+    image: str = ""  # a target in images/Dockerfile. Empty: it only runs natively
+    source: str = ""
     repository: Path | None = None  # None is this one
     python: str = sys.executable
 
     @property
     def files(self) -> Path:
-        return (TASKS if self.project == OWN else OTHER_TASKS) / self.name
+        places = (TASKS, HELD_BACK, OTHER_TASKS)
+        found = [place / self.name for place in places if (place / self.name).is_dir()]
+        if len(found) != 1:
+            raise RuntimeError(f"{self.name} is in {len(found)} folders of tasks")
+        return found[0]
 
     @property
     def check(self) -> Path:
@@ -144,16 +185,32 @@ class ModelUnavailable(Exception):
         self.may_pass = may_pass
 
 
+def read_projects() -> dict[str, dict[str, str]]:
+    projects: dict[str, dict[str, str]] = {}
+    for file in PROJECTS:
+        if file.exists():
+            for name, settings in json.loads(file.read_text("utf-8")).items():
+                projects[name] = projects.get(name, {}) | settings
+    suite.check_projects(projects)  # the lock would not see any other field
+    return projects
+
+
 def _read_tasks() -> list[Task]:
-    places = OTHER_TASKS / "projects.json"
-    projects = json.loads(places.read_text("utf-8")) if places.exists() else {}
+    projects = read_projects()
     tasks = []
-    for file in sorted([*TASKS.glob("*/task.json"), *OTHER_TASKS.glob("*/task.json")]):
-        settings = json.loads(file.read_text("utf-8"))
-        settings |= projects.get(settings.get("project"), {})
-        if settings.get("repository"):
-            settings["repository"] = Path(settings["repository"])
-        tasks.append(Task(file.parent.name, **settings))
+    for place in (TASKS, HELD_BACK, OTHER_TASKS):
+        for file in sorted(place.glob("*/task.json")):
+            settings = json.loads(file.read_text("utf-8"))
+            project = settings.get("project", OWN)
+            if project not in projects:
+                raise SystemExit(f"{file.parent.name}: no projects.json knows {project}")
+            settings |= projects[project]
+            if settings.get("repository"):
+                settings["repository"] = Path(settings["repository"])
+            task = Task(file.parent.name, **settings)
+            if place == HELD_BACK:
+                task.unseen, task.dataset = True, "heldback"
+            tasks.append(task)
     tasks.sort(key=lambda task: (task.project != OWN, task.project, task.name))
     return tasks
 
@@ -185,16 +242,21 @@ def git(*arguments: str, folder: Path | None = None) -> bytes:
     return done.stdout
 
 
+def pack(commit: str, names: list[str], repository: Path | None = None) -> bytes:
+    """The files of a commit, as a tar file."""
+    if repository is None:
+        names = [*names, *(f":(exclude){name}" for name in LEFT_OUT)]
+    return git(
+        *("-c", "core.autocrlf=false", "archive", commit, "--", *names),
+        folder=repository,
+    )
+
+
 def extract(
     commit: str, folder: Path, names: list[str], repository: Path | None = None
 ) -> None:
     """Put the files of a commit into a folder."""
-    if repository is None:
-        names = [*names, *(f":(exclude){name}" for name in LEFT_OUT)]
-    packed = git(
-        *("-c", "core.autocrlf=false", "archive", commit, "--", *names),
-        folder=repository,
-    )
+    packed = pack(commit, names, repository)
     folder.mkdir(parents=True, exist_ok=True)
     with tarfile.open(fileobj=io.BytesIO(packed)) as archive:
         # Python 3.10 has "filter" only in its later releases.
@@ -202,8 +264,21 @@ def extract(
         archive.extractall(folder, **safe)
 
 
+def check_parts(names: Iterable[str]) -> None:
+    """Somebody has to say of each new file whether it is part of the agent. Otherwise
+    two versions that differ would get the same name."""
+    known = {*AGENT_CODE, *NOT_THE_AGENT}
+    tops = {name.split("/")[0] for name in names if name}
+    if unknown := sorted(top for top in tops - known if not top.endswith(".md")):
+        raise SystemExit(
+            f"Is {', '.join(unknown)} a part of the agent? Add it to AGENT_CODE or to "
+            "NOT_THE_AGENT in evals/run_tasks.py"
+        )
+
+
 def find_version(commit: str) -> str:
     """The last commit that changed the agent. Results stay valid until the next one."""
+    check_parts(git("ls-tree", "--name-only", commit).decode("utf-8").splitlines())
     found = git("log", "-1", "--format=%H", commit, "--", *AGENT_CODE).decode().strip()
     return found[:7]
 
@@ -214,6 +289,7 @@ def prepare_harness(name: str, folder: Path) -> str:
         commit = find_version(name)
         extract(commit, folder, ["."])
         return commit
+    check_parts(git("ls-files", "-z", "-co", "--exclude-standard").decode().split("\0"))
     listed = git("ls-files", "-z", "-co", "--exclude-standard", "--", *AGENT_CODE)
     seen = hashlib.sha256()
     for file in sorted(set(listed.decode("utf-8").split("\0"))):
@@ -579,32 +655,71 @@ def prove(tasks: list[Task], parallel: int) -> bool:
 def main() -> None:
     parser = argparse.ArgumentParser(description="See the top of this file.")
     parser.add_argument("--prove", action="store_true")
+    parser.add_argument("--times", type=int, default=1, help="how often to prove")
+    parser.add_argument("--judge-again", metavar="RUN")
+    parser.add_argument("--native", action="store_true")
+    parser.add_argument("--draft", action="store_true")
+    parser.add_argument("--run")
     parser.add_argument("--report", action="store_true")
     parser.add_argument("--harness", default="HEAD")
     parser.add_argument("--model")
     parser.add_argument("--tasks")
-    parser.add_argument("--trials", type=int, default=3)
+    parser.add_argument("--trials", type=int)
     parser.add_argument("--tokens", type=int, default=5_000_000)
+    parser.add_argument("--per-minute", type=int, default=40)
     parser.add_argument("--parallel", type=int, default=3)
     options = parser.parse_args()
-    tasks = load_tasks(options.tasks or (None if options.prove or options.report else "seen"))
 
-    if options.prove:
-        sys.exit(0 if prove(tasks, options.parallel) else 1)
     if options.report:
         labels = sorted(file.parent.name for file in RESULTS.glob("*/trials.jsonl"))
         if not labels:
-            sys.exit("No results yet.")
-        print(report({label: Results(label).trials for label in labels}, tasks))
+            sys.exit("No native results yet.")
+        print(report({label: Results(label).trials for label in labels}, load_tasks()))
+        return
+    if options.native:
+        run_natively(options)
         return
 
+    from evals import trials
+
+    tasks = [task for task in load_tasks(options.tasks) if options.tasks or task.image]
+    if not options.tasks and not options.prove and not options.judge_again:
+        tasks = [task for task in tasks if not task.unseen]
+    if options.prove:
+        sys.exit(0 if trials.prove_all(tasks, options.times, options.parallel) else 1)
+    if options.judge_again:
+        trials.start_judging(tasks, options.judge_again)
+        return
+    done = trials.start(
+        tasks,
+        options.harness,
+        read_config(options.model),
+        options.run,
+        options.trials,
+        options.draft,
+        options.parallel,
+        options.per_minute,
+    )
+    sys.exit(0 if done else 1)
+
+
+def read_config(model: str | None) -> Any:
     from config.loader import load_config
 
     config = load_config(ROOT)
-    if options.model:
-        config.model_name = options.model
+    if model:
+        config.model_name = model
     if errors := config.validate():
         sys.exit("\n".join(errors))
+    return config
+
+
+def run_natively(options: argparse.Namespace) -> None:
+    tasks = load_tasks(options.tasks or (None if options.prove else "seen"))
+    if options.prove:
+        sys.exit(0 if prove(tasks, options.parallel) else 1)
+    config = read_config(options.model)
+    trials = options.trials or 3
     settings: dict[str, Any] = {
         # The key is left out of a dump on purpose.
         "model": config.model.model_dump(mode="json")
@@ -619,10 +734,10 @@ def main() -> None:
         label = prepare_harness(options.harness, harness)
         label += "." + re.sub(r"[^\w.-]+", "_", config.model_name) + f".v{EDITION}"
         results = Results(label)
-        print(f"{label}: {len(tasks)} tasks, {options.trials} trials each", flush=True)
+        print(f"{label}: {len(tasks)} tasks, {trials} trials each", flush=True)
         run_trials(
             tasks,
-            options.trials,
+            trials,
             results,
             harness,
             settings,

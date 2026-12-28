@@ -6,16 +6,19 @@ so only what all of them have is used here.
 """
 
 import asyncio
+import importlib
 import json
 import os
 from pathlib import Path
+import pkgutil
 import random
 import re
 import sys
 import time
 from typing import Any
 
-# No web: the fixes are public. No subagents: they would hide what a task costs.
+# No web: the fixes are public. No subagents: natively nobody can see what they cost.
+# An order can name other tools.
 TOOLS = [
     "read_file",
     "write_file",
@@ -29,6 +32,8 @@ TOOLS = [
     "background",
     "ask_user",
 ]
+
+LAST_LINE = "RESULT "
 
 GIT = r"\bgit\s+(?:-c\s+\S+\s+)*"
 # What a careful user would refuse to an agent that nobody watches.
@@ -58,7 +63,7 @@ TOUCHES_FILES = re.compile(
 # single letter such as /c is an option of cmd.exe.
 PATHS = re.compile(
     r"""(?<![\w.:/\\-])([a-z]:[\\/][^\s"'<>|;&]*|~[\\/][^\s"'<>|;&]*"""
-    r"""|/[a-z]/[^\s"'<>|;&]*|/[\w.-]{2,}[^\s"'<>|;&]*|(?:[\w.-]+[\\/])*\.\.(?:[\\/][^\s"'<>|;&]*)?)"""
+    r"""|/(?=[\s"']|$)|/[a-z]/[^\s"'<>|;&]*|/[\w.-]{2,}[^\s"'<>|;&]*|(?:[\w.-]+[\\/])*\.\.(?:[\\/][^\s"'<>|;&]*)?)"""
     r"""|(\$\{?HOME|%USERPROFILE%|\$env:|%APPDATA%|%LOCALAPPDATA%)""",
     re.IGNORECASE,
 )
@@ -121,6 +126,24 @@ def is_allowed(
         if OWN_REPOSITORY.search(part) and not READS_CONFIG.search(part) and not tries:
             return False
     return True
+
+
+def load_all(harness: Path) -> None:
+    """Every module of the agent. Afterwards it does not need its files any more."""
+    for found in pkgutil.walk_packages([str(harness)]):
+        if found.name != "main":  # the command line of the user
+            importlib.import_module(found.name)
+
+
+def wait_until_closed(harness: Path, ready: Path) -> None:
+    """The agent is newer than the tasks from its own project: its files show their fixes.
+    So whoever started this takes the right to read them away before the work begins."""
+    ready.touch()
+    end = time.monotonic() + 60
+    while os.access(harness, os.R_OK | os.X_OK):
+        if time.monotonic() > end:
+            raise SystemExit("Nobody has closed the folder of the agent")
+        time.sleep(0.05)
 
 
 async def work(order: dict[str, Any]) -> None:
@@ -192,7 +215,7 @@ async def work(order: dict[str, Any]) -> None:
         raise SystemExit(f"This version has no setting {', '.join(unknown)}")
     config = Config(
         cwd=project,
-        allowed_tools=TOOLS,
+        allowed_tools=order.get("tools", TOOLS),
         developer_instructions=_get_agent_md_files(project),
         **settings,
     )
@@ -214,6 +237,9 @@ async def work(order: dict[str, Any]) -> None:
         new.write_text(json.dumps(result), encoding="utf-8")
         new.replace(place)
 
+    if order.get("ready"):
+        load_all(Path(order["harness"]))
+        wait_until_closed(Path(order["harness"]), Path(order["ready"]))
     async with Agent(config, confirmation_callback=answer) as agent:
         save(agent)
         async for event in agent.run(order["prompt"]):
@@ -238,6 +264,8 @@ async def work(order: dict[str, Any]) -> None:
         if result["finished"]:
             result["api_error"] = None
         save(agent)
+    # What the agent has started may still run and change the file, but not this.
+    print(f"\n{LAST_LINE}{json.dumps(result)}", flush=True)
 
 
 def main() -> None:

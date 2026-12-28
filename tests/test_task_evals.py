@@ -46,7 +46,13 @@ class TrialTests(unittest.TestCase):
         (repository / "learning" / "fix.md").write_text("Use a plus")
         (self.top / "tasks" / "add").mkdir(parents=True)
         (self.top / "tasks" / "add" / "check.py").write_text(CHECK)
-        for name, value in (("ROOT", repository), ("TASKS", self.top / "tasks")):
+        settings = {
+            "ROOT": repository,
+            "TASKS": self.top / "tasks",
+            "AGENT_CODE": ["agent", "main.py"],
+            "NOT_THE_AGENT": {".claude", "calc.py", "learning", "tests"},
+        }
+        for name, value in settings.items():
             patch = mock.patch.object(run_tasks, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -153,11 +159,11 @@ class TrialTests(unittest.TestCase):
         folders = [self.top / name for name in ("one", "two", "three")]
         first = run_tasks.prepare_harness(".", folders[0])
         self.assertEqual(run_tasks.prepare_harness(".", folders[1]), first)
-        (run_tasks.ROOT / "agent.py").write_text("x = 1\n")
+        (run_tasks.ROOT / "main.py").write_text("x = 1\n")
         second = run_tasks.prepare_harness(".", folders[2])
         self.assertNotEqual(first, second)
         self.assertRegex(second, r"^work-[0-9a-f]{7}$")
-        self.assertTrue((folders[2] / "agent.py").exists())
+        self.assertTrue((folders[2] / "main.py").exists())
         self.assertFalse((folders[2] / "learning").exists())
 
     def test_a_provider_that_refuses_is_no_result(self):
@@ -190,20 +196,26 @@ class TrialTests(unittest.TestCase):
 
     def test_a_commit_that_leaves_the_agent_alone_keeps_the_results(self):
         def commit(name: str) -> str:
+            (run_tasks.ROOT / name).parent.mkdir(exist_ok=True)
             (run_tasks.ROOT / name).write_text("x = 1\n")
             run_tasks.git("add", "-A")
             who = ("-c", "user.name=test", "-c", "user.email=test@example.com")
             run_tasks.git(*who, "commit", "-q", "--no-verify", "-m", name)
             return run_tasks.git("rev-parse", "HEAD").decode()[:7]
 
-        first = commit("agent.py")
+        first = commit("main.py")
         commit("README.md")
+        commit(".claude/skill.md")
         commit("learning/more.md")
         commit("tests/test_more.py")
         self.assertEqual(run_tasks.find_version("HEAD"), first)
-        second = commit("agent2.py")
+        second = commit("agent/new.py")
         self.assertEqual(run_tasks.find_version("HEAD"), second)
         self.assertEqual(run_tasks.find_version(first), first)
+        # Nobody has said yet whether this is a part of the agent.
+        commit("planner/plan.py")
+        with self.assertRaisesRegex(SystemExit, "planner"):
+            run_tasks.find_version("HEAD")
 
     def test_neither_the_check_nor_the_fix_is_in_the_project(self):
         project = self.top / "project"
@@ -233,7 +245,11 @@ class TrialTests(unittest.TestCase):
         (others / "price" / "task.json").write_text(json.dumps(settings))
         (others / "price" / "check.py").write_text("import shop\nassert shop.PRICE == 2\n")
 
-        with mock.patch.object(run_tasks, "OTHER_TASKS", others):
+        known = (*run_tasks.PROJECTS, others / "projects.json")
+        with (
+            mock.patch.object(run_tasks, "OTHER_TASKS", others),
+            mock.patch.object(run_tasks, "PROJECTS", known),
+        ):
             [task] = run_tasks.load_tasks("shop")
             self.assertEqual(run_tasks.load_tasks("price"), [task])
             with self.assertRaises(SystemExit):
@@ -427,6 +443,32 @@ class RulesTests(unittest.TestCase):
             self.assertEqual(names("unseen"), ["b"])
             self.assertEqual(names("codingagent"), ["a"])  # a project does not mean them
             self.assertEqual(names("b"), ["b"])
+
+    def test_it_is_known_of_every_file_whether_it_is_the_agent(self):
+        listed = run_tasks.git("ls-files", "-co", "--exclude-standard").decode("utf-8")
+        run_tasks.check_parts(listed.splitlines())
+        with self.assertRaisesRegex(SystemExit, "planner"):
+            run_tasks.check_parts(["main.py", "README.md", "planner/plan.py"])
+
+    def test_a_task_of_an_unknown_project_is_an_error(self):
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder, "x", "task.json")
+            file.parent.mkdir()
+            settings = {"project": "nobody", "base": "abc1234", "prompt": "p", "tests": []}
+            file.write_text(json.dumps(settings))
+            with mock.patch.object(run_tasks, "TASKS", Path(folder)):
+                with self.assertRaisesRegex(SystemExit, "nobody"):
+                    run_tasks.load_tasks()
+
+    def test_held_back_tasks_are_known_by_their_folder(self):
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder, "x", "task.json")
+            file.parent.mkdir()
+            file.write_text(json.dumps({"base": "abc1234", "prompt": "p", "tests": []}))
+            with mock.patch.object(run_tasks, "HELD_BACK", Path(folder)):
+                (task,) = [task for task in run_tasks.load_tasks() if task.name == "x"]
+        self.assertTrue(task.unseen)
+        self.assertEqual(task.dataset, "heldback")
 
     def test_every_task_is_complete(self):
         tasks = run_tasks.load_tasks()

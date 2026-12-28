@@ -29,6 +29,8 @@ SERVER = "import time\nprint('ready on 8000')\nfor n in range(600):\n    time.sl
 
 def is_alive(file: Path) -> bool:
     """Does the program that writes the time into this file still run?"""
+    # A kill takes a moment to arrive, and a write that has begun is finished first.
+    time.sleep(0.2)
     before = file.stat().st_mtime_ns
     time.sleep(0.6)
     return file.stat().st_mtime_ns != before

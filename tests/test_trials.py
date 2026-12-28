@@ -221,6 +221,15 @@ class UnchangedTests(unittest.TestCase):
                 plan.check_unchanged("temperature")
 
 
+class ApprovalTests(unittest.TestCase):
+    def test_a_run_that_counts_needs_an_approved_suite(self):
+        refused = suite.SuiteNotApproved(["temperature: the hidden check changed"])
+        with mock.patch.object(suite, "require_approval", side_effect=refused):
+            with self.assertRaisesRegex(SystemExit, "hidden check changed(.|\n)*--draft"):
+                trials.get_lock(draft=False)
+            self.assertGreater(len(trials.get_lock(draft=True).tasks), 20)
+
+
 class JudgeAgainTests(RunTestCase):
     def again(self, plan=None) -> list[str]:
         return trials.judge_again(self.tasks(), plan or self.plan(lock=mock.Mock(version=2)))

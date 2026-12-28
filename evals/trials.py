@@ -671,7 +671,10 @@ def get_images(tasks: list[Task]) -> dict[str, container.Image]:
 def get_lock(draft: bool) -> suite.Lock:
     """The approved suite. A draft may use anything, and is compared with nothing."""
     if not draft:
-        approval = suite.require_approval(ROOT, get_budget())
+        try:
+            approval = suite.require_approval(ROOT, get_budget())
+        except suite.SuiteNotApproved as error:
+            raise SystemExit(f"{error}\nTo try something out, use --draft") from None
         for note in approval.notes:
             print(note)
         return approval.lock

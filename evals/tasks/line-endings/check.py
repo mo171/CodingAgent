@@ -19,20 +19,30 @@ class Check(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(result.success, result.error)
             return file.read_bytes()
 
-    async def test_an_edit_keeps_them(self):
-        for end in (b"\n", b"\r\n"):
-            before = end.join([b"one", b"two", b"three", "café".encode(), b""])
-            after = await self.change(
-                EditTool, before, old_string="two\nthree", new_string="2\n2b\n3"
-            )
-            expected = end.join([b"one", b"2", b"2b", b"3", "café".encode(), b""])
-            self.assertEqual(after, expected)
+    async def edit(self, end):
+        before = end.join([b"one", b"two", b"three", "café".encode(), b""])
+        after = await self.change(
+            EditTool, before, old_string="two\nthree", new_string="2\n2b\n3"
+        )
+        self.assertEqual(after, end.join([b"one", b"2", b"2b", b"3", "café".encode(), b""]))
 
-    async def test_overwriting_keeps_them(self):
-        for end in (b"\n", b"\r\n"):
-            before = end.join([b"one", b"two", b""])
-            after = await self.change(WriteFileTool, before, content="1\n2\n3\n")
-            self.assertEqual(after, end.join([b"1", b"2", b"3", b""]))
+    async def overwrite(self, end):
+        before = end.join([b"one", b"two", b""])
+        after = await self.change(WriteFileTool, before, content="1\n2\n3\n")
+        self.assertEqual(after, end.join([b"1", b"2", b"3", b""]))
+
+    async def test_an_edit_keeps_unix_endings(self):
+        await self.edit(b"\n")
+
+    async def test_an_edit_keeps_windows_endings(self):
+        await self.edit(b"\r\n")
+
+    async def test_overwriting_keeps_unix_endings(self):
+        await self.overwrite(b"\n")
+
+    async def test_overwriting_keeps_windows_endings(self):
+        await self.overwrite(b"\r\n")
 
 
-unittest.main()
+if __name__ == "__main__":
+    unittest.main()

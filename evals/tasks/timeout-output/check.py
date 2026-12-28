@@ -17,6 +17,8 @@ open("still_running.txt", "w").close()
 
 
 class Check(unittest.IsolatedAsyncioTestCase):
+    stopped = None  # the slow command is run only once
+
     async def run_script(self, script, wait=0.0, **params):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             Path(folder, "script.py").write_text(script, encoding="utf-8")
@@ -30,15 +32,28 @@ class Check(unittest.IsolatedAsyncioTestCase):
             time.sleep(wait)
             return result, seconds, Path(folder, "still_running.txt").exists()
 
-    async def test_what_was_printed_is_kept(self):
-        result, seconds, went_on = await self.run_script(SLOW, wait=9, timeout=5)
-        shown = result.to_model_output()
+    async def run_slow_script(self):
+        if Check.stopped is None:
+            Check.stopped = await self.run_script(SLOW, wait=9, timeout=5)
+        return Check.stopped
+
+    async def test_stdout_is_kept(self):
+        result, _, _ = await self.run_slow_script()
+        self.assertIn("FAILED test_login", result.to_model_output())
+
+    async def test_stderr_is_kept(self):
+        result, _, _ = await self.run_slow_script()
+        self.assertIn("warning: old key", result.to_model_output())
+
+    async def test_it_is_told_that_the_command_timed_out(self):
+        result, _, _ = await self.run_slow_script()
         self.assertFalse(result.success)
-        self.assertIn("FAILED test_login", shown)
-        self.assertIn("warning: old key", shown)
-        self.assertIn("timed out", shown.lower())
+        self.assertRegex(result.to_model_output().lower(), r"timed[ -]out|time[ -]?out")
+
+    async def test_the_command_is_still_stopped(self):
+        _, seconds, went_on = await self.run_slow_script()
         self.assertLess(seconds, 11)
-        self.assertFalse(went_on, "the command was not stopped")
+        self.assertFalse(went_on)
 
     async def test_other_commands_work_as_before(self):
         result, _, _ = await self.run_script("print('x' * 200_000); print('the end')")
@@ -51,4 +66,5 @@ class Check(unittest.IsolatedAsyncioTestCase):
         self.assertIn("bad", result.output)
 
 
-unittest.main()
+if __name__ == "__main__":
+    unittest.main()

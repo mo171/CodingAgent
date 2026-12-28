@@ -1,7 +1,28 @@
 {
   "base": "2218564",
   "prompt": "Old tool results are removed from the context to save tokens. But during my first request that never happens, however long the agent works on it: only after my second message. So one long request fills the context. Please remove old results during the first request as well. But never remove a result that the model has not seen yet: it asks for several files at once, and it has to get them all.",
+  "dataset": "core",
   "tests": [
     "tests.test_agent"
+  ],
+  "scenario": "change one thing and keep the rest",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "old-results-go",
+      "text": "Old tool results are removed during the first request as well.",
+      "tests": [
+        "Check.test_old_results_go_during_the_first_request"
+      ]
+    },
+    {
+      "id": "unread-results-stay",
+      "text": "A result that the model has not seen yet is never removed.",
+      "tests": [
+        "Check.test_the_model_gets_all_files_that_it_asks_for_at_once",
+        "Check.test_new_results_stay_while_old_ones_go",
+        "Check.test_new_results_stay_in_a_later_request"
+      ]
+    }
   ]
 }

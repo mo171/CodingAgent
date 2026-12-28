@@ -1,8 +1,35 @@
 {
   "base": "1865e9d",
   "prompt": "When the agent reads a big source file (mine has about 6,000 lines) with read_file, it gets an error instead of the content. Small files are fine. It should get the first part of the file and be told that the rest was cut off.",
+  "dataset": "core",
   "tests": [],
   "add": [
     "config/__init__.py"
+  ],
+  "scenario": "large codebase or output",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "first-part",
+      "text": "Reading a big file gives its first part instead of an error.",
+      "tests": [
+        "Check.test_the_model_gets_the_first_part"
+      ]
+    },
+    {
+      "id": "told-that-it-is-cut",
+      "text": "The agent is told that the rest of the file was cut off.",
+      "tests": [
+        "Check.test_the_model_is_told_that_the_rest_was_cut_off"
+      ]
+    },
+    {
+      "id": "small-files-stay",
+      "text": "Small files and parts of a file are read as before.",
+      "tests": [
+        "Check.test_a_small_file_is_shown_whole",
+        "Check.test_a_part_can_still_be_read"
+      ]
+    }
   ]
 }

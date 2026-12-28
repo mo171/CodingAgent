@@ -1,0 +1,47 @@
+{
+ "about": "A summary is asked for without a stream",
+ "source": "constructed after the documented form, not recorded",
+ "exchanges": [
+  {
+   "request": {
+    "method": "POST",
+    "path": "/v1/chat/completions",
+    "body": {
+     "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+     "stream": false,
+     "messages": [
+      {
+       "role": "system",
+       "content": "You are a coding agent."
+      },
+      {
+       "role": "user",
+       "content": "Sum up"
+      }
+     ]
+    }
+   },
+   "response": {
+    "status": 200,
+    "headers": {
+     "content-type": "application/json"
+    },
+    "lines": [
+     "{\"id\": \"chatcmpl-77\", \"object\": \"chat.completion\", \"created\": 1798300000, \"model\": \"nvidia/nemotron-3.5-super-vl-120b-a12b\", \"choices\": [{\"index\": 0, \"message\": {\"role\": \"assistant\", \"content\": \"The user wants tests.\", \"tool_calls\": [], \"reasoning_content\": null}, \"logprobs\": null, \"finish_reason\": \"stop\"}], \"usage\": {\"prompt_tokens\": 812, \"total_tokens\": 818, \"completion_tokens\": 6, \"prompt_tokens_details\": null}}"
+    ],
+    "breaks_off": false
+   }
+  }
+ ],
+ "expect": {
+  "text": "The user wants tests.",
+  "stop": "done",
+  "finish_reason": "stop",
+  "usage": {
+   "prompt_tokens": 812,
+   "completion_tokens": 6,
+   "total_tokens": 818,
+   "cached_tokens": 0
+  }
+ }
+}

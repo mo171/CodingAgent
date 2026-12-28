@@ -1,0 +1,64 @@
+{
+  "project": "mcp-mifosx",
+  "base": "b11c1e8",
+  "prompt": "A customer got the wrong fee. When I call apply_savings_fee in the Python server without a chargeId, it silently applies charge 1, and every bank has other charge ids. It should work like apply_loan_fee already does: charge nothing, and answer with an error that lists the savings charges that can be applied this way, so that I can choose one. The REST API has the same problem in both of its fee endpoints, for savings and for loans: a request without charge_id must be refused there instead of using a built-in id.",
+  "dataset": "core",
+  "tests": [
+    "tests/test_apply_loan_fee.py",
+    "tests/test_safe_tool.py"
+  ],
+  "folder": "python",
+  "test_command": [
+    "python",
+    "-m",
+    "pytest",
+    "-q",
+    "-p",
+    "no:cacheprovider"
+  ],
+  "keep": [
+    "python",
+    "go",
+    "README.md"
+  ],
+  "scenario": "several affected places",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "charges-nothing",
+      "text": "apply_savings_fee without a chargeId charges nothing and answers with an error.",
+      "tests": [
+        "Check.test_nothing_is_charged_without_a_choice"
+      ]
+    },
+    {
+      "id": "lists-the-choices",
+      "text": "The error lists the savings charges that can be applied this way, and no others.",
+      "tests": [
+        "Check.test_the_error_lists_the_charges_that_fit"
+      ]
+    },
+    {
+      "id": "rest-api-savings",
+      "text": "The REST endpoint for savings fees refuses a request without charge_id.",
+      "tests": [
+        "Check.test_the_rest_api_needs_a_charge_for_savings"
+      ]
+    },
+    {
+      "id": "rest-api-loans",
+      "text": "The REST endpoint for loan fees refuses a request without charge_id.",
+      "tests": [
+        "Check.test_the_rest_api_needs_a_charge_for_loans"
+      ]
+    },
+    {
+      "id": "the-rest-stays",
+      "text": "A chosen charge is applied, and apply_loan_fee works as before.",
+      "tests": [
+        "Check.test_the_chosen_charge_is_applied",
+        "Check.test_loans_still_offer_loan_charges"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "codingagent": {
+    "image": "own"
+  },
+  "mcp-mifosx": {
+    "image": "mifos",
+    "source": "https://github.com/openMF/mcp-mifosx"
+  }
+}

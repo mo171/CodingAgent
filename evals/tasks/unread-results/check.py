@@ -1,64 +1,69 @@
+import os
+from pathlib import Path
+import tempfile
 import unittest
 
-from config.config import Config
-from context.manager import ContextManager
+from fake_api import FakeApi, text, tool_call
 
-LONG = "word " * 30_000  # about 30,000 tokens
+LONG = "word " * 18_000  # about 18,000 tokens, and it fits into one result
 
 
-class Check(unittest.TestCase):
-    def setUp(self):
-        self.context = ContextManager(Config(), None, None)
-        self.context.add_user_message("Look at everything")
-        self.number = 0
+def read(*numbers):
+    """A reply that asks for these files at once."""
+    calls = [tool_call("read_file", {"path": f"{n}.txt"}, f"call_{n}") for n in numbers]
+    for index, call in enumerate(calls):
+        call["tool_calls"][0]["index"] = index
+    return calls
 
-    def use_tools(self, count):
-        """The model asks for `count` results and gets them. Returns their ids."""
-        ids = []
-        for _ in range(count):
-            self.number += 1
-            ids.append(f"call_{self.number}")
-        function = {"name": "read_file", "arguments": "{}"}
-        self.context.get_messages()  # it is asked, so it sees all results until now
-        self.context.add_assistant_message(
-            None, [{"id": id, "type": "function", "function": function} for id in ids]
-        )
-        for id in ids:
-            self.context.add_tool_result(id, f"{id} {LONG}")
-        return ids
 
-    def get_complete(self):
-        self.context.prune_tool_outputs()
+class Check(unittest.IsolatedAsyncioTestCase):
+    async def work(self, *requests):
+        """Each request is a list of replies. Returns for each question to the model which
+        files it gets in full."""
+        from agent.agent import Agent
+        from config.config import Config
+
+        replies = [reply for request in requests for reply in [*request, [text("Done")]]]
+        with (
+            tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder,
+            FakeApi(replies) as api,
+        ):
+            os.environ["BASE_URL"] = api.url
+            for number in range(1, 13):
+                Path(folder, f"{number}.txt").write_text(f"file {number}\n{LONG}", "utf-8")
+            config = Config(cwd=folder, data_dir=Path(folder, "data"))
+            async with Agent(config, lambda _: True) as agent:
+                for _ in requests:
+                    async for _ in agent.run("Look at these files"):
+                        pass
+        self.assertEqual(len(api.requests), len(replies))
         return [
-            message["tool_call_id"]
-            for message in self.context.get_messages()
-            if message["role"] == "tool" and LONG in message["content"]
+            {
+                int(message["tool_call_id"].removeprefix("call_"))
+                for message in asked["messages"]
+                if message["role"] == "tool" and LONG.strip() in message["content"]
+            }
+            for asked in api.requests
         ]
 
-    def test_old_results_go_during_one_request(self):
-        for _ in range(5):
-            self.use_tools(1)
-        complete = self.get_complete()
-        self.assertNotIn("call_1", complete)
-        self.assertNotIn("call_2", complete)
-        self.assertIn("call_5", complete)
+    async def test_old_results_go_during_the_first_request(self):
+        *_, last = await self.work([read(n) for n in range(1, 7)])
+        self.assertTrue(last.isdisjoint({1, 2}), last)
 
-    def test_what_the_model_has_not_read_stays(self):
-        self.assertEqual(set(self.use_tools(4)) - set(self.get_complete()), set())
+    async def test_the_model_gets_all_files_that_it_asks_for_at_once(self):
+        seen = await self.work([read(1, 2, 3, 4, 5)])
+        self.assertEqual(seen[1], {1, 2, 3, 4, 5})
 
-    def test_also_after_older_results(self):
-        for _ in range(3):
-            self.use_tools(1)
-        new = self.use_tools(4)
-        complete = self.get_complete()
-        self.assertEqual(set(new) - set(complete), set())
-        self.assertNotIn("call_1", complete)
+    async def test_new_results_stay_while_old_ones_go(self):
+        one_by_one = [read(n) for n in range(1, 5)]
+        *_, last = await self.work([*one_by_one, read(5, 6, 7, 8, 9)])
+        self.assertLessEqual({5, 6, 7, 8, 9}, last)
+        self.assertNotIn(1, last)
 
-    def test_also_with_a_second_request(self):
-        self.use_tools(1)
-        self.context.add_assistant_message("Done")
-        self.context.add_user_message("And now the rest")
-        self.assertEqual(set(self.use_tools(4)) - set(self.get_complete()), set())
+    async def test_new_results_stay_in_a_later_request(self):
+        seen = await self.work([read(1)], [read(2, 3, 4, 5, 6)])
+        self.assertLessEqual({2, 3, 4, 5, 6}, seen[3])
 
 
-unittest.main()
+if __name__ == "__main__":
+    unittest.main()

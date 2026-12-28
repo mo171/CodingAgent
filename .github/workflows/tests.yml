@@ -1,5 +1,6 @@
 name: Tests
 
+# No job asks a model, and none may use a secret: tests/test_ci_guards.py checks that.
 on:
   push:
   pull_request:
@@ -7,25 +8,150 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request stops the older run. Every push to a branch is tested.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
 jobs:
   tests:
     strategy:
       fail-fast: false
-      matrix:
+      matrix: &everywhere
         os: [windows-latest, ubuntu-latest]
-        python: ["3.10", "3.13"]
+        python: ["3.10", "3.13", "3.14"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
           cache: pip
-          cache-dependency-path: requirements.txt
-      - run: pip install -r requirements.txt
-      - run: python -m unittest
+          cache-dependency-path: |
+            requirements.lock
+            ci/requirements.lock
+      - &install
+        run: |
+          python -m pip install --require-hashes --only-binary :all: -r requirements.lock
+      # tiktoken downloads its vocabulary once. Without this, many processes would do so at
+      # the same time, some of them into a folder that a test looks at.
+      - &vocabulary-folder
+        run: echo "TIKTOKEN_CACHE_DIR=$RUNNER_TEMP/tiktoken" >> "$GITHUB_ENV"
+      - &vocabulary-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/tiktoken
+          key: tiktoken-cl100k_base-${{ runner.os }}
+      - &vocabulary
+        run: python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')"
+      # The same tests as "python -m unittest", in several processes. Those that need
+      # Docker say that they are skipped: the job "evals" runs them, once.
+      - run: python -m ci.run_tests
+        env:
+          DOCKER_HOST: tcp://127.0.0.1:1
+
+  random-runs:
+    strategy:
+      fail-fast: false
+      matrix: *everywhere
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *python
+      - *install
+      - *vocabulary-folder
+      - *vocabulary-cache
+      - *vocabulary
       # Other runs than on the developer's computer, and more of them.
       - run: python -m unittest tests.test_random_runs
         env:
           RANDOM_RUNS: 300
+
+  lint-and-types:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - &guard-python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: |
+            requirements.lock
+            ci/requirements.lock
+      - &guard-install
+        run: |
+          python -m pip install --require-hashes --only-binary :all: -r requirements.lock -r ci/requirements.lock
+      - run: python -m ci.findings
+
+  guards:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - &checkout-history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      # These need nothing but Python. Each runs, whatever the one before says.
+      - name: Secrets
+        run: python -m ci.find_secrets
+      - name: Secrets in any commit
+        if: ${{ !cancelled() }}
+        run: python -m ci.find_secrets --history
+      - name: Copied code
+        if: ${{ !cancelled() }}
+        run: python -m ci.copies
+      - name: Committed numbers got no worse
+        if: ${{ !cancelled() }}
+        run: python -m ci.numbers --base "$(python -m ci.base)"
+        env: &base
+          BASE_CANDIDATE: ${{ github.event.before }}
+
+  parser-coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *guard-python
+      - *guard-install
+      - *vocabulary-folder
+      - *vocabulary-cache
+      - *vocabulary
+      - run: python -m ci.parser_coverage
+
+  evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # The tasks start from old commits.
+      - *checkout-history
+      - *guard-python
+      - *install
+      - run: python -m ci.check_evals --base "$(python -m ci.base)"
+        env: *base
+
+  # The one name that branch protection has to require. Skipped or cancelled is not passed.
+  all-checks:
+    if: ${{ always() }}
+    needs: [tests, random-runs, lint-and-types, guards, parser-coverage, evals]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: jq -e 'all(.[]; .result == "success")' <<< "$NEEDS" || { echo "$NEEDS"; exit 1; }
+        env:
+          NEEDS: ${{ toJSON(needs) }}

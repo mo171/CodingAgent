@@ -1,14 +1,18 @@
 """A scripted language model, so the agent can be tested without a network."""
 
+from dataclasses import fields
 import functools
 import json
 import os
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
-from typing import Any, Callable
+from typing import Any, Callable, TypeVar
 import unittest
 from unittest import mock
+
+import httpx
+import openai
 
 os.environ["API_KEY"] = "test-key"
 os.environ["MODEL"] = "test/model"
@@ -175,6 +179,12 @@ class AgentTestCase(unittest.IsolatedAsyncioTestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
+        # Nor the settings that the developer has for all projects.
+        nowhere = self.root / "no-config.toml"
+        patcher = mock.patch("config.loader.get_system_config_path", return_value=nowhere)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
         # A request that breaks a rule is an error here, not only a line in the log.
         patcher = mock.patch.object(Conversation, "strict", True)
         patcher.start()
@@ -226,3 +236,96 @@ class AgentTestCase(unittest.IsolatedAsyncioTestCase):
         return await registry.invoke(
             name, params, config.cwd, HookSystem(config), approval_manager
         )
+
+
+# ── Real bytes instead of finished objects ────────────────
+
+
+def to_chunk(delta: dict | None = None, finish: str | None = None, **more) -> dict:
+    """One chunk of a stream as a provider writes it. `more` replaces whole fields."""
+    choice = {"index": 0, "delta": delta or {}, "finish_reason": finish}
+    kind = "chat.completion.chunk"
+    start = {"id": "1", "object": kind, "created": 1, "model": "m", "choices": [choice]}
+    return start | more
+
+
+def to_stream(*chunks: dict | str) -> bytes:
+    """The body of a reply. A text is a line of its own, as it is."""
+    lines = [c if isinstance(c, str) else f"data: {json.dumps(c)}" for c in chunks]
+    return "".join(f"{line}\n\n" for line in [*lines, "data: [DONE]"]).encode("utf-8")
+
+
+class Pieces(httpx.AsyncByteStream):
+    """A body that arrives in exactly these pieces."""
+
+    def __init__(self, *pieces: bytes):
+        self.pieces = pieces
+
+    async def __aiter__(self):
+        for piece in self.pieces:
+            yield piece
+
+
+class WireModel:
+    """The real openai client between the agent and the bytes of a provider, without a
+    network. FakeModel hands over finished objects, so it hides what goes wrong while a
+    request is written or a reply is read. The last body repeats."""
+
+    def __init__(self, *bodies: bytes | Pieces, kind: str = "text/event-stream"):
+        self.bodies = list(bodies)
+        self.kind = kind
+        self.requests: list[dict[str, Any]] = []
+        self.client = openai.AsyncOpenAI(
+            api_key="test",
+            base_url="http://model.test/v1",
+            max_retries=0,
+            http_client=httpx.AsyncClient(transport=httpx.MockTransport(self._answer)),
+        )
+
+    def _answer(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(json.loads(request.content))
+        body = self.bodies.pop(0) if len(self.bodies) > 1 else self.bodies[0]
+        content = {"stream": body} if isinstance(body, Pieces) else {"content": body}
+        return httpx.Response(200, headers={"content-type": self.kind}, **content)
+
+
+# ── Tables of cases ───────────────────────────────────────
+
+CASES = Path(__file__).with_name("cases")
+Case = TypeVar("Case")
+
+
+def _refuse_repeated(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    names = [name for name, _ in pairs]
+    if len(set(names)) < len(names):
+        raise AssertionError(f"A field is there twice: {names}")
+    return dict(pairs)
+
+
+def load_cases(name: str, kind: type[Case], folder: Path = CASES) -> list[Case]:
+    """The table tests/cases/<name>.json as objects of a dataclass. A misspelled field
+    would test nothing, so a field that `kind` does not have fails, and so does one that
+    no case uses, and a case that does not say why it is there."""
+    text = (folder / f"{name}.json").read_text("utf-8")
+    rows = json.loads(text, object_pairs_hook=_refuse_repeated)
+    if not rows:
+        raise AssertionError(f"{name}.json has no cases")
+    known = {field.name for field in fields(kind)}
+    used = set()
+    cases = []
+    for number, row in enumerate(rows, 1):
+        if unknown := set(row) - known:
+            raise AssertionError(f"{name}.json, case {number}: unknown {sorted(unknown)}")
+        if not str(row.get("why", "")).strip():
+            raise AssertionError(f"{name}.json, case {number}: it does not say why")
+        used |= set(row)
+        try:
+            cases.append(kind(**row))
+        except TypeError as e:
+            raise AssertionError(f"{name}.json, case {number}: {e}") from e
+    if unused := known - used:
+        raise AssertionError(f"{name}.json: no case uses {sorted(unused)}")
+    reasons = [row["why"] for row in rows]
+    if twice := {why for why in reasons if reasons.count(why) > 1}:
+        raise AssertionError(f"{name}.json: the same reason twice: {sorted(twice)}")
+    return cases

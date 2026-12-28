@@ -1,0 +1,135 @@
+name: Nightly
+
+# What takes too long for every push: many random runs, and tests that fail only sometimes.
+# Without a model and without secrets, like tests.yml.
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  random-runs:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        shard: [0, 1, 2, 3, 4]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    # Without Docker: the job "container-tests" runs the tests that need it.
+    env: &no-docker
+      DOCKER_HOST: tcp://127.0.0.1:1
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: |
+            requirements.lock
+            ci/requirements.lock
+      - &install
+        run: |
+          python -m pip install --require-hashes --only-binary :all: -r requirements.lock
+      - &vocabulary-folder
+        run: echo "TIKTOKEN_CACHE_DIR=$RUNNER_TEMP/tiktoken" >> "$GITHUB_ENV"
+      - &vocabulary-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/tiktoken
+          key: tiktoken-cl100k_base-${{ runner.os }}
+      - &vocabulary
+        run: python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')"
+      # Every night and every shard has seeds of its own. Both systems try the same ones,
+      # so that a failure on one of them says something about the system.
+      - name: 1000 random runs
+        run: |
+          export RANDOM_START=$(( (GITHUB_RUN_NUMBER * 10 + SHARD) * 1000 ))
+          export RANDOM_RUNS=1000
+          echo "Seeds $RANDOM_START to $(( RANDOM_START + RANDOM_RUNS - 1 ))." \
+            "Repeat one: RANDOM_SEED=<seed> python -m unittest tests.test_random_runs"
+          python -m unittest tests.test_random_runs
+        env:
+          SHARD: ${{ matrix.shard }}
+      # They draw a few runs from RANDOM_START on as well.
+      - name: The other random tests
+        if: ${{ !cancelled() }}
+        run: |
+          export RANDOM_START=$(( (GITHUB_RUN_NUMBER * 10 + SHARD) * 1000 ))
+          echo "RANDOM_START=$RANDOM_START"
+          python -m ci.run_tests --only tests.test_background,tests.test_final_check
+        env:
+          SHARD: ${{ matrix.shard }}
+
+  random-order:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        shard: [0, 1, 2]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env: *no-docker
+    steps:
+      - *checkout
+      - *python
+      - *install
+      - *vocabulary-folder
+      - *vocabulary-cache
+      - *vocabulary
+      - run: python -m ci.run_tests --shuffle $(( GITHUB_RUN_NUMBER * 10 + SHARD ))
+        env:
+          SHARD: ${{ matrix.shard }}
+
+  unstable-tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        python: ["3.10", "3.14"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env: *no-docker
+    steps:
+      - *checkout
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.lock
+            ci/requirements.lock
+      - *install
+      - *vocabulary-folder
+      - *vocabulary-cache
+      - *vocabulary
+      - run: python -m ci.run_tests --times 5
+
+  container-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *python
+      - *install
+      - *vocabulary-folder
+      - *vocabulary-cache
+      - *vocabulary
+      - run: python -m ci.run_tests --only tests.test_containers --no-skip
+        env:
+          REQUIRE_DOCKER: "1"

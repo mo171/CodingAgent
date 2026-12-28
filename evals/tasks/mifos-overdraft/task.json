@@ -1,0 +1,56 @@
+{
+  "project": "mcp-mifosx",
+  "base": "117c95c",
+  "prompt": "The withdraw tool of the Python server refuses a withdrawal with \"Insufficient funds\" although the savings account has an overdraft. Fineract would allow it. An account with an overdraft may go below zero, down to its overdraft limit. When a withdrawal is refused, the message should mention that limit if there is one. Fineract gives both in the account: allowOverdraft and overdraftLimit.",
+  "dataset": "core",
+  "tests": [
+    "tests/test_safe_tool.py",
+    "tests/test_payment_type.py"
+  ],
+  "folder": "python",
+  "test_command": [
+    "python",
+    "-m",
+    "pytest",
+    "-q",
+    "-p",
+    "no:cacheprovider"
+  ],
+  "keep": [
+    "python",
+    "go",
+    "README.md"
+  ],
+  "scenario": "change one thing and keep the rest",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "overdraft-is-usable",
+      "text": "An account with an overdraft can go below zero, down to its overdraft limit.",
+      "tests": [
+        "Check.test_the_overdraft_can_be_used_down_to_its_limit"
+      ]
+    },
+    {
+      "id": "not-beyond-the-limit",
+      "text": "A withdrawal beyond the overdraft limit is refused.",
+      "tests": [
+        "Check.test_not_beyond_its_limit"
+      ]
+    },
+    {
+      "id": "refusal-names-the-limit",
+      "text": "A refusal mentions the overdraft limit if there is one.",
+      "tests": [
+        "Check.test_the_refusal_names_the_limit"
+      ]
+    },
+    {
+      "id": "the-rest-stays",
+      "text": "An account without an overdraft cannot go below zero.",
+      "tests": [
+        "Check.test_without_an_overdraft_only_the_balance_counts"
+      ]
+    }
+  ]
+}

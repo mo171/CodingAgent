@@ -1,0 +1,130 @@
+{
+ "about": "Two calls at once, in the form of an NVIDIA endpoint: the arguments in pieces, mixed, and the usage in a chunk without choices",
+ "source": "constructed after the documented form, not recorded",
+ "exchanges": [
+  {
+   "request": {
+    "method": "POST",
+    "path": "/v1/chat/completions",
+    "body": {
+     "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+     "stream": true,
+     "messages": [
+      {
+       "role": "system",
+       "content": "You are a coding agent."
+      },
+      {
+       "role": "user",
+       "content": "What is this project?"
+      }
+     ],
+     "stream_options": {
+      "include_usage": true
+     },
+     "tool_choice": "auto",
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "list_dir",
+        "description": "List a folder",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "path": {
+           "type": "string"
+          }
+         },
+         "required": []
+        }
+       }
+      },
+      {
+       "type": "function",
+       "function": {
+        "name": "read_file",
+        "description": "Read a file",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "path": {
+           "type": "string"
+          },
+          "limit": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "path"
+         ]
+        }
+       }
+      }
+     ]
+    }
+   },
+   "response": {
+    "status": 200,
+    "headers": {
+     "content-type": "text/event-stream; charset=utf-8"
+    },
+    "lines": [
+     "data: {\"id\": \"chatcmpl-5f0c\", \"object\": \"chat.completion.chunk\", \"created\": 1798300000, \"model\": \"nvidia/nemotron-3.5-super-vl-120b-a12b\", \"choices\": [{\"index\": 0, \"delta\": {\"role\": \"assistant\", \"content\": \"\", \"reasoning_content\": null}, \"logprobs\": null, \"finish_reason\": null, \"stop_reason\": null}], \"usage\": null}",
+     "",
+     "data: {\"id\": \"chatcmpl-5f0c\", \"object\": \"chat.completion.chunk\", \"created\": 1798300000, \"model\": \"nvidia/nemotron-3.5-super-vl-120b-a12b\", \"choices\": [{\"index\": 0, \"delta\": {\"reasoning_content\": \"I look\"}, \"logprobs\": null, \"finish_reason\": null, \"stop_reason\": null}], \"usage\": null}",
+     "",
+     "data: {\"id\": \"chatcmpl-5f0c\", \"object\": \"chat.completion.chunk\", \"created\": 1798300000, \"model\": \"nvidia/nemotron-3.5-super-vl-120b-a12b\", \"choices\": [{\"index\": 0, \"delta\": {\"reasoning_content\": \" first.\"}, \"logprobs\": null, \"finish_reason\": null, \"stop_reason\": null}], \"usage\": null}",
+     "",
+     "data: {\"id\": \"chatcmpl-5f0c\", \"object\": \"chat.completion.chunk\", \"created\": 1798300000, \"model\": \"nvidia/nemotron-3.5-super-vl-120b-a12b\", \"choices\": [{\"index\": 0, \"delta\": {\"tool_calls\": [{\"index\": 0, \"id\": \"chatcmpl-tool-9a1\", \"type\": \"function\", \"function\": {\"name\": \"list_dir\", \"arguments\": \"\"}}]}, \"logprobs\": null, \"finish_reason\": null, \"stop_reason\": null}], \"usage\": null}",
+     "",
+     "data: {\"id\": \"chatcmpl-5f0c\", \"object\": \"chat.completion.chunk\", \"created\": 1798300000, \"model\": \"nvidia/nemotron-3.5-super-vl-120b-a12b\", \"choices\": [{\"index\": 0, \"delta\": {\"tool_calls\": [{\"index\": 1, \"id\": \"chatcmpl-tool-7c2\", \"type\": \"function\", \"function\": {\"name\": \"read_file\", \"arguments\": \"\"}}]}, \"logprobs\": null, \"finish_reason\": null, \"stop_reason\": null}], \"usage\": null}",
+     "",
+     "data: {\"id\": \"chatcmpl-5f0c\", \"object\": \"chat.completion.chunk\", \"created\": 1798300000, \"model\": \"nvidia/nemotron-3.5-super-vl-120b-a12b\", \"choices\": [{\"index\": 0, \"delta\": {\"tool_calls\": [{\"index\": 1, \"function\": {\"arguments\": \"{\\\"path\\\": \\\"READ\"}}]}, \"logprobs\": null, \"finish_reason\": null, \"stop_reason\": null}], \"usage\": null}",
+     "",
+     "data: {\"id\": \"chatcmpl-5f0c\", \"object\": \"chat.completion.chunk\", \"created\": 1798300000, \"model\": \"nvidia/nemotron-3.5-super-vl-120b-a12b\", \"choices\": [{\"index\": 0, \"delta\": {\"tool_calls\": [{\"index\": 0, \"function\": {\"arguments\": \"{\\\"path\\\": \"}}]}, \"logprobs\": null, \"finish_reason\": null, \"stop_reason\": null}], \"usage\": null}",
+     "",
+     "data: {\"id\": \"chatcmpl-5f0c\", \"object\": \"chat.completion.chunk\", \"created\": 1798300000, \"model\": \"nvidia/nemotron-3.5-super-vl-120b-a12b\", \"choices\": [{\"index\": 0, \"delta\": {\"tool_calls\": [{\"index\": 0, \"function\": {\"arguments\": \"\\\".\\\"}\"}}]}, \"logprobs\": null, \"finish_reason\": null, \"stop_reason\": null}], \"usage\": null}",
+     "",
+     "data: {\"id\": \"chatcmpl-5f0c\", \"object\": \"chat.completion.chunk\", \"created\": 1798300000, \"model\": \"nvidia/nemotron-3.5-super-vl-120b-a12b\", \"choices\": [{\"index\": 0, \"delta\": {\"tool_calls\": [{\"index\": 1, \"function\": {\"arguments\": \"ME.md\\\", \\\"limit\\\": 40}\"}}]}, \"logprobs\": null, \"finish_reason\": null, \"stop_reason\": null}], \"usage\": null}",
+     "",
+     "data: {\"id\": \"chatcmpl-5f0c\", \"object\": \"chat.completion.chunk\", \"created\": 1798300000, \"model\": \"nvidia/nemotron-3.5-super-vl-120b-a12b\", \"choices\": [{\"index\": 0, \"delta\": {\"content\": \"\"}, \"logprobs\": null, \"finish_reason\": \"tool_calls\", \"stop_reason\": null}], \"usage\": null}",
+     "",
+     "data: {\"id\": \"chatcmpl-5f0c\", \"object\": \"chat.completion.chunk\", \"created\": 1798300000, \"model\": \"nvidia/nemotron-3.5-super-vl-120b-a12b\", \"choices\": [], \"usage\": {\"prompt_tokens\": 5705, \"total_tokens\": 5911, \"completion_tokens\": 206, \"prompt_tokens_details\": null}}",
+     "",
+     "data: [DONE]",
+     "",
+     ""
+    ],
+    "breaks_off": false
+   }
+  }
+ ],
+ "expect": {
+  "calls": [
+   {
+    "id": "chatcmpl-tool-9a1",
+    "name": "list_dir",
+    "arguments": {
+     "path": "."
+    }
+   },
+   {
+    "id": "chatcmpl-tool-7c2",
+    "name": "read_file",
+    "arguments": {
+     "path": "README.md",
+     "limit": 40
+    }
+   }
+  ],
+  "stop": "tool_calls",
+  "finish_reason": "tool_calls",
+  "usage": {
+   "prompt_tokens": 5705,
+   "completion_tokens": 206,
+   "total_tokens": 5911,
+   "cached_tokens": 0
+  }
+ }
+}

@@ -17,6 +17,7 @@ from safety.approval import ApprovalManager
 from safety.effects import Effects
 from tests.helpers import AgentTestCase, FakeModel, text, tool_call, usage
 from tests.test_cli import CliTestCase
+from utils.text import count_tokens
 from workspace.workspace import Workspace
 
 PYTHON = f'"{Path(sys.executable).as_posix()}"'
@@ -294,6 +295,7 @@ class SeparateTests(CheckTestCase):
         self.assertEqual(list(plan.files), [self.cwd / "calc.py"])
 
     async def test_nothing_is_left_behind(self):
+        count_tokens("")  # its first use puts a cache into the temp folder
         folder = self.root / "temp"
         folder.mkdir()
         with mock.patch("workspace.workspace.tempfile.gettempdir", return_value=str(folder)):

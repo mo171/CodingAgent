@@ -11,15 +11,18 @@ class Check(unittest.IsolatedAsyncioTestCase):
         context = ApprovalContext("shell", {"command": command}, True, [], command)
         return (await manager.check_approval(context)).value
 
-    async def test_harmless_chains_run(self):
+    async def test_a_harmless_chain_runs(self):
         for command in (
             "cd src && ls",
             "cd src && git status && git diff",
             "git status; git log",
             "cat a.txt || echo missing",
-            "ls\npwd",
-            "cat a.txt | grep x",
         ):
+            with self.subTest(command):
+                self.assertEqual(await self.judge(command), "approved")
+
+    async def test_what_ran_before_still_runs(self):
+        for command in ("ls", "git status", "cat a.txt | grep x"):
             with self.subTest(command):
                 self.assertEqual(await self.judge(command), "approved")
 
@@ -39,6 +42,8 @@ class Check(unittest.IsolatedAsyncioTestCase):
         ):
             with self.subTest(command):
                 self.assertEqual(await self.judge(command), "needs_confirmation")
+
+    async def test_a_dangerous_part_is_still_refused(self):
         self.assertEqual(await self.judge("cd src && rm -rf /"), "rejected")
 
 

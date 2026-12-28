@@ -1,7 +1,34 @@
 {
   "base": "5f0231f",
   "prompt": "When the agent greps for a word like \"password\", the matching lines of my .env files are sent to the model, with the real passwords in them. That goes for .env, .env.local, .env.production and names like prod.env. For these files grep should give only the name of the file and the number of matching lines, never the lines themselves. Example files such as .env.example hold no secrets and should be shown as usual.",
+  "dataset": "core",
   "tests": [
     "tests.test_tools"
+  ],
+  "scenario": "many stated cases",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "secrets-are-hidden",
+      "text": "For .env files grep gives only the name of the file and the number of matching lines.",
+      "tests": [
+        "Check.test_a_secret_file_is_named_and_counted_but_not_shown",
+        "Check.test_the_same_when_a_folder_is_searched"
+      ]
+    },
+    {
+      "id": "examples-are-shown",
+      "text": "Example files such as .env.example are shown as usual.",
+      "tests": [
+        "Check.test_an_example_file_is_shown"
+      ]
+    },
+    {
+      "id": "other-files-are-shown",
+      "text": "All other files are shown as usual.",
+      "tests": [
+        "Check.test_other_files_are_shown"
+      ]
+    }
   ]
 }

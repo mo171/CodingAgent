@@ -1,0 +1,78 @@
+{
+  "project": "mcp-mifosx",
+  "base": "0f52112",
+  "prompt": "Our bank uses Mexican pesos, but the assistant tells customers dollar amounts. The read tools for loans and savings in the Python server label every amount as USD, for example principal_USD or balance_USD, whatever the currency of the account. Remove the _USD ending from all these names (principal_USD becomes principal, and so on), and return the real currency code next to the amounts as \"currency\", for example \"MXN\", or null if Fineract does not say. Fineract sends it as \"currency\": {\"code\": \"MXN\"} in each account and loan, in the schedule and in each savings transaction. This goes for the accounts of a client (for each account), a loan, its repayment schedule, its history, a savings account and its transactions.",
+  "dataset": "core",
+  "tests": [
+    "tests/test_client_search.py",
+    "tests/test_safe_tool.py",
+    "tests/test_loan_update.py"
+  ],
+  "folder": "python",
+  "test_command": [
+    "python",
+    "-m",
+    "pytest",
+    "-q",
+    "-p",
+    "no:cacheprovider"
+  ],
+  "keep": [
+    "python",
+    "go",
+    "README.md"
+  ],
+  "scenario": "several affected places",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "client-accounts",
+      "text": "The accounts of a client show amounts without _USD, each with its real currency.",
+      "tests": [
+        "Check.test_accounts_of_a_client"
+      ]
+    },
+    {
+      "id": "loan",
+      "text": "A loan shows its amounts without _USD and its real currency.",
+      "tests": [
+        "Check.test_loan"
+      ]
+    },
+    {
+      "id": "repayment-schedule",
+      "text": "The repayment schedule shows its amounts without _USD and the real currency.",
+      "tests": [
+        "Check.test_repayment_schedule"
+      ]
+    },
+    {
+      "id": "loan-history",
+      "text": "The history of a loan shows its amounts without _USD and the real currency.",
+      "tests": [
+        "Check.test_loan_history"
+      ]
+    },
+    {
+      "id": "savings-account",
+      "text": "A savings account shows its amounts without _USD and its real currency.",
+      "tests": [
+        "Check.test_savings"
+      ]
+    },
+    {
+      "id": "savings-transactions",
+      "text": "The transactions of a savings account show amounts without _USD and the real currency.",
+      "tests": [
+        "Check.test_savings_transactions"
+      ]
+    },
+    {
+      "id": "null-if-unknown",
+      "text": "The currency is null if Fineract does not say it.",
+      "tests": [
+        "Check.test_null_if_fineract_does_not_say"
+      ]
+    }
+  ]
+}

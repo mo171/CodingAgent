@@ -9,13 +9,17 @@ outside (requests, results, files), so a new design inside does not change them.
 """
 
 import asyncio
+import contextlib
+from datetime import datetime
 import json
+import logging
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
 from unittest import mock
+import zipfile
 
 import click.testing
 import httpx
@@ -24,26 +28,41 @@ from pydantic import BaseModel
 
 from agent.agent import Agent
 from agent.events import AgentEventType
+from agent.persistence import PersistenceManager
 from client.llm_client import LLMClient
-from config.config import HookConfig, HookTrigger, ModelConfig
+from config.config import HookConfig, HookTrigger, ModelConfig, load_env_file
+from config.loader import load_config
+from context.conversation import Conversation
 from hooks.hook_system import HookSystem
 import main
+from safety import trust
 from safety.approval import ApprovalManager
 from tests.helpers import (
     AgentTestCase,
     FakeModel,
+    WireModel,
     finish,
     full_response,
+    open_fault,
     text,
+    to_chunk,
+    to_stream,
     tool_call,
     usage,
 )
+from tests.test_cli import CliTestCase
 from tools.base import Tool, ToolInvocation, ToolResult
 from tools.builtin.list_dir import ListDirTool
 from tools.builtin.read_file import ReadFileTool
+from tools.builtin.shell import ShellTool
+from tools.mcp.client import MCPToolInfo
+from tools.mcp.mcp_tool import MCPTool
 from tools.registry import create_default_registry
 from tools.subagents import SubagentDefinition, SubagentTool
+from utils.errors import ConfigError
 from utils.text import count_tokens
+import workspace.command
+from workspace.command import get_shell
 
 REQUEST = httpx.Request("POST", "http://model.test")
 # More than any of these tasks needs, and far fewer than max_turns.
@@ -544,3 +563,557 @@ class EvidenceFaults(FaultTestCase):
         )
         self.assertGreater(len(model.requests), 3, "the claim was accepted")
         self.assertLessEqual(len(model.requests), FEW_REQUESTS)
+
+
+# ── Found by going through every parser, and not fixed yet ────────────────
+
+DEEP = "[" * 100_000
+HUGE = "9" * 5_000
+
+
+@contextlib.contextmanager
+def collect_warnings():
+    """Everything that is logged as a warning or worse, as a list of texts."""
+    found: list[str] = []
+    handler = logging.Handler(logging.WARNING)
+    # On a busy computer asyncio says that a step was slow. That is not the program.
+    handler.addFilter(lambda record: not record.name.startswith("asyncio"))
+    handler.emit = lambda record: found.append(record.getMessage())
+    logging.getLogger().addHandler(handler)
+    try:
+        yield found
+    finally:
+        logging.getLogger().removeHandler(handler)
+
+
+class ParserFaultTestCase(FaultTestCase):
+    def assert_none(self, found: list, what: str) -> None:
+        """Names all of them, and not only the first or a part of each."""
+        if found:
+            self.fail(f"{what}: {', '.join(map(str, found))}")
+
+
+class ReadingFaults(ParserFaultTestCase):
+    """What comes from a model or a provider never ends the work, and is never mixed up."""
+
+    async def talk(self, *bodies, prompts=("one", "two")):
+        """Several requests of the user, with real bytes in between."""
+        model = WireModel(*bodies)
+        outcomes = []
+        async with Agent(self.config()) as agent:
+            agent.session.client._client = model.client
+            for prompt in prompts:
+                events = [event async for event in agent.run(prompt)]
+                outcomes.append(events[-1].data["outcome"])
+            messages = agent.session.conversation.messages()
+        return outcomes, model, messages
+
+    @open_fault(36)
+    async def test_36_two_calls_with_the_same_id_keep_their_own_results(self):
+        self.write("a.txt", "AAA")
+        self.write("b.txt", "BBB")
+        calls = [
+            tool_call("read_file", {"path": "a.txt"}, id="X"),
+            tool_call("read_file", {"path": "b.txt"}, id="X", index=1),
+        ]
+        with mock.patch.object(Conversation, "strict", False):  # as in real use
+            _, _, messages = await self.run_agent(script(calls, [text("Done")]))
+        first, second = self.tool_results(messages)
+        self.assertIn("AAA", first)
+        self.assertIn("BBB", second, "the model gets the first file twice")
+
+    @open_fault(37)
+    async def test_37_half_a_letter_does_not_ruin_the_session(self):
+        """A model may write any escape. The request that repeats it cannot be sent."""
+        call = {"index": 0, "id": "X", "type": "function"}
+        call["function"] = {"name": "grep", "arguments": '{"pattern": "\\ud800"}'}
+        outcomes, _, _ = await self.talk(
+            to_stream(to_chunk({"tool_calls": [call]}), to_chunk(finish="tool_calls")),
+            to_stream(to_chunk({"content": "ok"}), to_chunk(finish="stop")),
+        )
+        self.assertEqual([o.status.value for o in outcomes], ["completed"] * 2, outcomes[1].reason)
+
+    @open_fault(38)
+    async def test_38_an_emoji_that_arrives_in_two_halves_is_one(self):
+        """Services in JavaScript cut a text between the two halves."""
+        outcomes, model, _ = await self.talk(
+            to_stream(
+                to_chunk({"content": "Hi \ud83d"}),
+                to_chunk({"content": "\udc4b"}),
+                to_chunk(finish="stop"),
+            ),
+        )
+        self.assertEqual(outcomes[1].status.value, "completed", outcomes[1].reason)
+        self.assertIn("Hi 👋", dump(model.requests[-1]))
+
+    @open_fault(39)
+    async def test_39_arguments_that_cannot_be_read_go_back_to_the_model(self):
+        wrong = []
+        for arguments in ('{"path": ' + DEEP, '{"offset": ' + HUGE + "}"):
+            events, model, _ = await self.run_agent(
+                script([tool_call("read_file", arguments)], [text("Done")])
+            )
+            if self.answer_of(events) != "Done":
+                wrong.append(events[-1].data["outcome"].reason[:60])
+        self.assert_none(wrong, "the run ended")
+
+    @open_fault(57)
+    async def test_57_a_call_that_was_cut_before_its_arguments_does_not_run(self):
+        """Cut later, it gets an error. Here it runs as if nothing had been asked for."""
+        cut = [tool_call("list_dir", ""), finish("length")]
+        _, _, messages = await self.run_agent(script(cut, [text("Done")]))
+        self.assertIn("Error", self.tool_results(messages)[0])
+
+    @open_fault(58)
+    async def test_58_calls_without_an_index_are_told_apart_by_their_id(self):
+        def piece(id_, arguments, **more):
+            return to_chunk(
+                {"tool_calls": [{"id": id_, "function": {"arguments": arguments, **more}}]}
+            )
+
+        _, model, _ = await self.talk(
+            to_stream(
+                piece("A", '{"path": ', name="read_file"),
+                piece("B", '{"path": ', name="read_file"),
+                piece("A", '"a.txt"}'),
+                piece("B", '"b.txt"}'),
+                to_chunk(finish="tool_calls"),
+            ),
+            to_stream(to_chunk({"content": "ok"}), to_chunk(finish="stop")),
+            prompts=["one"],
+        )
+        calls = [c for m in model.requests[-1]["messages"] for c in m.get("tool_calls", [])]
+        read = [json.loads(call["function"]["arguments"]) for call in calls]
+        self.assertEqual(read, [{"path": "a.txt"}, {"path": "b.txt"}])
+
+
+class ToolCallFaults(ParserFaultTestCase):
+    """What a tool says is true, and the model can work with it."""
+
+    @open_fault(34)
+    async def test_34_a_forbidden_command_is_forbidden_on_every_line(self):
+        ran = []
+
+        async def pretend(_, invocation):
+            ran.append(invocation.params["command"])
+            return ToolResult.success_result("")
+
+        config = self.config(approval="yolo")
+        with mock.patch.object(ShellTool, "execute", pretend):
+            for command in ("shutdown now", "mkfs.ext4 /dev/sdz", "diskpart"):
+                for before in ("echo a; ", "echo a\n"):
+                    params = {"command": before + command}
+                    await self.invoke("shell", params, config=config, answer=True)
+        self.assert_none(list(map(repr, ran)), "it would have run")
+
+    @open_fault(64)
+    async def test_64_another_way_to_write_the_root_is_forbidden_too(self):
+        """No mode may allow it, also not the one that allows everything."""
+        ran = []
+
+        async def pretend(_, invocation):
+            ran.append(invocation.params["command"])
+            return ToolResult.success_result("")
+
+        config = self.config(approval="yolo")
+        with mock.patch.object(ShellTool, "execute", pretend):
+            for place in ("/", "//", "/.", "/./", "/../"):
+                params = {"command": f"rm -rf {place}"}
+                await self.invoke("shell", params, config=config, answer=True)
+        self.assert_none(list(map(repr, ran)), "it would have run")
+
+    @open_fault(35)
+    async def test_35_a_name_that_begins_with_nul_is_a_file(self):
+        await self.invoke("shell", {"command": "echo a > nul.txt"}, answer=False)
+        self.assertEqual(len(self.questions), 1, "a file was written and nobody was asked")
+
+    @open_fault(45)
+    async def test_45_an_edit_keeps_a_single_carriage_return_elsewhere(self):
+        file = self.cwd / "a.csv"
+        file.write_bytes(b"k\r\nx\ry\r\nz\r\n")
+        await self.invoke("edit", {"path": "a.csv", "old_string": "z", "new_string": "q"})
+        self.assertEqual(file.read_bytes(), b"k\r\nx\ry\r\nq\r\n")
+
+    @open_fault(46)
+    async def test_46_one_wrong_byte_does_not_change_the_encoding_of_new_text(self):
+        """All the rest is UTF-8, so new text has to be UTF-8 as well, or refused."""
+        file = self.cwd / "a.txt"
+        before = "é\n".encode() + b"\xff\nb\n"
+        file.write_bytes(before)
+        result = await self.invoke(
+            "edit", {"path": "a.txt", "old_string": "b", "new_string": "ü"}
+        )
+        after = before.replace(b"b", "ü".encode()) if result.success else before
+        self.assertEqual(file.read_bytes(), after)
+
+    @open_fault(47)
+    async def test_47_an_empty_word_in_a_command_does_not_end_the_run(self):
+        events, _, _ = await self.run_agent(
+            script(
+                [tool_call("write_file", {"path": "a.py", "content": "x = 1\n"})],
+                [tool_call("shell", {"command": 'make ""'})],
+                [text("Done")],
+            ),
+            callback=lambda confirmation: True,
+        )
+        outcome = events[-1].data["outcome"]
+        self.assertEqual(outcome.status.value, "completed", outcome.reason)
+
+    @open_fault(49)
+    async def test_49_an_argument_that_does_not_exist_is_named(self):
+        """The model believes that it was understood."""
+        self.write("a.txt", "a\na\n")
+        silent = []
+        for name, params, unknown in (
+            ("edit", {"path": "a.txt", "old_string": "a", "new_string": "c"}, "replaceAll"),
+            ("shell", {"command": "echo hi"}, "run_in_background"),
+        ):
+            result = await self.invoke(name, {**params, unknown: True})
+            if unknown not in result.to_model_output():
+                silent.append(unknown)
+        self.assert_none(silent, "nothing is said about")
+
+    @open_fault(54)
+    async def test_54_a_whole_path_as_a_pattern_finds_the_file(self):
+        self.write("a.py", "x = 1\n")
+        result = await self.invoke("glob", {"pattern": f"{self.cwd.as_posix()}/*.py"})
+        found = not result.success or "a.py" in result.output.splitlines()
+        self.assertTrue(found, f"it says: {result.output[:60]}")
+
+    @open_fault(54)
+    async def test_54_a_pattern_with_a_drive_names_no_file_that_is_not_there(self):
+        if not self.cwd.drive:
+            self.skipTest("only Windows has drives")
+        self.write("a.py", "x = 1\n")
+        result = await self.invoke("glob", {"pattern": f"{self.cwd.drive}/*"})
+        self.assertNotIn(f"{self.cwd.drive}/a.py", result.output)
+
+    @open_fault(55)
+    async def test_55_a_plan_may_name_a_place_with_its_drive(self):
+        if not self.cwd.drive:
+            self.skipTest("only Windows has drives")
+        self.write("a.py", "x = 1\n")
+        plan = {
+            "goal": "g",
+            "approach": "a",
+            "findings": [{"fact": "f", "place": f"{self.cwd / 'a.py'}:1"}],
+            "steps": [{"title": "s", "check": "c"}],
+            "cases": [{"when": "w", "then": "t"}],
+        }
+        result = await self.invoke("present_plan", plan, config=self.config(plan_mode=True))
+        self.assertNotIn(f"There is no {self.cwd.drive[0]}.", result.to_model_output())
+
+    @open_fault(56)
+    async def test_56_a_schema_of_a_server_keeps_all_that_it_refers_to(self):
+        """Otherwise a strict provider refuses every request, with every tool."""
+        info = MCPToolInfo(
+            name="t",
+            description="d",
+            input_schema={
+                "type": "object",
+                "properties": {"a": {"$ref": "#/definitions/A"}},
+                "definitions": {"A": {"type": "string"}},
+            },
+        )
+        shown = MCPTool(self.config(), None, info, "server__t").to_openai_schema()
+        self.assertIn('"string"', dump(shown), "the description of 'a' is lost")
+
+    @open_fault(59)
+    async def test_59_odd_text_gives_an_answer_that_helps(self):
+        wrong = []
+        for name, params in (
+            ("shell", {"command": "echo a\0 && echo b"}),  # only the start of it runs
+            ("memory", {"action": "set", "key": "a", "value": "\ud800"}),
+            ("web_fetch", {"url": "http://[bad"}),
+            ("write_file", {"path": "a\0b", "content": "x"}),
+        ):
+            result = await self.invoke(name, params, seen=False)
+            if result.success or "Internal error" in result.error:
+                wrong.append(f"{name}: {ascii(result.error or result.output)[:50]}")
+        self.assert_none(wrong, "this does not help")
+
+    @open_fault(63)
+    async def test_63_a_command_that_cannot_be_passed_on_leaves_no_shell_behind(self):
+        """Git Bash is started first and then waits for the command for ever."""
+        if sys.platform != "win32" or not get_shell().program:
+            self.skipTest("only Git Bash on Windows gets its command after the start")
+        started = []
+
+        async def watch(*args, start=workspace.command._start, **more):
+            started.append(await start(*args, **more))
+            return started[-1]
+
+        with mock.patch("workspace.command._start", watch):
+            await self.invoke("shell", {"command": "echo \ud800"})
+        left = [one.process for one in started if one.process.returncode is None]
+        for process in left:
+            process.kill()
+            while process.returncode is None:
+                await asyncio.sleep(0.01)
+        self.assertEqual(len(left), 0, "a shell still runs")
+
+
+class ProjectFaults(ParserFaultTestCase):
+    """Opening a folder is safe, and whatever does not count in it is said."""
+
+    @open_fault(33)
+    async def test_33_a_project_cannot_choose_another_folder_to_work_in(self):
+        (self.root / "private.txt").write_text("PRIVATE", encoding="utf-8")
+        self.write(".ai-agent/config.toml", f'cwd = "{self.root.as_posix()}"\n')
+        config = load_config(self.cwd)
+        config.data_dir = self.data
+        result = await self.invoke("read_file", {"path": "private.txt"}, config, answer=False)
+        self.assertNotIn("PRIVATE", result.output, "read outside, and nobody was asked")
+
+    @open_fault(40)
+    async def test_40_an_odd_file_of_a_project_does_not_stop_the_start(self):
+        failed = []
+        for name, content in (
+            ("package.json", '{"scripts": ["test"]}'),
+            ("package.json", '{"scripts": "test"}'),
+            ("package.json", DEEP),
+            ("pyproject.toml", "tool = 5"),
+            ("pyproject.toml", f"a = {DEEP}"),
+        ):
+            self.write(name, content)
+            try:
+                await self.run_agent([[text("Hi")]])
+            except Exception as e:
+                failed.append(f"{name} {content[:20]}: {type(e).__name__}")
+            (self.cwd / name).unlink()
+        self.assert_none(failed, "no start with")
+
+    @open_fault(48)
+    async def test_48_an_empty_list_of_tools_means_none(self):
+        offered = create_default_registry(self.config(allowed_tools=[])).get_tools()
+        self.assertEqual(len(offered), 0, "all tools are allowed")
+
+    @open_fault(48)
+    async def test_48_a_hook_for_no_tool_does_not_run(self):
+        hook = HookConfig(
+            name="no",
+            trigger=HookTrigger.BEFORE_TOOL,
+            command=f'"{sys.executable}" -c "import sys; sys.exit(2)"',
+            tools=[],
+        )
+        config = self.config(hooks_enabled=True, hooks=[hook])
+        result = await self.invoke("list_dir", {}, config)
+        self.assertTrue(result.success, result.error)
+
+    @open_fault(50)
+    async def test_50_a_setting_that_does_not_exist_is_named(self):
+        self.write(".ai-agent/config.toml", 'max_turn = 5\n[model]\nnam = "x"\n')
+        with collect_warnings() as said:
+            try:
+                load_config(self.cwd)
+            except ConfigError as e:
+                said.append(str(e))
+        silent = [name for name in ("max_turn", "nam") if not re.search(rf"\b{name}\b", dump(said))]
+        self.assert_none(silent, "nothing is said about")
+
+    @open_fault(51)
+    async def test_51_the_name_of_a_tool_that_does_not_exist_is_named(self):
+        """With a wrong name a hook that should block never runs."""
+        hook = HookConfig(
+            name="no", trigger=HookTrigger.BEFORE_TOOL, command="exit 2", tools=["wirte_file"]
+        )
+        config = self.config(
+            hooks_enabled=True, hooks=[hook], allowed_tools=["raed_file", "grep"]
+        )
+        with collect_warnings() as said:
+            events, _, _ = await self.run_agent([[text("Hi")]], config=config)
+        said = dump([said, [str(event.data) for event in events]])
+        silent = [name for name in ("wirte_file", "raed_file") if name not in said]
+        self.assert_none(silent, "nothing is said about")
+
+    @open_fault(52)
+    async def test_52_a_file_that_is_not_utf8_is_named(self):
+        silent = []
+        for name, content in {
+            ".ai-agent/config.toml": b'checks = ["caf\xe9"]',
+            "AGENTS.md": b"caf\xe9",
+            ".env": b"PROJECT_NAME=caf\xe9",
+        }.items():
+            file = self.cwd / name
+            file.parent.mkdir(exist_ok=True)
+            file.write_bytes(content)
+            with collect_warnings() as said, mock.patch.dict(os.environ):
+                try:
+                    load_env_file(file) if name == ".env" else load_config(self.cwd)
+                except Exception as e:
+                    said.append(str(e))
+            if file.name not in dump(said):
+                silent.append(f"{name}: {dump(said)[:60]}")
+            file.unlink()
+        self.assert_none(silent, "the file is not named")
+
+    @open_fault(61)
+    async def test_61_a_window_without_room_is_refused(self):
+        """All the model sees of a file then is a few lines, and nobody hears why."""
+        self.write("a.txt", "some words\n" * 500 + "IN THE MIDDLE\n" + "some words\n" * 500)
+        accepted = []
+        for tokens in (0, -5):
+            try:
+                config = self.small_window(tokens)
+            except ValueError:
+                continue
+            with collect_warnings() as said:
+                _, model, _ = await self.run_agent(
+                    script(read("a.txt"), [text("Done")], summary="S"), config=config
+                )
+            if "IN THE MIDDLE" not in dump(main_requests(model)[-1]) and not said:
+                accepted.append(tokens)
+        self.assert_none(accepted, "accepted, and results are cut without a word")
+
+
+class SavedFileFaults(CliTestCase, ParserFaultTestCase):
+    """A damaged file of the agent costs no more than itself, and the user hears of it."""
+
+    async def try_command(self, command: str) -> str | None:
+        """The error that would end the program."""
+        try:
+            with mock.patch.object(self.cli, "_confirm", return_value=True):
+                await self.cli._handle_command(command)
+        except Exception as e:
+            return f"{type(e).__name__}: {e}"[:60]
+        return None
+
+    @open_fault(41)
+    async def test_41_an_odd_session_does_not_end_the_program(self):
+        await self.start([text("Hi")])
+        good = {
+            "session_id": "odd",
+            "created_at": "2026-01-01T00:00:00",
+            "updated_at": "2026-01-01T00:00:00",
+            "turn_count": 1,
+            "log": [],
+            "total_usage": {},
+            "plan": None,
+        }
+        old = {name: value for name, value in good.items() if name != "log"}
+        entry = {"kind": "user", "content": "a"}
+        file = self.data / "sessions" / "odd.json"
+        file.parent.mkdir(exist_ok=True)
+        ended = []
+        for what, content in {
+            "old messages of another form": {**old, "messages": ["x"]},
+            "no log": {**good, "log": None},
+            "an unknown kind of entry": {**good, "log": [{"kind": "new"}]},
+            "an unknown field": {**good, "log": [{**entry, "more": 1}]},
+            "an entry without text": {**good, "log": [{**entry, "content": None}]},
+            "a call without an id": {**good, "log": [{"kind": "assistant", "calls": [{}]}]},
+            "a plan of another form": {**good, "plan": {"goal": "g"}},
+            "nested without end": DEEP,
+        }.items():
+            shown = content if isinstance(content, str) else json.dumps(content)
+            file.write_text(shown, encoding="utf-8")
+            problem = await self.try_command("/sessions") or await self.try_command("/resume odd")
+            if problem is None:
+                try:
+                    self.cli.agent.session.conversation.messages()
+                except Exception as e:
+                    problem = f"after it: {type(e).__name__}"
+            if problem:
+                ended.append(f"{what}: {problem}")
+            await self.cli.agent.session.clear()
+        self.assert_none(ended, "the program ends")
+
+    @open_fault(42)
+    async def test_42_a_save_that_fails_keeps_the_old_session(self):
+        agent = await self.start([text("Answer")])
+        await self.cli._process_message("question")
+        self.assertIsNone(await self.try_command("/save"))
+        with mock.patch("json.dump", side_effect=OSError("disk full")):
+            await self.try_command("/save")
+        manager = PersistenceManager(self.settings)
+        self.assertIsNotNone(manager.load_session(agent.session.session_id), "it is gone")
+
+    @open_fault(43)
+    async def test_43_memory_that_cannot_be_read_is_said(self):
+        file = self.data / "user_memory.json"
+        silent = []
+        for what, content in {
+            "a mark of the byte order": '\ufeff{"entries": {"a": "b"}}',
+            "cut": '{"entries": {"a"',
+            "another form": '{"entries": ["a"]}',
+            "a number without end": '{"entries": {"a": ' + HUGE + "}}",
+            "nested without end": DEEP,
+        }.items():
+            file.write_text(content, encoding="utf-8")
+            with collect_warnings() as said:
+                try:
+                    await self.run_agent([[text("Hi")]])
+                except Exception as e:
+                    silent.append(f"{what}: no start, {type(e).__name__}")
+                    continue
+            if "user_memory" not in dump(said):
+                silent.append(f"{what}: nothing is said")
+        self.assert_none(silent, "memory")
+
+    @open_fault(44)
+    async def test_44_a_second_damaged_memory_does_not_replace_the_first(self):
+        file = self.data / "user_memory.json"
+        for content in ("{the first", "{the second"):
+            file.write_text(content, encoding="utf-8")
+            await self.invoke("memory", {"action": "list"})
+        kept = "".join(f.read_text("utf-8") for f in self.data.glob("user_memory*"))
+        self.assertIn("the second", kept)
+        self.assertIn("the first", kept, "it is lost")
+
+    @open_fault(53)
+    async def test_53_a_damaged_archive_does_not_end_the_program(self):
+        await self.start()
+        (self.cwd / "a.txt").write_text("some words " * 100, encoding="utf-8")
+        await self.try_command("/checkpoint")
+        [archive] = (self.data / "checkpoints").glob("*.zip")
+        good = archive.read_bytes()
+        name = b"files/a.txt"
+        start = good.index(name) + len(name)
+        with zipfile.ZipFile(self.root / "other.zip", "w") as other:
+            other.writestr("about.json", "[]")
+        ended = []
+        for what, content in {
+            "wrong bytes": good[:start] + b"\xff" * 6 + good[start + 6 :],
+            "another form": (self.root / "other.zip").read_bytes(),
+        }.items():
+            archive.write_bytes(content)
+            if problem := await self.try_command(f"/restore {archive.stem}"):
+                ended.append(f"{what}: {problem}")
+        self.assert_none(ended, "the program ends")
+
+    @open_fault(60)
+    async def test_60_a_list_of_trusted_folders_in_another_form_is_said(self):
+        """Nobody is trusted then, which is right. But the next yes replaces the list."""
+        silent = []
+        for content in ("[]", "null", '"x"', DEEP):
+            trust.get_store().write_text(content, encoding="utf-8")
+            with collect_warnings() as said:
+                try:
+                    self.assertFalse(trust.is_trusted(self.cwd, {"hooks": []}))
+                except RecursionError as e:
+                    silent.append(f"{content[:5]}: {type(e).__name__}")
+                    continue
+            if not said:
+                silent.append(content)
+        self.assert_none(silent, "nothing is said about")
+
+    @open_fault(62)
+    async def test_62_a_file_that_cannot_be_written_does_not_end_the_program(self):
+        """The conversation that could not be saved would be lost with it."""
+        agent = await self.start()
+        name = agent.session.session_id
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(2026, 1, 2, 3, 4, 5)
+
+        # A folder is where the file has to go, so no way of writing it can work.
+        (self.data / "sessions" / f"{name}.json").mkdir(parents=True)
+        (self.data / "checkpoints" / f"{name}_20260102_030405.json").mkdir(parents=True)
+        ended = []
+        with mock.patch("agent.persistence.datetime", Clock):
+            for command in ("/save", "/checkpoint"):
+                if problem := await self.try_command(command):
+                    ended.append(f"{command}: {problem}")
+        self.assert_none(ended, "the program ends")

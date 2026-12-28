@@ -1,0 +1,48 @@
+{
+ "about": "The connection is lost in the middle of a word",
+ "source": "constructed after the documented form, not recorded",
+ "exchanges": [
+  {
+   "request": {
+    "method": "POST",
+    "path": "/v1/chat/completions",
+    "body": {
+     "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+     "stream": true,
+     "messages": [
+      {
+       "role": "system",
+       "content": "You are a coding agent."
+      },
+      {
+       "role": "user",
+       "content": "hello"
+      }
+     ],
+     "stream_options": {
+      "include_usage": true
+     }
+    }
+   },
+   "response": {
+    "status": 200,
+    "headers": {
+     "content-type": "text/event-stream; charset=utf-8"
+    },
+    "lines": [
+     "data: {\"id\": \"chatcmpl-5f0c\", \"object\": \"chat.completion.chunk\", \"created\": 1798300000, \"model\": \"nvidia/nemotron-3.5-super-vl-120b-a12b\", \"choices\": [{\"index\": 0, \"delta\": {\"role\": \"assistant\", \"content\": \"Hal\"}, \"logprobs\": null, \"finish_reason\": null, \"stop_reason\": null}], \"usage\": null}",
+     "",
+     "data: {\"id\": \"chatcmpl-5f0c\", \"object\": \"chat.completion.chunk\", \"created\": 1798300000, \"model\": \"nvidia/nemotron-3.5-super-vl-120b-a12b\", \"choices\": [{\"index\": 0, \"delta\": {\"content\": \"lo th\"}, \"logprobs\": null, \"finish_reason\": null, \"stop_reason\": null}], \"usage\": null}",
+     "",
+     "data: {\"id\":\"chatc"
+    ],
+    "breaks_off": true
+   }
+  }
+ ],
+ "expect": {
+  "text": "Hallo th",
+  "stop": "retryable",
+  "error": "Connection error: Connection error."
+ }
+}

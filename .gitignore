@@ -36,3 +36,8 @@ Thumbs.db
 evals/*.local.*
 evals/results/
 evals/tasks.local/
+
+# Held back: nobody reads them while the agent is improved. Only their hashes are tracked
+evals/tasks.heldback/
+# Where the projects of the tasks are on this computer
+evals/projects.local.json

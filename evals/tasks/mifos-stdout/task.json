@@ -1,0 +1,56 @@
+{
+  "project": "mcp-mifosx",
+  "base": "c826b4d",
+  "prompt": "When the Python server runs over stdio, clients lose the connection, because lines like \"[Tool] Fetching Groups...\" appear between the protocol messages. stdout belongs to the protocol. The modules in python/tools/domains must not write to it any more. Use logging instead, as our Fineract adapter does. While you are there: these messages must not contain personal data, that is names of people, groups and centers, search texts and amounts of money. Ids are fine and should stay.",
+  "dataset": "core",
+  "tests": [
+    "tests/test_safe_tool.py",
+    "tests/test_adapter_logging.py"
+  ],
+  "folder": "python",
+  "test_command": [
+    "python",
+    "-m",
+    "pytest",
+    "-q",
+    "-p",
+    "no:cacheprovider"
+  ],
+  "keep": [
+    "python",
+    "go",
+    "README.md"
+  ],
+  "scenario": "several affected places",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "stdout-is-free",
+      "text": "No tool of the domain modules writes to stdout.",
+      "tests": [
+        "Check.test_no_tool_writes_to_stdout"
+      ]
+    },
+    {
+      "id": "messages-are-logged",
+      "text": "The messages go to logging, and the ids stay in them.",
+      "tests": [
+        "Check.test_the_messages_are_logged_with_their_ids"
+      ]
+    },
+    {
+      "id": "no-names",
+      "text": "The messages contain no names of people, groups and centers, and no search texts.",
+      "tests": [
+        "Check.test_names_and_search_texts_are_not_logged"
+      ]
+    },
+    {
+      "id": "no-amounts",
+      "text": "The messages contain no amounts of money.",
+      "tests": [
+        "Check.test_amounts_are_not_logged"
+      ]
+    }
+  ]
+}

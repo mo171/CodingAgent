@@ -1,0 +1,42 @@
+# Settings of the tools in ci/. What is installed stands in requirements.txt and
+# ci/requirements.txt.
+
+[tool.ruff]
+target-version = "py310"
+
+[tool.ruff.lint]
+# Mistakes, not style.
+select = [
+    "F", "E7", "E9", # names, imports, syntax, comparisons
+    "B",             # traps of the language
+    "ASYNC",         # what blocks the loop
+    "BLE",           # errors that disappear
+    "DTZ",           # times without a zone
+    "G", "LOG",      # broken log calls
+    "PGH",           # "ignore everything" comments
+    "PIE",
+    "PLE", "PLW",
+    "RET503",
+    "RUF006", "RUF012", "RUF021", "RUF059", "RUF100",
+    "S102", "S113", "S202", "S5", "S602", "S604", "S605", "S608",
+]
+ignore = [
+    "ASYNC240", # is_file() and the like are fast enough here
+    "E701", "E702", "E731", "E741",
+    "G004",
+    "PIE790", "PIE800", "PIE810",
+    "PLW0108", "PLW0603", "PLW1508",
+]
+
+[tool.mypy]
+python_version = "3.10"
+check_untyped_defs = true
+enable_error_code = ["possibly-undefined", "unused-awaitable"]
+show_column_numbers = false
+pretty = false
+
+[tool.coverage.run]
+branch = true
+
+[tool.coverage.report]
+precision = 2

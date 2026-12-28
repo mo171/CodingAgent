@@ -48,4 +48,5 @@ class Check(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls[0].arguments, {"path": "a.py"})
 
 
-unittest.main()
+if __name__ == "__main__":
+    unittest.main()

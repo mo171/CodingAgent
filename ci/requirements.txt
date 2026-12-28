@@ -1,0 +1,4 @@
+# The tools of ci/. Installed next to requirements.lock, never needed to run the agent.
+coverage
+mypy
+ruff

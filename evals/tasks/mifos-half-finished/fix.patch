@@ -1,0 +1,180 @@
+diff --git a/python/mcp_server.py b/python/mcp_server.py
+index 42ae1e8..813ae98 100644
+--- a/python/mcp_server.py
++++ b/python/mcp_server.py
+@@ -581,15 +581,19 @@ def create_new_loan(clientId: int, principal: float, months: int, productId: int
+ @mcp.tool()
+ @safe_tool("approve_disburse_loan")
+ def approve_disburse_loan(loanId: int, amount: float = None) -> dict:
+-    """Approve and disburse a pending loan. Validates loanId exists before executing."""
++    """Approve and disburse a pending loan. Validates loanId exists before executing.
++    If the loan is already approved (an earlier call's disbursement failed), only the
++    disbursement is done."""
+     check = get_loan_details.func(loanId)
+     if not isinstance(check, dict) or "error" in check:
+         return _prefetch_failure(check, f"Loan ID {loanId} not found. Check get_client_accts to see valid loanIds.")
+     status = check.get("status", {}).get("value", "")
++    if status.lower() == "approved":
++        return approve_and_disburse_loan.func(loanId, amount, already_approved=True)
+     if "pending" not in status.lower() and "submitted" not in status.lower():
+         return {
+             "error": f"Loan {loanId} is in status '{status}' and cannot be approved. "
+-            "Only 'Submitted and pending approval' loans can be approved."
++            "Only 'Submitted and pending approval' or 'Approved' loans can be disbursed with this tool."
+         }
+     return approve_and_disburse_loan.func(loanId, amount)
+ 
+@@ -844,7 +848,19 @@ def create_savings(clientId: int, productId: int = 1) -> dict:
+ @mcp.tool()
+ @safe_tool("approve_activate_savings")
+ def approve_activate_savings(accountId: int) -> dict:
+-    """Approve and activate a savings account"""
++    """Approve and activate a savings account. If it is already approved (an earlier
++    call's activation failed), only the activation is done."""
++    check = get_savings_account.func(accountId)
++    if not isinstance(check, dict) or "error" in check:
++        return _prefetch_failure(check, f"Savings account {accountId} not found.")
++    status = check.get("status", {}).get("value", "")
++    if status.lower() == "approved":
++        return approve_and_activate_savings.func(accountId, already_approved=True)
++    if "pending" not in status.lower() and "submitted" not in status.lower():
++        return {
++            "error": f"Savings account {accountId} is in status '{status}'. Only 'Submitted and pending approval' "
++            "or 'Approved' accounts can be activated with this tool."
++        }
+     return approve_and_activate_savings.func(accountId)
+ 
+ @mcp.tool()
+diff --git a/python/tools/domains/loans.py b/python/tools/domains/loans.py
+index d422b5c..43d0341 100644
+--- a/python/tools/domains/loans.py
++++ b/python/tools/domains/loans.py
+@@ -197,24 +197,57 @@ def create_group_loan(group_id: int, principal: float, months: int, product_id:
+     }
+     return fineract_client.execute_post("loans", payload)
+ 
++def _loan_status(loan_id: int) -> Optional[str]:
++    """The loan's status as Fineract reports it now, or None if it can't be read."""
++    loan = fineract_client.execute_get(f"loans/{loan_id}")
++    if not isinstance(loan, dict) or "error" in loan:
++        return None
++    return loan.get("status", {}).get("value")
++
+ @tool
+-def approve_and_disburse_loan(loan_id: int, amount: float = None):
+-    """Answers: 'Approve this loan and disburse today'"""
++def approve_and_disburse_loan(loan_id: int, amount: float = None, already_approved: bool = False):
++    """Answers: 'Approve this loan and disburse today'
++    With already_approved=True only the disbursement is done (finishing an earlier
++    call whose approval succeeded but whose disbursement failed)."""
+     today = get_fineract_today()
+     base_payload = {"dateFormat": "dd MMMM yyyy", "locale": "en"}
+ 
+     # Step 1: Approve
+-    print(f"[Tool] Approving Loan #{loan_id}...")
+-    approve_payload = {**base_payload, "approvedOnDate": today, "note": "AI Approved"}
+-    approval = fineract_client.execute_post(f"loans/{loan_id}?command=approve", approve_payload)
+-    if "error" in approval: return approval
++    if not already_approved:
++        print(f"[Tool] Approving Loan #{loan_id}...")
++        approve_payload = {**base_payload, "approvedOnDate": today, "note": "AI Approved"}
++        approval = fineract_client.execute_post(f"loans/{loan_id}?command=approve", approve_payload)
++        if "error" in approval: return approval
+ 
+     # Step 2: Disburse
+     print(f"[Tool] Disbursing Loan #{loan_id}...")
+     disburse_payload = {**base_payload, "actualDisbursementDate": today}
+     if amount: disburse_payload["transactionAmount"] = amount
+ 
+-    return fineract_client.execute_post(f"loans/{loan_id}?command=disburse", disburse_payload)
++    disbursal = fineract_client.execute_post(f"loans/{loan_id}?command=disburse", disburse_payload)
++    if "error" not in disbursal:
++        return disbursal
++    # A timeout or server error can follow a disbursement Fineract did make, so read
++    # the loan's status instead of assuming it is still 'Approved'
++    status = _loan_status(loan_id)
++    if status == "Active":
++        return {"loanId": loan_id, "status": status,
++                "note": f"The disbursement call returned an error ({disbursal['error']}), but loan {loan_id} "
++                        "is now Active, so it was disbursed."}
++    if status is None:
++        return {
++            **disbursal,
++            "error": f"The disbursement of loan {loan_id} failed: {disbursal['error']} Its current status could "
++                     "not be read, so check it with get_loan_details before calling this tool again.",
++        }
++    if not already_approved and status == "Approved":
++        # The approval stays: say so, or the agent reports a plain failure for a loan that changed state
++        return {
++            **disbursal,
++            "error": f"Loan {loan_id} was approved, but the disbursement failed: {disbursal['error']} "
++                     "The loan is now 'Approved'. Fix the cause and call this tool again to disburse it.",
++        }
++    return disbursal
+ 
+ @tool
+ def reject_loan_application(loan_id: int, note: str = "Rejected via AI Agent due to risk profile"):
+diff --git a/python/tools/domains/savings.py b/python/tools/domains/savings.py
+index ea95111..1ea03e7 100644
+--- a/python/tools/domains/savings.py
++++ b/python/tools/domains/savings.py
+@@ -44,21 +44,53 @@ def create_savings_account(client_id: int, product_id: int = 1):
+     }
+     return fineract_client.execute_post("savingsaccounts", payload)
+ 
++def _savings_status(account_id: int):
++    """The account's status as Fineract reports it now, or None if it can't be read."""
++    account = fineract_client.execute_get(f"savingsaccounts/{account_id}")
++    if not isinstance(account, dict) or "error" in account:
++        return None
++    return account.get("status", {}).get("value")
++
+ @tool
+-def approve_and_activate_savings(account_id: int):
+-    """Answers: 'Approve and activate this pending savings account'"""
++def approve_and_activate_savings(account_id: int, already_approved: bool = False):
++    """Answers: 'Approve and activate this pending savings account'
++    With already_approved=True only the activation is done (finishing an earlier
++    call whose approval succeeded but whose activation failed)."""
+     print(f"[Tool] Approving & Activating Savings Account #{account_id}...")
+     today = get_fineract_today()
+     base_payload = {"dateFormat": "dd MMMM yyyy", "locale": "en"}
+ 
+     # Step 1: Approve
+-    approve_payload = {**base_payload, "approvedOnDate": today}
+-    approval = fineract_client.execute_post(f"savingsaccounts/{account_id}?command=approve", approve_payload)
+-    if "error" in approval: return approval
++    if not already_approved:
++        approve_payload = {**base_payload, "approvedOnDate": today}
++        approval = fineract_client.execute_post(f"savingsaccounts/{account_id}?command=approve", approve_payload)
++        if "error" in approval: return approval
+ 
+     # Step 2: Activate
+     activate_payload = {**base_payload, "activatedOnDate": today}
+-    return fineract_client.execute_post(f"savingsaccounts/{account_id}?command=activate", activate_payload)
++    activation = fineract_client.execute_post(f"savingsaccounts/{account_id}?command=activate", activate_payload)
++    if "error" not in activation:
++        return activation
++    # A timeout or server error can follow an activation Fineract did make, so read
++    # the account's status instead of assuming it is still 'Approved'
++    status = _savings_status(account_id)
++    if status == "Active":
++        return {"savingsId": account_id, "status": status,
++                "note": f"The activation call returned an error ({activation['error']}), but savings account "
++                        f"{account_id} is now Active, so it was activated."}
++    if status is None:
++        return {
++            **activation,
++            "error": f"The activation of savings account {account_id} failed: {activation['error']} Its current "
++                     "status could not be read, so check it with get_savings_account before calling this tool again.",
++        }
++    if not already_approved and status == "Approved":
++        return {
++            **activation,
++            "error": f"Savings account {account_id} was approved, but the activation failed: {activation['error']} "
++                     "The account is now 'Approved'. Fix the cause and call this tool again to activate it.",
++        }
++    return activation
+ 
+ @tool
+ def close_savings_account(account_id: int):

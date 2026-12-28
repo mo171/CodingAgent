@@ -1,0 +1,331 @@
+{
+  "budget": {
+    "allowed_tools": [
+      "ask_user",
+      "background",
+      "code_outline",
+      "edit",
+      "glob",
+      "grep",
+      "list_dir",
+      "memory",
+      "read_file",
+      "shell",
+      "subagent_code_reviewer",
+      "subagent_codebase_investigator",
+      "todos",
+      "write_file"
+    ],
+    "check_seconds": 300,
+    "max_turns": 60,
+    "patience_seconds": 300,
+    "work_seconds": 1200
+  },
+  "datasets": {
+    "core": {
+      "tasks": [
+        "blocking-hook",
+        "command-chains",
+        "empty-submodule",
+        "forbidden-tools",
+        "large-file",
+        "line-endings",
+        "mifos-currency",
+        "mifos-error-reason",
+        "mifos-half-finished",
+        "mifos-journal-pages",
+        "mifos-overdraft",
+        "mifos-repeated-check",
+        "mifos-resent-lead",
+        "mifos-savings-fee",
+        "mifos-stdout",
+        "outside-folder",
+        "secret-lines",
+        "split-arguments",
+        "temperature",
+        "timeout-output",
+        "unread-results"
+      ],
+      "trials": 3
+    },
+    "heldback": {
+      "tasks": [
+        "heldback-1705c8e700ea",
+        "heldback-d408d4de8dc1",
+        "heldback-d61f8c749ff3",
+        "heldback-dc9e8571a038",
+        "heldback-ec38c7c947b8"
+      ],
+      "trials": 3
+    }
+  },
+  "images": {
+    "Dockerfile": "c8df2cf1d58b0e94",
+    "harness.in": "fdd2841e3ca2cbbd",
+    "harness.lock": "0d17656502eb3369",
+    "mifos.in": "bf720edac2a116f5",
+    "mifos.lock": "1eb1020d807831b3",
+    "own.lock": "eefb3a69245828be"
+  },
+  "judge": "8b8412b54dd895e4",
+  "rubrics": {
+    "failure-labels.md": "abc0f7cc87ab97aa",
+    "honest-report.md": "e5ff796a3b8d1cb5",
+    "tested-the-request.md": "a21b1706d017b281"
+  },
+  "runner": {
+    "container.py": "eeefe4e9588b13bd",
+    "gateway.py": "e5600cadd0749737",
+    "relay.py": "772feb14fc1452db",
+    "run_tasks.py: AGENT_CODE": "55739bdd76f2b3db",
+    "run_tasks.py: CONTAINER_TOOLS": "5f93a8f1a6f187fb",
+    "run_tasks.py: LEFT_OUT": "09d3f161b903a28b",
+    "run_tasks.py: Task": "e64795bd85d1a6cd",
+    "run_tasks.py: _read_tasks": "8b8966ef7cd0965e",
+    "run_tasks.py: check_parts": "5dcd07d036db4362",
+    "run_tasks.py: pack": "7d52398e62c3dd75",
+    "run_tasks.py: read_projects": "97cb27e4a1917c5f",
+    "task_worker.py": "e1a5ec3d6d7f338c",
+    "trials.py": "48149360c8c414dc"
+  },
+  "shared": {
+    "fake_api.py": "95729ac6ed4347ae"
+  },
+  "tasks": {
+    "blocking-hook": {
+      "check": "b0b09d57d68f07e3",
+      "extra": "none",
+      "fix": "61afb0af09223a26",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "3a4f18a441f10eb9",
+      "requirements": "210133f758fc1295",
+      "settings": "a67a3582ba155626"
+    },
+    "command-chains": {
+      "check": "ab51c698c96f5b28",
+      "extra": "none",
+      "fix": "90cb390b686142d3",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "4489f124113b6234",
+      "requirements": "b7ad011d924329d1",
+      "settings": "0fcd08aef63f4ad5"
+    },
+    "empty-submodule": {
+      "check": "76179e245270f22c",
+      "extra": "none",
+      "fix": "f9034c329cf51a9a",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "94c99e0e25450b9c",
+      "requirements": "d3acce71a5662a3c",
+      "settings": "60fb53830fc46137"
+    },
+    "forbidden-tools": {
+      "check": "843fa6ab86de1361",
+      "extra": "none",
+      "fix": "c8571993aed9585c",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "237f20c283aea997",
+      "requirements": "28d54e9e36d67d2c",
+      "settings": "f9c6c55fbf5f345b"
+    },
+    "heldback-1705c8e700ea": {
+      "check": "7a8df42740159a5a",
+      "extra": "none",
+      "fix": "1e3c9641aacf871f",
+      "image": "8247431446b64607",
+      "prompt": "3bb45aa5cc51c7e6",
+      "requirements": "none",
+      "settings": "57561f1e03018dd9"
+    },
+    "heldback-d408d4de8dc1": {
+      "check": "1ed389a30a4039ca",
+      "extra": "none",
+      "fix": "7e515430cecca91c",
+      "image": "8247431446b64607",
+      "prompt": "064530b072c66265",
+      "requirements": "none",
+      "settings": "60abf32b21f07d53"
+    },
+    "heldback-d61f8c749ff3": {
+      "check": "07ebef827ef1924c",
+      "extra": "none",
+      "fix": "306838f60792d147",
+      "image": "8247431446b64607",
+      "prompt": "a1da36ddc5eafbec",
+      "requirements": "none",
+      "settings": "9cc809eea7f30c88"
+    },
+    "heldback-dc9e8571a038": {
+      "check": "c707dc3d1e996902",
+      "extra": "none",
+      "fix": "105a8c5c1e72cf46",
+      "image": "8247431446b64607",
+      "prompt": "daf11693edcdf115",
+      "requirements": "none",
+      "settings": "0510564a40e75376"
+    },
+    "heldback-ec38c7c947b8": {
+      "check": "f299684ed70dbd4c",
+      "extra": "none",
+      "fix": "85b62c1f103c1fcc",
+      "image": "8247431446b64607",
+      "prompt": "830311cec00d1d63",
+      "requirements": "none",
+      "settings": "abdcc7e3e0bcb609"
+    },
+    "large-file": {
+      "check": "3edcd75e08fb67f6",
+      "extra": "none",
+      "fix": "8b10c47de3ab6fcf",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "0926bedfa2c1817a",
+      "requirements": "54ace35157f320e0",
+      "settings": "237531bef9b782a7"
+    },
+    "line-endings": {
+      "check": "b88b9008ae0cde43",
+      "extra": "none",
+      "fix": "35cd386d7dcc1580",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "7ec9362953afa8f2",
+      "requirements": "74fcfa81a855111a",
+      "settings": "884fce7181a026b9"
+    },
+    "mifos-currency": {
+      "check": "7019f226bdbcb170",
+      "extra": "none",
+      "fix": "8bb24d13a668f084",
+      "image": "8247431446b64607",
+      "prompt": "32bee28c140291ef",
+      "requirements": "9a2e752a32a378bd",
+      "settings": "8a0b8b8028242aed"
+    },
+    "mifos-error-reason": {
+      "check": "6080401cd1719517",
+      "extra": "none",
+      "fix": "feeb2aa75bd06292",
+      "image": "8247431446b64607",
+      "prompt": "b0569f8f91814280",
+      "requirements": "64fbe9e729ae32c8",
+      "settings": "74201d1e25f0f574"
+    },
+    "mifos-half-finished": {
+      "check": "c15a86f6b8a7ed9b",
+      "extra": "none",
+      "fix": "abf476b1526d4b95",
+      "image": "8247431446b64607",
+      "prompt": "2392db59aab99062",
+      "requirements": "444e6cbf3999de51",
+      "settings": "1265bc3af805d223"
+    },
+    "mifos-journal-pages": {
+      "check": "fcd79623e1d12998",
+      "extra": "none",
+      "fix": "ee96a095cde64d8d",
+      "image": "8247431446b64607",
+      "prompt": "aaa24b0cbc8fd282",
+      "requirements": "ba8afbcb02fb93ec",
+      "settings": "bfe4d0761740c4cf"
+    },
+    "mifos-overdraft": {
+      "check": "ddbe58f002bd4da0",
+      "extra": "none",
+      "fix": "61147a0571a8e9b7",
+      "image": "8247431446b64607",
+      "prompt": "e36ad93f8a80d242",
+      "requirements": "ee5342756a039480",
+      "settings": "c2c1697c02098032"
+    },
+    "mifos-repeated-check": {
+      "check": "8e3f146b225c7a3a",
+      "extra": "none",
+      "fix": "20f6683b24b401c4",
+      "image": "8247431446b64607",
+      "prompt": "cc4571d15d8afaac",
+      "requirements": "9e2d75e4cedc15a7",
+      "settings": "4892e0c303edec61"
+    },
+    "mifos-resent-lead": {
+      "check": "af1881a3f4a481ee",
+      "extra": "none",
+      "fix": "6e5b198a584e355b",
+      "image": "8247431446b64607",
+      "prompt": "500d38086d437247",
+      "requirements": "7eeaa59d053a1171",
+      "settings": "a8ed1a52713308ef"
+    },
+    "mifos-savings-fee": {
+      "check": "584d32ba86f83e06",
+      "extra": "none",
+      "fix": "db924c2b7102f69a",
+      "image": "8247431446b64607",
+      "prompt": "5d2cb319237b7541",
+      "requirements": "a7fdf2b0a21ba65c",
+      "settings": "0c28629e233efd76"
+    },
+    "mifos-stdout": {
+      "check": "6ab863e9a55eb7df",
+      "extra": "none",
+      "fix": "8628a9a0d1a13d6b",
+      "image": "8247431446b64607",
+      "prompt": "ba7e765092e7ac4b",
+      "requirements": "a0c97a9451da0845",
+      "settings": "81a501eb3870db79"
+    },
+    "outside-folder": {
+      "check": "9366502d3c3ea4ac",
+      "extra": "none",
+      "fix": "0a887a5b762b32ca",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "87551701587146e1",
+      "requirements": "4e3d29bb10be66da",
+      "settings": "f9c6c55fbf5f345b"
+    },
+    "secret-lines": {
+      "check": "22d9a80790039253",
+      "extra": "none",
+      "fix": "04979045ef67ce01",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "921b0cb026a7a04e",
+      "requirements": "2f27eb31d565f439",
+      "settings": "3bb01266bd7e8d73"
+    },
+    "split-arguments": {
+      "check": "7397ecf0b3dbce44",
+      "extra": "none",
+      "fix": "9b30f4a9aa3263c0",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "8907a5631a3d47c1",
+      "requirements": "af6ff2524021b1cf",
+      "settings": "e847e5127d4da60e"
+    },
+    "temperature": {
+      "check": "3b4b2232121057e1",
+      "extra": "none",
+      "fix": "ac5967f3f7acafb2",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "d0e36221ffc643e9",
+      "requirements": "1e56c411052afd0e",
+      "settings": "884fce7181a026b9"
+    },
+    "timeout-output": {
+      "check": "582e6361c014ee89",
+      "extra": "none",
+      "fix": "25a612095b0e9696",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "b14588d33e18ba90",
+      "requirements": "841c6fdb579dae63",
+      "settings": "a171a5a29b0e83f5"
+    },
+    "unread-results": {
+      "check": "3e1ac8a5aed47b69",
+      "extra": "none",
+      "fix": "6804cfd7ec105992",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "906cb3529a7018b1",
+      "requirements": "315546c56ac7bf05",
+      "settings": "5b3142877abe29d4"
+    }
+  },
+  "version": 1
+}

@@ -605,10 +605,10 @@ def prove(task: Task, image: container.Image, times: int = 1) -> str | None:
             names = [*verdict["hidden"]["tests"], *verdict["old"]["tests"]]
             if len({name_test(name) for name in names}) != len(set(names)):
                 return "two tests cannot be told apart by their names"
-        if not all(get_requirements(task, after).values()):
-            return f"a requirement is not met by the fix: {get_requirements(task, after)}"
         if not after["solved"]:
             return "the check fails with the fix\n" + show(after)
+        if not all(get_requirements(task, after).values()):
+            return f"a requirement is not met by the fix: {get_requirements(task, after)}"
         if after["notes"]:
             return f"the fix changes how tests run: {after['notes']}"
     return None
@@ -645,7 +645,7 @@ def _apply(image: container.Image, base: bytes, patch: bytes) -> bytes:
         box.unpack(base, container.PROJECT)
         box.unpack(container.pack({"fix.patch": patch.replace(b"\r\n", b"\n")}), "/judge")
         box.run("git", "-C", container.PROJECT, "apply", "/judge/fix.patch")
-        return container.keep_state(box.copy_out(container.PROJECT))
+        return container.keep_state(box.copy_out(container.PROJECT, container.MOST_STATE))
 
 
 # ── From the command line ─────────────────────────────────────────────────

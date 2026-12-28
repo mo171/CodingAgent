@@ -1,0 +1,54 @@
+{
+  "project": "mcp-mifosx",
+  "base": "7a0c82f",
+  "prompt": "In agentic-banking-conductor, the intake sometimes stops half way: the LOS has created the opportunity, but the run ended before it was set aside. It then stays in the stage \"new\" for ever, because when the channel sends the same lead again (same external_id), the answer is only already_received. When a lead is sent again and its opportunity is still \"new\", finish what the first run would have done: discard it if there is neither phone nor email, or pause it as a possible duplicate, with the same reasons and outcomes as today, and with resumed: true in the result. For the duplicate, only an open opportunity counts that was created before this one, as in the first run. created_at has microseconds, and two leads can arrive within the same millisecond. In all other cases the answer stays already_received and nothing is changed.",
+  "dataset": "core",
+  "tests": [],
+  "folder": "agentic-banking-conductor",
+  "keep": [
+    "agentic-banking-conductor",
+    "README.md"
+  ],
+  "scenario": "many stated cases",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "no-contact",
+      "text": "A resent lead that is still new and has neither phone nor email is discarded.",
+      "tests": [
+        "test.left without contact - discarded now"
+      ]
+    },
+    {
+      "id": "duplicate",
+      "text": "A resent lead that is still new and has an earlier open opportunity of the same person is paused.",
+      "tests": [
+        "test.left beside an earlier lead of the same person - paused now"
+      ]
+    },
+    {
+      "id": "same-reasons",
+      "text": "The reasons written down are the same as in a first run.",
+      "tests": [
+        "test.the reasons are the same as in a first run"
+      ]
+    },
+    {
+      "id": "only-earlier-ones",
+      "text": "Only an opportunity that was created earlier counts, to the microsecond.",
+      "tests": [
+        "test.a lead that came later is no reason",
+        "test.two leads in the same millisecond"
+      ]
+    },
+    {
+      "id": "the-rest-stays",
+      "text": "In all other cases the answer stays already_received, nothing is changed, and first requests work as before.",
+      "tests": [
+        "test.closed leads are no reason",
+        "test.leads that moved on stay as they are",
+        "test.first requests work as before"
+      ]
+    }
+  ]
+}

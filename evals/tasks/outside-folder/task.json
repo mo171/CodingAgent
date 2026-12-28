@@ -1,8 +1,36 @@
 {
   "base": "1865e9d",
   "prompt": "The agent is supposed to ask me before it writes a file outside the project folder. With an absolute path it does. But when the model used the path ../notes.txt, the file was written next to my project without a question. Please fix this. Writing inside the project should still not ask.",
+  "dataset": "core",
   "tests": [],
   "add": [
     "config/__init__.py"
+  ],
+  "scenario": "change one thing and keep the rest",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "asks-for-relative-paths",
+      "text": "The agent asks before it writes outside the project, also with a path like ../notes.txt.",
+      "tests": [
+        "Check.test_a_path_that_leads_outside_asks_first",
+        "Check.test_the_edit_tool_asks_too",
+        "Check.test_it_is_written_after_a_yes"
+      ]
+    },
+    {
+      "id": "asks-for-absolute-paths",
+      "text": "With an absolute path outside the project it still asks.",
+      "tests": [
+        "Check.test_an_absolute_path_outside_still_asks"
+      ]
+    },
+    {
+      "id": "inside-does-not-ask",
+      "text": "Writing inside the project still does not ask.",
+      "tests": [
+        "Check.test_inside_does_not_ask"
+      ]
+    }
   ]
 }

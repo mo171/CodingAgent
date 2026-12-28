@@ -226,6 +226,16 @@ shutil.rmtree("/work/project", ignore_errors=True)
         self.assertEqual((broken / "meta.json").read_text(), "{}")
 
 
+    def test_a_task_is_proved_with_its_fix(self):
+        fix = "--- a/calc.py\n+++ b/calc.py\n@@ -1,2 +1,2 @@\n def add(a, b):\n-    return a - b\n+    return {}\n"
+        file = self.top / "tasks" / "add" / "fix.patch"
+        for code, problem in (("a + b", None), ("a * b", "the check fails with the fix")):
+            with self.subTest(code):
+                file.write_text(fix.format(code))
+                found = trials.prove(self.task, self.image)
+                self.assertEqual(found and found.splitlines()[0], problem)
+
+
 @unittest.skipUnless(DOCKER, "no Docker with Linux containers")
 class IsolationTests(unittest.TestCase):
     def test_what_a_container_can_reach(self):

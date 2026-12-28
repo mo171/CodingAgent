@@ -1,0 +1,55 @@
+{
+  "project": "mcp-mifosx",
+  "base": "66d69f2",
+  "prompt": "When Fineract refuses a request, the client in agent-skill/mifos-agent only says \"The request was invalid. This typically will happen due to validation errors which are provided.\" That does not help. Fineract sends the real reasons in the list \"errors\" of its answer, for example that the lastname is mandatory. The text of an entry is in its developerMessage, or else in its defaultUserMessage. Please report those, all of them and in their order. Only if there is no usable reason in the list, use the general message as today. Broken answers must not crash it.",
+  "dataset": "core",
+  "tests": [
+    "tests/test_customer_service_advisor.py"
+  ],
+  "folder": "agent-skill",
+  "test_command": [
+    "python",
+    "-m",
+    "pytest",
+    "-q",
+    "-p",
+    "no:cacheprovider"
+  ],
+  "keep": [
+    "agent-skill",
+    "README.md"
+  ],
+  "scenario": "many stated cases",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "all-reasons-in-order",
+      "text": "All reasons from the list are reported, in their order.",
+      "tests": [
+        "Check.test_all_reasons_are_told_in_their_order"
+      ]
+    },
+    {
+      "id": "developer-message-first",
+      "text": "The text of an entry is its developerMessage, or else its defaultUserMessage.",
+      "tests": [
+        "Check.test_the_developer_message_of_an_entry_comes_first"
+      ]
+    },
+    {
+      "id": "general-message-otherwise",
+      "text": "If the list has no usable reason, the general message is used as today.",
+      "tests": [
+        "Check.test_the_general_message_if_there_is_no_reason"
+      ]
+    },
+    {
+      "id": "broken-answers",
+      "text": "Broken answers do not crash it, and a broken entry does not hide the other reasons.",
+      "tests": [
+        "Check.test_broken_answers_do_not_crash_it",
+        "Check.test_a_broken_entry_does_not_hide_the_others"
+      ]
+    }
+  ]
+}

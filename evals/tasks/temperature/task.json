@@ -1,8 +1,29 @@
 {
   "base": "1865e9d",
   "prompt": "I set temperature = 0 under [model] in config.toml, but the answers still vary a lot, as if the setting did nothing. Also, /config shows the name of the model where the temperature should be. Please fix both.",
+  "dataset": "core",
   "tests": [],
   "add": [
     "config/__init__.py"
+  ],
+  "scenario": "several affected places",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "setting-is-used",
+      "text": "The temperature from config.toml is sent to the model, also if it is 0.",
+      "tests": [
+        "Check.test_the_setting_is_sent_to_the_model",
+        "Check.test_zero_is_sent_too"
+      ]
+    },
+    {
+      "id": "config-shows-it",
+      "text": "/config shows the temperature and the name of the model, each in its place.",
+      "tests": [
+        "Check.test_config_shows_the_temperature",
+        "Check.test_another_model_keeps_the_temperature"
+      ]
+    }
   ]
 }

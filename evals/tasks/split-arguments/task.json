@@ -1,8 +1,28 @@
 {
   "base": "1865e9d",
   "prompt": "With one of my model providers every tool call fails with \"Parameter 'path': Field required\", although the model did send a path. That provider streams the arguments of a tool call in several small pieces. With providers that send them in one piece everything works. Please fix it.",
+  "dataset": "core",
   "tests": [],
   "add": [
     "config/__init__.py"
+  ],
+  "scenario": "misleading symptom",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "pieces-are-joined",
+      "text": "Tool calls work when the provider streams their arguments in several pieces.",
+      "tests": [
+        "Check.test_arguments_in_pieces",
+        "Check.test_two_calls_in_pieces"
+      ]
+    },
+    {
+      "id": "one-piece-still-works",
+      "text": "Tool calls that come in one piece still work.",
+      "tests": [
+        "Check.test_arguments_in_one_piece"
+      ]
+    }
   ]
 }

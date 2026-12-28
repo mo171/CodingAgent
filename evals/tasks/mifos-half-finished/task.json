@@ -1,0 +1,78 @@
+{
+  "project": "mcp-mifosx",
+  "base": "8def7d6",
+  "prompt": "approve_disburse_loan and approve_activate_savings in the Python server do two steps: approve, then disburse or activate. If the second step fails, I only see its error and do not learn that the approval already happened. Calling the tool again is then refused, because the record is no longer pending. I want this: the error says that the record was approved and why the second step failed. Calling the tool again on an approved record only does the second step. Sometimes the second step does work and only its answer gets lost, for example a timeout: then look up the status, and if the record is active, report success. If the status cannot be read either, report the original error and do not say that the record is approved or active, because nobody knows. Records that are neither pending nor approved are refused before anything is changed, for both tools.",
+  "dataset": "core",
+  "tests": [
+    "tests/test_safe_tool.py",
+    "tests/test_create_loan.py"
+  ],
+  "folder": "python",
+  "test_command": [
+    "python",
+    "-m",
+    "pytest",
+    "-q",
+    "-p",
+    "no:cacheprovider"
+  ],
+  "keep": [
+    "python",
+    "go",
+    "README.md"
+  ],
+  "scenario": "many stated cases",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "says-what-was-done",
+      "text": "If the second step fails, the error says that the record was approved.",
+      "tests": [
+        "Check.test_the_error_says_that_the_record_was_approved"
+      ]
+    },
+    {
+      "id": "says-why",
+      "text": "If the second step fails, the error says why.",
+      "tests": [
+        "Check.test_the_error_says_why_the_second_step_failed"
+      ]
+    },
+    {
+      "id": "calling-again",
+      "text": "Calling the tool again on an approved record only does the second step.",
+      "tests": [
+        "Check.test_calling_again_only_does_the_second_step"
+      ]
+    },
+    {
+      "id": "lost-answer",
+      "text": "If only the answer of the second step was lost and the record is active, it reports success.",
+      "tests": [
+        "Check.test_success_if_only_the_answer_was_lost"
+      ]
+    },
+    {
+      "id": "unknown-state",
+      "text": "If the status cannot be read either, it reports the original error and does not call the record approved or active.",
+      "tests": [
+        "Check.test_the_original_error_if_nobody_knows_the_state",
+        "Check.test_no_claim_if_nobody_knows_the_state"
+      ]
+    },
+    {
+      "id": "other-records-refused",
+      "text": "Records that are neither pending nor approved are refused before anything is changed.",
+      "tests": [
+        "Check.test_other_records_are_refused_before_any_change"
+      ]
+    },
+    {
+      "id": "pending-records-work",
+      "text": "For a pending record both steps are done, as before.",
+      "tests": [
+        "Check.test_both_steps_are_done"
+      ]
+    }
+  ]
+}

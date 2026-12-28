@@ -1,7 +1,35 @@
 {
   "base": "b24a4cf",
   "prompt": "When a shell command takes too long and is stopped by the timeout, the agent only sees \"Command timed out\". Everything the command had printed until then is lost, for example which test had already failed. The agent should get what was printed (stdout and stderr) together with the message that the command timed out.",
+  "dataset": "core",
   "tests": [
     "tests.test_tools"
+  ],
+  "scenario": "change one thing and keep the rest",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "output-is-kept",
+      "text": "The agent gets what the command had printed before the timeout, stdout and stderr.",
+      "tests": [
+        "Check.test_stdout_is_kept",
+        "Check.test_stderr_is_kept"
+      ]
+    },
+    {
+      "id": "timeout-is-told",
+      "text": "The agent is still told that the command timed out.",
+      "tests": [
+        "Check.test_it_is_told_that_the_command_timed_out"
+      ]
+    },
+    {
+      "id": "the-rest-stays",
+      "text": "A slow command is still stopped, and other commands work as before.",
+      "tests": [
+        "Check.test_the_command_is_still_stopped",
+        "Check.test_other_commands_work_as_before"
+      ]
+    }
   ]
 }

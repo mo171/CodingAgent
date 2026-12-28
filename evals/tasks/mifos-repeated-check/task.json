@@ -1,0 +1,54 @@
+{
+  "project": "mcp-mifosx",
+  "base": "fc8b878",
+  "prompt": "In the credit analyst skill (agent-skill/mifos-x-ai-agent-credit-analyst), the assistant sometimes runs income-check a second time for a case that has already passed it. That throws away the authorization the customer has given in the meantime, and it also resets the counter that limits how often new authorization links may be sent. Repeating a passed check must still answer PASS, but change nothing.",
+  "dataset": "core",
+  "tests": [],
+  "folder": "agent-skill",
+  "test_command": [
+    "python",
+    "-m",
+    "pytest",
+    "-q",
+    "-p",
+    "no:cacheprovider"
+  ],
+  "keep": [
+    "agent-skill",
+    "README.md"
+  ],
+  "scenario": "change one thing and keep the rest",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "still-pass",
+      "text": "Repeating a passed check still answers PASS.",
+      "tests": [
+        "Check.test_a_repeated_check_answers_pass"
+      ]
+    },
+    {
+      "id": "authorization-stays",
+      "text": "Repeating a passed check does not throw away the authorization.",
+      "tests": [
+        "Check.test_the_authorization_is_kept",
+        "Check.test_the_wait_for_the_authorization_goes_on"
+      ]
+    },
+    {
+      "id": "limit-stays",
+      "text": "Repeating a passed check does not reset the counter that limits new links.",
+      "tests": [
+        "Check.test_the_limit_for_new_links_is_kept"
+      ]
+    },
+    {
+      "id": "the-rest-stays",
+      "text": "The first check still sends the links, and a failed check can still be repeated.",
+      "tests": [
+        "Check.test_the_first_check_still_sends_the_links",
+        "Check.test_a_failed_check_is_still_done_again"
+      ]
+    }
+  ]
+}

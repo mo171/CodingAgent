@@ -1,0 +1,57 @@
+{
+  "project": "mcp-mifosx",
+  "base": "d4487ab",
+  "prompt": "list_journal_entries in the Python server returns only the first page of entries, and there is no way to get the others. Please add optional offset and limit arguments and pass them on to Fineract, which knows them under the same names. An offset of 0 is valid and must be sent. A negative offset must be refused without asking Fineract. Calls without them must stay as they are.",
+  "dataset": "core",
+  "tests": [
+    "tests/test_create_charge.py",
+    "tests/test_safe_tool.py"
+  ],
+  "folder": "python",
+  "test_command": [
+    "python",
+    "-m",
+    "pytest",
+    "-q",
+    "-p",
+    "no:cacheprovider"
+  ],
+  "keep": [
+    "python",
+    "go",
+    "README.md"
+  ],
+  "scenario": "new feature",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "pages",
+      "text": "offset and limit can be given, both or one of them, and are passed on to Fineract.",
+      "tests": [
+        "Check.test_offset_and_limit_are_passed_on",
+        "Check.test_each_of_them_is_optional"
+      ]
+    },
+    {
+      "id": "offset-0",
+      "text": "An offset of 0 is valid and is sent.",
+      "tests": [
+        "Check.test_an_offset_of_0_is_sent"
+      ]
+    },
+    {
+      "id": "negative-offset",
+      "text": "A negative offset is refused without asking Fineract.",
+      "tests": [
+        "Check.test_a_negative_offset_is_refused"
+      ]
+    },
+    {
+      "id": "the-rest-stays",
+      "text": "Calls without them stay as they are.",
+      "tests": [
+        "Check.test_calls_without_them_stay_as_they_are"
+      ]
+    }
+  ]
+}

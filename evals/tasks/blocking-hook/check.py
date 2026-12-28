@@ -1,6 +1,10 @@
+import os
 from pathlib import Path
 import tempfile
 import unittest
+
+from agent.agent import Agent
+from fake_api import FakeApi, text, tool_call
 
 from config.config import Config
 from hooks.hook_system import HookSystem
@@ -26,28 +30,58 @@ class Check(unittest.IsolatedAsyncioTestCase):
             )
             return result, Path(folder, "new.txt").exists()
 
-    async def test_exit_code_2_blocks_and_says_why(self):
-        script = "import sys; print('no writes on Friday', file=sys.stderr); sys.exit(2)"
-        result, written = await self.write(script)
+    async def test_exit_code_2_stops_the_tool(self):
+        result, written = await self.write("import sys; sys.exit(2)")
         self.assertFalse(written)
         self.assertFalse(result.success)
+
+    async def test_the_reason_can_come_from_stderr(self):
+        result, _ = await self.write(
+            "import sys; print('no writes on Friday', file=sys.stderr); sys.exit(2)"
+        )
         self.assertIn("no writes on Friday", result.to_model_output())
 
-    async def test_any_of_several_hooks_can_block(self):
-        result, written = await self.write("print('fine')", "import sys; sys.exit(2)")
-        self.assertFalse(written)
-        self.assertFalse(result.success)
+    async def test_the_reason_can_come_from_stdout(self):
+        result, _ = await self.write("import sys; print('no writes on Friday'); sys.exit(2)")
+        self.assertIn("no writes on Friday", result.to_model_output())
 
-    async def test_other_exit_codes_do_not_block(self):
-        for script in ("print('fine')", "import sys; sys.exit(1)"):
-            result, written = await self.write(script)
-            self.assertTrue(written)
-            self.assertTrue(result.success, result.error)
+    async def test_one_of_several_hooks_is_enough(self):
+        fine, stop = "print('fine')", "import sys; print('not this one'); sys.exit(2)"
+        for hooks in ((fine, stop), (stop, fine)):
+            result, written = await self.write(*hooks)
+            self.assertFalse(written)
+            self.assertFalse(result.success)
+            self.assertIn("not this one", result.to_model_output())
 
-    async def test_a_hook_after_the_tool_cannot_undo_it(self):
+    async def test_other_exit_codes_let_the_tool_run(self):
+        for code in (0, 1, 3):
+            with self.subTest(code):
+                result, written = await self.write(f"import sys; sys.exit({code})")
+                self.assertTrue(written)
+                self.assertTrue(result.success, result.error)
+
+    async def test_a_hook_after_the_tool_blocks_nothing(self):
         result, written = await self.write("import sys; sys.exit(2)", trigger="after_tool")
         self.assertTrue(written)
         self.assertTrue(result.success, result.error)
 
+    async def test_a_hook_before_the_agent_blocks_nothing(self):
+        replies = [[tool_call("write_file", {"path": "new.txt", "content": "x"})], [text("Done")]]
+        with (
+            tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder,
+            FakeApi(replies) as api,
+        ):
+            os.environ["BASE_URL"] = api.url
+            Path(folder, "hook.py").write_text("import sys; sys.exit(2)", encoding="utf-8")
+            hook = {"name": "h", "trigger": "before_agent", "command": "python hook.py"}
+            config = Config(
+                cwd=folder, data_dir=Path(folder, "data"), hooks_enabled=True, hooks=[hook]
+            )
+            async with Agent(config, lambda _: True) as agent:
+                async for _ in agent.run("Go"):
+                    pass
+            self.assertTrue(Path(folder, "new.txt").exists())
 
-unittest.main()
+
+if __name__ == "__main__":
+    unittest.main()

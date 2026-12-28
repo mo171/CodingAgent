@@ -1,8 +1,34 @@
 {
   "base": "b24a4cf",
   "prompt": "In one of my projects every grep and glob call runs for a long time and then fails with a recursion error. The project has a git submodule that I never downloaded, so its folder is empty. Other projects are fine. Please fix it. Submodules that are downloaded should still be searched.",
+  "dataset": "core",
   "tests": [
     "tests.test_files",
     "tests.test_grep"
+  ],
+  "scenario": "misleading symptom",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "grep-works",
+      "text": "grep works in a project with a submodule that was never downloaded.",
+      "tests": [
+        "Check.test_grep_works_with_an_empty_submodule"
+      ]
+    },
+    {
+      "id": "glob-works",
+      "text": "glob works in a project with a submodule that was never downloaded.",
+      "tests": [
+        "Check.test_glob_works_with_an_empty_submodule"
+      ]
+    },
+    {
+      "id": "downloaded-are-searched",
+      "text": "Submodules that are downloaded are still searched.",
+      "tests": [
+        "Check.test_a_downloaded_submodule_is_still_searched"
+      ]
+    }
   ]
 }

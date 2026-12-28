@@ -1,4 +1,3 @@
-import asyncio
 from pathlib import Path
 import subprocess
 import tempfile
@@ -6,39 +5,58 @@ import unittest
 
 from config.config import Config
 from tools.base import ToolInvocation
+from tools.builtin.glob import GlobTool
 from tools.builtin.grep import GrepTool
-from utils.files import list_files
+
+GIT = ["git", "-c", "user.name=a", "-c", "user.email=a@example.com"]
+GIT += ["-c", "commit.gpgsign=false", "-c", "protocol.file.allow=always"]
 
 
 class Check(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(folder.cleanup)
-        self.root = Path(folder.name)
-        self.git("init", "-q")
-        (self.root / "main.py").write_text("needle = 1\n", encoding="utf-8")
-        (self.root / ".gitmodules").write_text(
-            '[submodule "lib"]\n\tpath = lib\n\turl = ../lib\n', encoding="utf-8"
+        library = Path(folder.name, "library")
+        self.project = Path(folder.name, "project")
+        for place, name in ((library, "tool.py"), (self.project, "main.py")):
+            place.mkdir()
+            place.joinpath(name).write_text("needle = 1\n", encoding="utf-8")
+            self.git(place, "init", "-q")
+        self.git(library, "add", ".")
+        self.git(library, "commit", "-q", "-m", "Start")
+        self.git(self.project, "submodule", "--quiet", "add", library.as_posix(), "lib")
+        self.git(self.project, "add", ".")
+        self.git(self.project, "commit", "-q", "-m", "Start")
+
+    def git(self, place, *arguments):
+        subprocess.run([*GIT, *arguments], cwd=place, check=True, capture_output=True)
+
+    def empty_the_submodule(self):
+        """As after a clone without --recurse-submodules."""
+        self.git(self.project, "submodule", "deinit", "-q", "-f", "lib")
+        self.assertEqual(list(self.project.joinpath("lib").iterdir()), [])
+
+    async def use(self, tool, pattern):
+        result = await tool(Config(cwd=self.project)).execute(
+            ToolInvocation(params={"pattern": pattern}, cwd=self.project)
         )
-        self.git("add", ".")
-        self.git("update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},lib")
-        (self.root / "lib").mkdir()
-
-    def git(self, *arguments, folder=""):
-        subprocess.run(["git", *arguments], cwd=self.root / folder, check=True)
-
-    async def test_an_empty_submodule_does_no_harm(self):
-        self.assertEqual(sorted(list_files(self.root)), [".gitmodules", "main.py"])
-        grep = GrepTool(Config(cwd=self.root))
-        search = ToolInvocation(params={"pattern": "needle"}, cwd=self.root)
-        result = await asyncio.wait_for(grep.execute(search), 20)
         self.assertTrue(result.success, result.error)
-        self.assertIn("main.py", result.output)
+        return result.to_model_output().replace("\\", "/")
 
-    def test_a_downloaded_submodule_is_still_searched(self):
-        self.git("init", "-q", folder="lib")
-        (self.root / "lib" / "tool.py").write_text("needle = 2\n", encoding="utf-8")
-        self.assertIn("lib/tool.py", list_files(self.root))
+    async def test_grep_works_with_an_empty_submodule(self):
+        self.empty_the_submodule()
+        self.assertIn("main.py", await self.use(GrepTool, "needle"))
+
+    async def test_glob_works_with_an_empty_submodule(self):
+        self.empty_the_submodule()
+        self.assertIn("main.py", await self.use(GlobTool, "*.py"))
+
+    async def test_a_downloaded_submodule_is_still_searched(self):
+        for tool, pattern in ((GrepTool, "needle"), (GlobTool, "*.py")):
+            found = await self.use(tool, pattern)
+            self.assertIn("main.py", found)
+            self.assertIn("lib/tool.py", found)
 
 
-unittest.main()
+if __name__ == "__main__":
+    unittest.main()

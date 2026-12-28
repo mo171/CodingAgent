@@ -254,10 +254,12 @@ def git(project: Path, *arguments: str) -> bytes:
 
 
 def unpack(packed: Path, folder: Path) -> None:
-    # Early releases of Python 3.10 have no filter. In a container it is always there.
-    safe = {"filter": "tar"} if hasattr(tarfile, "tar_filter") else {}
     with tarfile.open(packed) as archive:
-        archive.extractall(folder, **safe)
+        # Links may lead anywhere, but no file is written outside of the folder. Early
+        # releases of Python 3.10 have no filters. In a container they are always there.
+        archive.extraction_filter = getattr(tarfile, "tar_filter", None)
+        for entry in archive:
+            archive.extract(entry, folder)
 
 
 def lay_out(order: dict[str, Any], project: Path) -> list[str]:

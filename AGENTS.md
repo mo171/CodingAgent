@@ -32,7 +32,11 @@ If that test fails after your change, use the owner. Do not add an exception to 
 
 ## Tests
 
-- `python -m unittest` runs everything, without a network or an API key. Finish with it.
+- `python -m unittest` runs everything, without a network or an API key. Finish with it. `python -m ci.run_tests` runs the
+  same tests in several processes, and proves that none was left out.
+- The numbers in `ci/numbers.json` (findings, copied blocks, coverage) may only get better. After an improvement,
+  `python -m ci.refresh` writes the new ones. It needs the packages of `ci/requirements.lock`.
+- A change in `evals/` can change what a score means. Read `evals/README.md` first.
 - `@open_fault(step)` marks a fault that is known and not fixed. When you fix it, remove the mark. Never add the
   mark to a test that used to pass.
 - A failure in `tests/test_random_runs.py` names a seed. Repeat it with `RANDOM_SEED=<seed>`.

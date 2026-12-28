@@ -536,6 +536,13 @@ class ChangelogTests(SuiteCase):
         self.put("CHANGELOG.md", ENTRY.format(version=1, affected="all"))
         self.assertIn("went back from 2 to 1", self.check()[0])
 
+    def test_another_number_of_trials_affects_a_task(self):
+        old = self.build()
+        core = old.datasets["core"]
+        new = replace(old, datasets=old.datasets | {"core": core | {"trials": 9}})
+        self.assertEqual(suite._find_changed_tasks(old, new), set(core["tasks"]))
+        self.assertEqual(suite._find_changed_tasks(old, old), set())
+
     def test_the_affected_tasks_are_the_real_ones(self):
         self.approve()
         self.put("tasks/a/check.py", "pass\n")

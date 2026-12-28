@@ -897,6 +897,22 @@ class BrokenTests(GatewayCase):
                     self.gateway.close_trial(self.token)
 
 
+class ReplyTests(unittest.TestCase):
+    """How the pieces of a reply become the record."""
+
+    def test_the_reason_stays_and_a_second_reply_is_not_mixed_in(self):
+        reply = gateway_module._Reply()
+        pieces = (
+            {"index": 0, "delta": {"content": "one"}, "finish_reason": "stop"},
+            {"index": 0, "delta": {}, "finish_reason": None},
+            {"index": 1, "delta": {"content": "OTHER"}, "finish_reason": "length"},
+        )
+        for choice in pieces:
+            reply.add({"choices": [choice]})
+        found = reply.as_dict()
+        self.assertEqual((found["text"], found["finish_reason"]), ("one", "stop"))
+
+
 class RecordTests(GatewayCase):
     def test_messages_are_written_once_and_before_their_use(self):
         self.start(whole())

@@ -218,6 +218,13 @@ test("adds", () => assert.equal(add(2, 3), 5));
                 self.assertFalse(verdict["solved"])
                 self.assertFalse(verdict["hidden"]["passed"])
 
+    def test_a_process_that_ends_with_an_error_has_not_passed(self):
+        """All tests passed, but something breaks at the very end."""
+        code = "import atexit, os\natexit.register(os._exit, 3)\n" + RIGHT
+        verdict = self.judge({"calc.py": code})
+        self.assertEqual(set(verdict["hidden"]["tests"].values()), {"passed"})
+        self.assertFalse(verdict["solved"])
+
     def test_tests_that_were_skipped_have_not_passed(self):
         code = "import unittest\nraise unittest.SkipTest('later')\n"
         self.assertFalse(self.judge({"calc.py": code})["solved"])

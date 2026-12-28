@@ -4,6 +4,8 @@ import ast
 import gzip
 import json
 import os
+from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import time
@@ -19,6 +21,23 @@ SPANS = "/api/public/otel"
 SCORES = "/api/public/scores"
 LOOK = "/api/public/v2/observations"
 NOW = 1_798_452_000 * 10**9
+
+
+def kill(program: subprocess.Popen, state: Path) -> None:
+    """On Windows the Python of a venv is a starter: the real one dies a moment later."""
+    program.kill()
+    program.wait()
+    for _ in range(500):
+        # Not Outbox.lock(): that would already start to repair the queue.
+        lock = sqlite3.connect(state / "exporter.lock", timeout=0)
+        try:
+            lock.execute("begin exclusive")
+            return
+        except sqlite3.OperationalError:
+            time.sleep(0.02)
+        finally:
+            lock.close()
+    raise AssertionError("The killed exporter still holds the queue")
 
 
 class FailureTests(MonitorTest):
@@ -240,8 +259,7 @@ class QueueTests(MonitorTest):
             other.stdout.readline()
             with self.assertRaises(AlreadyRunning):
                 self.start()
-            other.kill()
-            other.wait()
+            kill(other, self.folder / "state")
         self.start()
 
     def test_only_what_passed_the_gate_gets_in(self):
@@ -311,17 +329,40 @@ class UnitTests(MonitorTest):
 
 
 class ProcessTests(MonitorTest):
-    def test_a_growing_trial_is_there_within_seconds(self):
-        """The real program, next to a trial that does not know about it."""
-        env = {
+    def test_a_kill_between_storing_and_the_answer(self):
+        """What a busy computer does by chance, every time."""
+        main = TrialWriter(self.runs).agent()
+        main.call("Done.")
+        self.fake.plan.append(Failure(silent_after_storing=30, path=SPANS))
+        command = [sys.executable, "-m", "evals.monitor", "--watch", "--interval", "0.1"]
+        command += ["--runs-folder", str(self.runs), "--state", str(self.folder / "state")]
+        with subprocess.Popen(
+            command, cwd=ROOT, env=self.get_env(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+        ) as program:
+            self.addCleanup(program.kill)
+            self.wait_for(1)
+            kill(program, self.folder / "state")
+        watcher = self.start()
+        self.assertEqual(self.outbox.waiting("spans"), 1)
+        main.trial.end()
+        self.assertTrue(watcher.run_once())
+        self.assertEqual(self.names(), ["model call", "agent"])
+        self.assertEqual(self.fake.doubled, [])
+
+    def get_env(self) -> dict[str, str]:
+        return os.environ | {
             "LANGFUSE_PUBLIC_KEY": PUBLIC,
             "LANGFUSE_SECRET_KEY": SECRET,
             "LANGFUSE_BASE_URL": self.fake.url,
         }
+
+    def test_a_growing_trial_is_there_within_seconds(self):
+        """The real program, next to a trial that does not know about it."""
+        env = self.get_env()
         command = [sys.executable, "-m", "evals.monitor", "--watch", "--interval", "0.1"]
         command += ["--runs-folder", str(self.runs), "--state", str(self.folder / "live")]
         with subprocess.Popen(
-            command, cwd=ROOT, env=os.environ | env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+            command, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
         ) as program:
             self.addCleanup(program.kill)
             program.stdout.readline()
@@ -331,12 +372,11 @@ class ProcessTests(MonitorTest):
             self.assertLess(self.wait_for(1), 3)
             main.tool("a.py")
             self.assertLess(self.wait_for(2), 3)
-            program.kill()  # in the middle
-            program.wait()
+            kill(program, self.folder / "live")  # in the middle
         main.call("Done.").end()
         trial.end(RECORD)
         done = subprocess.run(
-            [*command[:3], "--once", *command[6:]], cwd=ROOT, env=os.environ | env, capture_output=True
+            [*command[:3], "--once", *command[6:]], cwd=ROOT, env=env, capture_output=True
         )
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(self.names(), ["model call", "shell", "model call", "agent"])

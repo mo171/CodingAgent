@@ -339,8 +339,10 @@ class CommandLineTests(MonitorTest):
     def test_the_folder_of_all_projects_is_refused(self):
         shared = self.folder / "data" / "traces"
         shared.mkdir(parents=True)
+        other = shared.parent / "sessions"  # it has to exist: only Windows does not look
+        other.mkdir()
         with mock.patch("config.loader.get_data_dir", return_value=shared.parent):
-            for folder in (shared, shared.parent / "x" / ".." / "traces"):
+            for folder in (shared, other / ".." / "traces"):
                 code, shown = self.run_program(
                     "--once", "--follow", str(folder), "--project", "codingagent"
                 )

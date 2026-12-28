@@ -4,6 +4,7 @@ import asyncio
 import json
 import signal
 import threading
+import time
 from unittest import mock
 
 from agent.agent import Agent
@@ -235,7 +236,7 @@ class ScreenTests(CliTestCase):
         def wait(*args, **kwargs):
             threading.Timer(0.2, lambda: signal.raise_signal(signal.SIGINT)).start()
             for _ in range(500):
-                threading.Event().wait(0.01)
+                time.sleep(0.01)  # a signal inside of an Event can leave its lock held
 
         model = FakeModel([[ask()], [text("Done")]])
         handler = signal.getsignal(signal.SIGINT)

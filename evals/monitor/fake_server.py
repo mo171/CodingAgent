@@ -49,6 +49,7 @@ class Failure:
     seconds: float = 0  # slow, then the normal answer
     cut_after_storing: bool = False
     cut_before: bool = False
+    silent_after_storing: float = 0  # seconds until the answer
     reject: int = 0  # partial success
     path: str = ""  # only for requests that begin so
 
@@ -368,6 +369,7 @@ class _Handler(BaseHTTPRequestHandler):
             status, answer = 400, {"message": repr(error)}
         if failure.cut_after_storing:
             return self._cut()
+        time.sleep(failure.silent_after_storing)
         if failure.reject and status == 200:
             answer = {"partialSuccess": {"rejectedSpans": str(failure.reject), "errorMessage": "as told"}}
         self._reply(status, json.dumps(answer).encode("utf-8"))

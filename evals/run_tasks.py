@@ -367,6 +367,8 @@ def get_env(python: str = sys.executable, **more: str) -> dict[str, str]:
     """For the agent and the checks: "python" is `python`, and there are no secrets."""
     hidden = ("KEY", "TOKEN", "SECRET", "PASSWORD")
     env = {k: v for k, v in os.environ.items() if not any(h in k.upper() for h in hidden)}
+    if cache := os.environ.get("TIKTOKEN_CACHE_DIR"):
+        env["TIKTOKEN_CACHE_DIR"] = cache  # only a folder, whatever its name says
     for name in ("PYTHONPATH", "MODEL", "BASE_URL", "PROJECT_NAME", "PROJECT_OBJECTIVE"):
         env.pop(name, None)
     folder = str(Path(python).parent)

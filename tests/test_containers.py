@@ -77,6 +77,7 @@ class TrialTests(unittest.TestCase):
         files = self.top / "tasks" / "add"
         files.mkdir(parents=True)
         (files / "check.py").write_text(CHECK)
+        (files / "fix.patch").write_text("")
         self.task = Task(
             *("add", tree, "add(2, 3) gives -1, please repair it", ["tests.test_calc"]),
             dataset="core",

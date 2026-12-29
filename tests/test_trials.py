@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -210,6 +211,33 @@ class RunTests(RunTestCase):
         shown = self.plan(settings={"model": model, "max_turns": 9}).settings_shown
         wanted = {"temperature": 0, "context_window": 1000, "max_turns": 9}
         self.assertEqual(shown, wanted | {"provider": "model.test", "subagents": False})
+
+
+class WaitTests(unittest.TestCase):
+    def wait(self, *seconds, code=0, limit=1000):
+        """The agent ends at the last look. Before each look so many seconds pass."""
+        clock = [0.0]
+        steps = iter(seconds)
+        process = mock.Mock()
+
+        def look(_):
+            clock[0] += next(steps)
+            if clock[0] < sum(seconds):
+                raise subprocess.TimeoutExpired("docker", 1)
+            return code
+
+        process.wait = look
+        with mock.patch.object(container.time, "monotonic", lambda: clock[0]):
+            return container._wait(process, lambda: clock[0] > limit)
+
+    def test_the_end_and_the_limit(self):
+        self.assertEqual(self.wait(1, 1, 5, 1, code=3), 3)
+        self.assertIsNone(self.wait(1, 30, 30, 30, limit=50))
+
+    def test_a_computer_that_slept_says_nothing_about_the_agent(self):
+        for seconds in ((1, 900, 1), (1, 900)):
+            with self.assertRaisesRegex(container.ContainerError, "asleep for 15 minutes"):
+                self.wait(*seconds)
 
 
 class UnchangedTests(unittest.TestCase):

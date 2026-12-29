@@ -1,9 +1,9 @@
 diff --git a/SEATS.md b/SEATS.md
 new file mode 100644
-index 0000000..4ed6c5f
+index 0000000..71a9658
 --- /dev/null
 +++ b/SEATS.md
-@@ -0,0 +1,35 @@
+@@ -0,0 +1,36 @@
 +# seats.py
 +
 +Our box office writes seats in a short form, such as `B7,9,11-13,F`. The module seats.py
@@ -23,7 +23,8 @@ index 0000000..4ed6c5f
 +4. **Whole rows.** `F` alone is the whole row.
 +5. **Several rows.** `C-E` are three whole rows, and `C-E/7-9` the seats 7 to 9 in each of
 +   them. `E-C` means the same. `H-J` are two rows. The rows go on as in rule 3:
-+   `C-E/7-9,12` has seat 12 in each of the three as well.
++   `C-E/7-9,12` has seat 12 in each of the three as well. The `/` stands only between
++   several rows and their seats, and there it must.
 +6. **Odd and even.** A part can end with `odd` or `even`: `F odd`, `B7-13 odd`, `C-E/1-8 even`.
 +   It keeps only these seats, and only of its own part.
 +7. **Without.** `!` in front of a part takes its seats away from what the parts before it have

@@ -133,7 +133,7 @@ class Check(unittest.TestCase):
         for step in (
             *("heat 100", "heat to 600", "heat fast to 600", "heat 100 to 600 now", "heat 0 to 600"),
             *("cool 60 to 20", "cool", "hold", "hold 30", "hold 30m1h", "hold 1h 30m", "hold h"),
-            *("again", "again 0\nend", "again two\nend", "heat -5 to 100", "heat 100 to 60.5"),
+            *("again", "again 0", "again two", "heat -5 to 100", "heat 100 to 60.5"),
         ):
             self.assert_mistake(2, f"heat 60 to 40\n{step}")
 

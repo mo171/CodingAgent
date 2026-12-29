@@ -1,3 +1,4 @@
+import asyncio
 import os
 from pathlib import Path
 import random
@@ -15,6 +16,11 @@ from workspace.checks import find_checks
 from workspace.workspace import Workspace
 
 PYTHON = f"'{Path(sys.executable).as_posix()}'"
+
+
+def make_environment(folder):
+    make = [sys.executable, "-m", "venv", "--without-pip", str(folder)]
+    subprocess.run(make, check=True, timeout=60)
 
 
 class Check(unittest.IsolatedAsyncioTestCase):
@@ -79,8 +85,7 @@ class Check(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("cmd.exe", description)
 
     async def test_proposed_checks_can_be_run(self):
-        make = [sys.executable, "-m", "venv", "--without-pip", str(self.cwd / ".venv")]
-        subprocess.run(make, check=True, timeout=60)
+        make_environment(self.cwd / ".venv")
         (self.cwd / "test_it.py").write_text(
             "import sys, unittest\nclass T(unittest.TestCase):\n"
             "    def test_it(self): self.assertIn('.venv', sys.prefix)\n"
@@ -116,7 +121,7 @@ class Check(unittest.IsolatedAsyncioTestCase):
         self.assertLess(time.monotonic() - started, 12)
         self.assertFalse(result.success)
         self.assertIn("begun", result.output)
-        time.sleep(max(0, started + 17 - time.monotonic()))
+        await asyncio.sleep(max(0, started + 17 - time.monotonic()))
         self.assertFalse((self.cwd / "late.txt").exists())
 
 

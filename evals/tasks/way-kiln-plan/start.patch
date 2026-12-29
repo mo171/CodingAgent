@@ -1,9 +1,9 @@
 diff --git a/KILN.md b/KILN.md
 new file mode 100644
-index 0000000..b1d820d
+index 0000000..a591faf
 --- /dev/null
 +++ b/KILN.md
-@@ -0,0 +1,38 @@
+@@ -0,0 +1,39 @@
 +# kiln.py
 +
 +`python kiln.py plan.txt` reads a firing plan and prints when the kiln does what. It uses
@@ -19,13 +19,14 @@ index 0000000..b1d820d
 +
 +1. **Lines.** Each line holds one step. Everything from `;` on is a comment. Empty lines,
 +   spaces at both ends, and how many spaces are between two words do not matter, and
-+   neither do capital letters.
++   neither do capital letters. All numbers are whole numbers without a sign.
 +2. **heat.** The kiln is at 20 degrees when it starts. `heat 150 to 600` makes it hotter by
 +   150 degrees in each hour, until it has 600.
 +3. **cool.** `cool to 400` has no speed, because the kiln only stands open: it loses
 +   120 degrees per hour as long as it is hotter than 500, and 45 degrees per hour from
 +   500 down. From 620 to 455 that is one hour and another one.
 +4. **hold.** `hold 1h30m`, `hold 2h` and `hold 45m` keep the temperature for so long.
++   The time is one word, hours before minutes, and `hold 90m` is fine too.
 +5. **again.** The steps between `again 3` and its `end` are done three times one after the
 +   other. There can be other blocks inside.
 +6. **Minutes.** Every step lasts whole minutes: a minute that has begun counts. This is

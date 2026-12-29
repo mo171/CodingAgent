@@ -53,8 +53,12 @@ class Check(unittest.TestCase):
         parcel = {"to": "Oslo", "weight": 1000, "sent_on": "2026-03-05", "note": "x", "value": 5}
         self.assert_sent(
             ("POST", "/parcels", parcel),
-            *("create_parcel", "Oslo", 1),
-            **{"sent_on": DAY, "note": "x", "value": 5},
+            "create_parcel",
+            "Oslo",
+            1,
+            sent_on=DAY,
+            note="x",
+            value=5,
         )
 
     def test_the_weight_of_a_parcel(self):
@@ -80,7 +84,8 @@ class Check(unittest.TestCase):
         self.test_what_is_left_out_is_not_sent()
 
     def test_the_rest_stays(self):
-        for self.client in (self.client, self.release()):
+        for client in (self.client, self.release()):
+            self.client = client
             scale = {"shop": 4, "limit": 31.123}
             self.assert_sent(("GET", "/scales", scale), "get_scale", 4, 31.12345)
             self.assert_sent(("GET", "/parcels/12", {}), "get_parcel", 12)

@@ -26,7 +26,7 @@ One entry for each version in `suite.lock`. `python -m evals.suite --check` refu
   is better. The new sets show whether the agent stops when it must, chooses its tools and helpers well, and changes its way.
 - Trace that caused it: The draft runs of version 1 of the suite: 5 of 6 tasks were solved, so the tasks were too easy to show
   an improvement.
-- Expected effect: None on the agent. Harness v1 solves about half of the new core tasks, from one draft trial each.
+- Expected effect: None on the agent. Harness v1 solved 6 of the 9 new core tasks that it tried in a draft, once each.
 - Affected tasks: all
 - Old scores no longer comparable: None that count. With version 1 only drafts were run. The image files and the code that
   starts a trial changed, so also the older tasks have to be run anew.

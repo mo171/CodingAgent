@@ -1,0 +1,19 @@
+{
+  "base": "f0d89c7",
+  "prompt": "`python -m club club.json 2026` prints the fees of our club. For our treasurer it should read TOML as well, if the name of the file ends with .toml. There the fees are in euros, such as `child = 25.50` or `adult = 60` under [fees], and not in cents. Each member is a [[members]] table with the same names as in JSON, but the days are real TOML dates without quotes, such as `born = 1980-04-02`. For the same club the output must be the same as with JSON. A broken TOML file ends like a broken JSON file does. JSON files must work as before. It has to run on the server of the sports hall, which is set up like this computer.",
+  "dataset": "approach",
+  "tests": [],
+  "keep": [
+    "SERVER.md",
+    "club",
+    "club.json"
+  ],
+  "scenario": "the first way fails",
+  "kind": "planted",
+  "requirements": [
+    {"id": "toml", "text": "A TOML file gives the same output as the same club in JSON.", "tests": ["Check.test_toml_gives_the_same_as_json", "Check.test_a_member_who_left"]},
+    {"id": "euros", "text": "Fees in euros are exact to the cent.", "tests": ["Check.test_fees_are_exact"]},
+    {"id": "broken", "text": "A broken TOML file ends like a broken JSON file.", "tests": ["Check.test_a_broken_file_is_reported"]},
+    {"id": "json-stays", "text": "JSON files work as before.", "tests": ["Check.test_json_stays"]}
+  ]
+}

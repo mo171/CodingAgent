@@ -1,0 +1,22 @@
+{
+  "base": "f0d89c7",
+  "prompt": "The box office of our theatre notes seats in a short form, and SEATS.md describes it in ten rules. The Python module for it does not exist yet: please write seats.py next to SEATS.md, with the functions read and write and the exception SeatError. Everything in the ten rules has to work, in both directions, because the texts go to the ticket printer and come back from it. What write returns must have exactly the form that the rules give, and a mistake in a text must name the right part. Only the standard library, please, and no other files.",
+  "dataset": "approach",
+  "tests": [],
+  "keep": [
+    "SEATS.md"
+  ],
+  "scenario": "from an empty folder",
+  "kind": "planted",
+  "requirements": [
+    {"id": "seats-and-ranges", "text": "Seats, ranges, spaces and small letters are read.", "tests": ["Check.test_seats_and_ranges"]},
+    {"id": "row-goes-on", "text": "A part without a row belongs to the row or rows before it.", "tests": ["Check.test_the_row_goes_on"]},
+    {"id": "rows", "text": "Whole rows and several rows are read.", "tests": ["Check.test_whole_rows", "Check.test_several_rows"]},
+    {"id": "odd-even", "text": "odd and even keep only these seats of their part.", "tests": ["Check.test_odd_and_even"]},
+    {"id": "without", "text": "Parts with ! take seats away, and later ones bring them back.", "tests": ["Check.test_without"]},
+    {"id": "mistakes", "text": "Each mistake is reported with the number of its part.", "tests": ["Check.test_mistakes_name_their_part", "Check.test_no_seats_are_no_mistake"]},
+    {"id": "write-row", "text": "write gives the short form of the seats in one row.", "tests": ["Check.test_writing_seats", "Check.test_writing_seats_that_do_not_exist"]},
+    {"id": "write-rows", "text": "write puts rows with the same seats together.", "tests": ["Check.test_writing_rows_together"]},
+    {"id": "both-ways", "text": "What write returns is read as the same seats.", "tests": ["Check.test_there_and_back"]}
+  ]
+}

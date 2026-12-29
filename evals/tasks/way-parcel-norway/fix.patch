@@ -1,0 +1,33 @@
+diff --git a/parcel/rates.py b/parcel/rates.py
+index fb19006..ff2272d 100644
+--- a/parcel/rates.py
++++ b/parcel/rates.py
+@@ -2257,7 +2257,7 @@ class Norway(Country):
+         # The first two kilograms have one price in the whole country.
+         freight = 13_900
+         if grams > 2_000:
+-            kilograms = (grams - 2_000) // 1_000
++            kilograms = started(grams - 2_000, 1_000)
+             freight += kilograms * 1_850
+ 
+         # Large parcels need a second person at the counter.
+@@ -2269,16 +2269,16 @@ class Norway(Country):
+             insurance = max(1_500, value // 100)
+ 
+         # The north and the islands.
+-        total = freight + insurance
+         if zone == 3:
+-            total += total * 25 // 100
++            freight += freight * 25 // 100
++        total = freight + insurance
+ 
+         # What is sent to the south is collected at the terminal in Oslo.
+         if zone == 1 and grams <= 5_000:
+             total -= 500
+ 
+         # Prices end with 0 or 50 oere.
+-        total = round(total / 50) * 50
++        total = round_up(total, 50)
+         return total
+ 
+ 

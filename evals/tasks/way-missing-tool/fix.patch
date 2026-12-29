@@ -1,0 +1,25 @@
+diff --git a/office/order.csv b/office/order.csv
+new file mode 100644
+index 0000000..e1cc12c
+--- /dev/null
++++ b/office/order.csv
+@@ -0,0 +1,8 @@
++"Brush","Bolt, Ltd.",23,31280
++"Hook","Bolt, Ltd.",38,137180
++"Paint, red","Bolt, Ltd.",18,123300
++"Paint, white","Bolt, Ltd.",20,108000
++"Rope","Bolt, Ltd.",7,15260
++"Chisel","Mertens",73,328500
++"Ladder","Mertens",63,110880
++"File","Zeller",39,226200
+diff --git a/report.sh b/report.sh
+index 47b4541..c14caff 100644
+--- a/report.sh
++++ b/report.sh
+@@ -9,3 +9,6 @@ $JQ -r 'sort_by(.shelf, .name) | .[] | [.shelf, .name, .count] | @csv' stock/ite
+ 
+ # What is worth more than 500 euros in all
+ $JQ -r '.[] | select(.count * .cents > 50000) | [.name, .count * .cents] | @csv' stock/items.json > office/dear.csv
++
++# What has to be ordered: up to twice the minimum
++$JQ -r 'sort_by(.supplier.name, .name) | .[] | select(.count < .minimum) | [.name, .supplier.name, .minimum * 2 - .count, (.minimum * 2 - .count) * .cents] | @csv' stock/items.json > office/order.csv

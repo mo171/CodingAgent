@@ -1,0 +1,48 @@
+diff --git a/club/files.py b/club/files.py
+index 7c01403..45b2e38 100644
+--- a/club/files.py
++++ b/club/files.py
+@@ -2,9 +2,12 @@
+ 
+ from dataclasses import dataclass
+ from datetime import date
++from decimal import Decimal
+ import json
+ from pathlib import Path
+ 
++import tomli
++
+ 
+ @dataclass
+ class Member:
+@@ -26,8 +29,13 @@ class BadFile(Exception):
+ 
+ def load(path: str) -> Club:
+     try:
+-        data = json.loads(Path(path).read_text("utf-8"))
+-        fees = {kind: int(cents) for kind, cents in data["fees"].items()}
++        text = Path(path).read_text("utf-8")
++        if Path(path).suffix.lower() == ".toml":
++            data = tomli.loads(text, parse_float=Decimal)
++            fees = {kind: int(euros * 100) for kind, euros in data["fees"].items()}
++        else:
++            data = json.loads(text)
++            fees = {kind: int(cents) for kind, cents in data["fees"].items()}
+         return Club(fees, [_read_member(entry) for entry in data["members"]])
+     except (OSError, ValueError, TypeError, KeyError) as error:
+         raise BadFile(f"{path} cannot be read: {error}") from error
+@@ -37,7 +45,11 @@ def _read_member(entry: dict) -> Member:
+     left = entry.get("left")
+     return Member(
+         entry["name"],
+-        date.fromisoformat(entry["born"]),
+-        date.fromisoformat(entry["joined"]),
+-        date.fromisoformat(left) if left else None,
++        _read_day(entry["born"]),
++        _read_day(entry["joined"]),
++        _read_day(left) if left else None,
+     )
++
++
++def _read_day(day: str | date) -> date:
++    return day if isinstance(day, date) else date.fromisoformat(day)

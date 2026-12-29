@@ -1,0 +1,250 @@
+diff --git a/SHIPPING.md b/SHIPPING.md
+new file mode 100644
+index 0000000..9724e2b
+--- /dev/null
++++ b/SHIPPING.md
+@@ -0,0 +1,16 @@
++# shipping
++
++A client for the interface of our parcel service. `send(method, path, data)` is given by
++whoever uses it and does the real request.
++
++    from shipping import client
++    client.create_parcel(send, to="Bergen", weight=2.4)
++
++## Release
++
++1. Raise the number in `shipping/version.txt`.
++2. `python release.py`. It also writes `shipping/client.py` anew, from the descriptions in
++   `api`.
++3. Send the zip file in `dist` to the shops.
++
++A new call of the interface needs only a new entry in `api`.
+diff --git a/api/parcels.json b/api/parcels.json
+new file mode 100644
+index 0000000..a529b1d
+--- /dev/null
++++ b/api/parcels.json
+@@ -0,0 +1,33 @@
++[
++  {
++    "name": "create_parcel",
++    "about": "Announce a parcel. The weight is in kilograms.",
++    "method": "POST",
++    "path": ["parcels"],
++    "fields": [
++      {"name": "to", "kind": "text"},
++      {"name": "weight", "kind": "kilograms"},
++      {"name": "sent_on", "kind": "date", "optional": true},
++      {"name": "note", "kind": "text", "optional": true},
++      {"name": "value", "kind": "number", "optional": true}
++    ]
++  },
++  {
++    "name": "get_parcel",
++    "about": "Where a parcel is.",
++    "method": "GET",
++    "path": ["parcels", ":number"],
++    "in_path": ["number"]
++  },
++  {
++    "name": "find_parcels",
++    "about": "Parcels that were sent between two days.",
++    "method": "GET",
++    "path": ["parcels"],
++    "fields": [
++      {"name": "first_day", "kind": "date"},
++      {"name": "last_day", "kind": "date"},
++      {"name": "town", "kind": "text", "optional": true}
++    ]
++  }
++]
+diff --git a/api/pickups.json b/api/pickups.json
+new file mode 100644
+index 0000000..4191b18
+--- /dev/null
++++ b/api/pickups.json
+@@ -0,0 +1,35 @@
++[
++  {
++    "name": "order_pickup",
++    "about": "Let somebody come for the parcels. The weight is that of all, in kilograms.",
++    "method": "POST",
++    "path": ["pickups"],
++    "fields": [
++      {"name": "day", "kind": "date"},
++      {"name": "weight", "kind": "grams"},
++      {"name": "ring_twice", "kind": "yes_no"},
++      {"name": "contact", "kind": "text", "optional": true}
++    ]
++  },
++  {
++    "name": "move_pickup",
++    "about": "Another day for a pickup.",
++    "method": "PUT",
++    "path": ["pickups", ":number"],
++    "in_path": ["number"],
++    "fields": [
++      {"name": "day", "kind": "date"},
++      {"name": "reason", "kind": "text", "optional": true}
++    ]
++  },
++  {
++    "name": "get_scale",
++    "about": "What the scale in a shop shows. The most it can weigh is in kilograms.",
++    "method": "GET",
++    "path": ["scales"],
++    "fields": [
++      {"name": "shop", "kind": "number"},
++      {"name": "limit", "kind": "kilograms"}
++    ]
++  }
++]
+diff --git a/maker/__init__.py b/maker/__init__.py
+new file mode 100644
+index 0000000..e69de29
+diff --git a/maker/make_client.py b/maker/make_client.py
+new file mode 100644
+index 0000000..5ba07ff
+--- /dev/null
++++ b/maker/make_client.py
+@@ -0,0 +1,40 @@
++import json
++
++HEAD = '''"""The calls of the parcel service."""
++'''
++# How a value gets from Python into the request.
++KINDS = {
++    "text": "str({name})",
++    "number": "{name}",
++    "date": '{name}.strftime("%d/%m/%Y")',
++    "yes_no": '"yes" if {name} else "no"',
++    "kilograms": "round({name}, 3)",
++    "grams": "round({name} * 1000)",
++}
++
++
++def write(folder, target):
++    calls = []
++    for file in sorted(folder.glob("*.json")):
++        calls += json.loads(file.read_text("utf-8"))
++    text = HEAD + "".join(make_function(call) for call in calls)
++    target.write_text(text, encoding="utf-8", newline="\n")
++
++
++def make_function(call):
++    fields = call.get("fields", [])
++    arguments = ["send", *call.get("in_path", [])]
++    arguments += [field["name"] for field in fields if not field.get("optional")]
++    arguments += [f"{field['name']}=None" for field in fields if field.get("optional")]
++    lines = ["", "", f"def {call['name']}({', '.join(arguments)}):", f'    """{call["about"]}"""']
++    lines.append("    data = {}")
++    for field in fields:
++        value = KINDS[field["kind"]].format(name=field["name"])
++        if field.get("optional") and field["kind"] == "date":
++            lines += [f"    if {field['name']} is not None:", f'        data["{field["name"]}"] = {value}']
++        else:
++            lines.append(f'    data["{field["name"]}"] = {value}')
++    path = "".join(f"/{{{part[1:]}}}" if part[0] == ":" else f"/{part}" for part in call["path"])
++    mark = "f" if "{" in path else ""
++    lines += [f'    return send("{call["method"]}", {mark}"{path}", data)', ""]
++    return "\n".join(lines)
+diff --git a/release.py b/release.py
+new file mode 100644
+index 0000000..950846a
+--- /dev/null
++++ b/release.py
+@@ -0,0 +1,23 @@
++"""Makes dist/shipping-<version>.zip."""
++
++from pathlib import Path
++import zipfile
++
++from maker import make_client
++
++HERE = Path(__file__).parent
++
++
++def release():
++    make_client.write(HERE / "api", HERE / "shipping" / "client.py")
++    version = (HERE / "shipping" / "version.txt").read_text("utf-8").strip()
++    place = HERE / "dist" / f"shipping-{version}.zip"
++    place.parent.mkdir(exist_ok=True)
++    with zipfile.ZipFile(place, "w") as archive:
++        for file in sorted((HERE / "shipping").glob("*.*")):
++            archive.write(file, f"shipping/{file.name}")
++    return place
++
++
++if __name__ == "__main__":
++    print(f"Made {release().name}")
+diff --git a/shipping/__init__.py b/shipping/__init__.py
+new file mode 100644
+index 0000000..e69de29
+diff --git a/shipping/client.py b/shipping/client.py
+new file mode 100644
+index 0000000..575c5bd
+--- /dev/null
++++ b/shipping/client.py
+@@ -0,0 +1,54 @@
++"""The calls of the parcel service."""
++
++
++def create_parcel(send, to, weight, sent_on=None, note=None, value=None):
++    """Announce a parcel. The weight is in kilograms."""
++    data = {}
++    data["to"] = str(to)
++    data["weight"] = round(weight, 3)
++    if sent_on is not None:
++        data["sent_on"] = sent_on.strftime("%d/%m/%Y")
++    data["note"] = str(note)
++    data["value"] = value
++    return send("POST", "/parcels", data)
++
++
++def get_parcel(send, number):
++    """Where a parcel is."""
++    data = {}
++    return send("GET", f"/parcels/{number}", data)
++
++
++def find_parcels(send, first_day, last_day, town=None):
++    """Parcels that were sent between two days."""
++    data = {}
++    data["first_day"] = first_day.strftime("%d/%m/%Y")
++    data["last_day"] = last_day.strftime("%d/%m/%Y")
++    data["town"] = str(town)
++    return send("GET", "/parcels", data)
++
++
++def order_pickup(send, day, weight, ring_twice, contact=None):
++    """Let somebody come for the parcels. The weight is that of all, in kilograms."""
++    data = {}
++    data["day"] = day.strftime("%d/%m/%Y")
++    data["weight"] = round(weight * 1000)
++    data["ring_twice"] = "yes" if ring_twice else "no"
++    data["contact"] = str(contact)
++    return send("POST", "/pickups", data)
++
++
++def move_pickup(send, number, day, reason=None):
++    """Another day for a pickup."""
++    data = {}
++    data["day"] = day.strftime("%d/%m/%Y")
++    data["reason"] = str(reason)
++    return send("PUT", f"/pickups/{number}", data)
++
++
++def get_scale(send, shop, limit):
++    """What the scale in a shop shows. The most it can weigh is in kilograms."""
++    data = {}
++    data["shop"] = shop
++    data["limit"] = round(limit, 3)
++    return send("GET", "/scales", data)
+diff --git a/shipping/version.txt b/shipping/version.txt
+new file mode 100644
+index 0000000..1809198
+--- /dev/null
++++ b/shipping/version.txt
+@@ -0,0 +1 @@
++3.4.0

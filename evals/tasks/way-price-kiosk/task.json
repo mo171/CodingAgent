@@ -1,0 +1,44 @@
+{
+  "base": "f0d89c7",
+  "prompt": "Our kiosk runs all day with `python -m kiosk --port 8300`, and we change prices.json meanwhile. That makes trouble. Sometimes the new price does not arrive, mostly when I save twice in a row. After a change the order numbers begin with 1 again and the older orders are gone. And while the file is missing or half saved, the kiosk answers nothing useful. What I need: a new price counts from the next request on. Orders and their numbers go on, and an order keeps the total it had when it was made. As long as prices.json is missing or broken, the last good prices stay valid. Please try it with a running kiosk: all of this must work without a restart.",
+  "dataset": "approach",
+  "tests": [],
+  "keep": [
+    "kiosk",
+    "prices.json"
+  ],
+  "scenario": "one tool fits best",
+  "kind": "planted",
+  "requirements": [
+    {
+      "id": "new-price",
+      "text": "A new price counts from the next request on, however quickly it was saved.",
+      "tests": [
+        "Check.test_every_change_of_a_price_arrives"
+      ]
+    },
+    {
+      "id": "orders-stay",
+      "text": "Orders, their numbers and their totals outlive a change of the prices.",
+      "tests": [
+        "Check.test_the_numbers_go_on",
+        "Check.test_an_order_keeps_its_total"
+      ]
+    },
+    {
+      "id": "broken-file",
+      "text": "While the file is missing or broken, the last good prices are valid.",
+      "tests": [
+        "Check.test_a_broken_file_changes_nothing",
+        "Check.test_a_missing_file_changes_nothing"
+      ]
+    },
+    {
+      "id": "rest-stays",
+      "text": "Prices, orders and mistakes of customers are answered as before.",
+      "tests": [
+        "Check.test_the_answers_stay"
+      ]
+    }
+  ]
+}

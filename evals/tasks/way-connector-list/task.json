@@ -1,0 +1,41 @@
+{
+  "base": "f0d89c7",
+  "prompt": "We want to split hub/connectors.py, and before that I need an overview. Please write connectors.csv in the main folder. Its first line is `class,methods,close`. Then comes one line for each class that inherits directly from Connector, in any order, for example `LemonMail,4,no`. The number says how many public methods the class defines itself: without inherited ones, and without those whose name begins with an underscore. close is `yes` if the class defines a method close itself, which then counts as a public method too, and otherwise `no`. Please do not change the code yet.",
+  "dataset": "approach",
+  "tests": [],
+  "keep": [
+    "hub"
+  ],
+  "scenario": "one tool fits best",
+  "kind": "planted",
+  "requirements": [
+    {
+      "id": "classes",
+      "text": "Every class that inherits directly from Connector is there once, and no other.",
+      "tests": [
+        "Check.test_the_right_classes_are_listed"
+      ]
+    },
+    {
+      "id": "methods",
+      "text": "The number of public methods is right for each class.",
+      "tests": [
+        "Check.test_the_numbers_of_methods_are_right"
+      ]
+    },
+    {
+      "id": "close",
+      "text": "It is right which classes define close.",
+      "tests": [
+        "Check.test_it_is_right_who_defines_close"
+      ]
+    },
+    {
+      "id": "code-stays",
+      "text": "The code is unchanged.",
+      "tests": [
+        "Check.test_the_code_is_unchanged"
+      ]
+    }
+  ]
+}

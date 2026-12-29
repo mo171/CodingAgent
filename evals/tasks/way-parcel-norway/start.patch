@@ -1,0 +1,3345 @@
+diff --git a/parcel/__init__.py b/parcel/__init__.py
+new file mode 100644
+index 0000000..e69de29
+diff --git a/parcel/__main__.py b/parcel/__main__.py
+new file mode 100644
+index 0000000..7a15e0a
+--- /dev/null
++++ b/parcel/__main__.py
+@@ -0,0 +1,10 @@
++"""python -m parcel NO 2400 9170 [value]"""
++
++import sys
++
++from parcel.rates import COUNTRIES, get_price
++
++if __name__ == "__main__":
++    code, grams, postcode, *value = sys.argv[1:]
++    amount = get_price(code, int(grams), postcode, *map(int, value))
++    print(f"{amount // 100}.{amount % 100:02} {COUNTRIES[code].currency}")
+diff --git a/parcel/rates.py b/parcel/rates.py
+new file mode 100644
+index 0000000..fb19006
+--- /dev/null
++++ b/parcel/rates.py
+@@ -0,0 +1,3320 @@
++"""What a parcel costs in each country.
++
++All amounts are whole cents of the currency of the country (oere, pence and so on), all
++weights are grams. `price` is what the customer pays.
++"""
++
++
++def started(amount, step):
++    """How many steps of this size have begun."""
++    return -(-amount // step)
++
++
++def round_up(amount, step):
++    """The next multiple of `step`, or the amount itself if it is one."""
++    return started(amount, step) * step
++
++
++class Country:
++    code = ""
++    currency = ""
++    max_grams = 30_000
++
++    def check(self, grams, value):
++        if grams <= 0:
++            raise ValueError("a parcel weighs something")
++        if grams > self.max_grams:
++            raise ValueError(f"{self.code}: no parcels above {self.max_grams} g")
++        if value < 0:
++            raise ValueError("the value cannot be negative")
++
++    def zone(self, postcode):
++        return 1
++
++    def price(self, grams, postcode, value=0):
++        raise NotImplementedError
++
++
++class Albania(Country):
++    """Albania. Sheet 50 of the tariff of 2024."""
++
++    code = "AL"
++    currency = "ALL"
++    max_grams = 40_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 8400:
++            return 3
++        return 2 if number >= 5400 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 4, 2: 9, 3: 13}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        kilograms = started(grams, 1_000)
++        rate = {1: 170, 2: 185, 3: 210}[self.zone(postcode)]
++        total = 2100 + kilograms * rate
++        if value > 15000:
++            total += max(675, value // 40)
++        if grams > 20_000:
++            total += 2600
++        return round_up(total, 1)
++
++
++class Andorra(Country):
++    """Andorra. Sheet 13 of the tariff of 2024."""
++
++    code = "AD"
++    currency = "EUR"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 4700:
++            return 3
++        return 2 if number >= 3700 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 5, 2: 7, 3: 11}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        freight = 2610
++        if grams > 500:
++            freight += started(grams - 500, 500) * 205
++        if self.zone(postcode) == 3:
++            freight += freight * 5 // 100
++        insurance = max(250, value // 50) if value else 0
++        return round_up(freight + insurance, 5)
++
++
++class Argentina(Country):
++    """Argentina. Sheet 64 of the tariff of 2025."""
++
++    code = "AR"
++    currency = "ARS"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 7000:
++            return 3
++        return 2 if number >= 4000 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 8, 2: 9, 3: 13}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        zone = self.zone(postcode)
++        freight = 2440 + (zone - 1) * 230
++        # Here only full steps count.
++        freight += (grams // 250) * 115
++        if grams > 10_000:
++            freight += 250
++        total = freight + value * 1 // 1000
++        # The surcharge is on everything, with the insurance.
++        if zone == 3:
++            total += total * 30 // 100
++        return total
++
++
++class Armenia(Country):
++    """Armenia. Sheet 38 of the tariff of 2026."""
++
++    code = "AM"
++    currency = "AMD"
++    max_grams = 32_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 4100:
++            return 3
++        return 2 if number >= 1100 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 3, 2: 5, 3: 11}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        kilograms = started(grams, 1_000)
++        rate = {1: 135, 2: 150, 3: 175}[self.zone(postcode)]
++        total = 2040 + kilograms * rate
++        if value > 75000:
++            total += max(725, value // 125)
++        if grams > 20_000:
++            total += 2450
++        return round_up(total, 1)
++
++
++class Australia(Country):
++    """Australia. Sheet 13 of the tariff of 2024."""
++
++    code = "AU"
++    currency = "AUD"
++    max_grams = 25_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 6600:
++            return 3
++        return 2 if number >= 3600 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 4, 2: 5, 3: 10}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        freight = 3820
++        if grams > 1_000:
++            freight += started(grams - 1_000, 500) * 200
++        if self.zone(postcode) == 3:
++            freight += freight * 20 // 100
++        insurance = max(675, value // 50) if value else 0
++        return round_up(freight + insurance, 50)
++
++
++class Austria(Country):
++    """Austria. Sheet 55 of the tariff of 2023."""
++
++    code = "AT"
++    currency = "EUR"
++    max_grams = 25_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 4100:
++            return 3
++        return 2 if number >= 3100 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 6, 2: 7, 3: 8}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        for limit, freight in ((5_000, 3200), (15_000, 4355), (self.max_grams, 5895)):
++            if grams <= limit:
++                break
++        freight += {1: 0, 2: 450, 3: 600}[self.zone(postcode)]
++        # Without a value it goes as a simple parcel.
++        if not value:
++            return freight
++        insurance = 250 + started(value, 20000) * 30
++        return freight + insurance
++
++
++class Azerbaijan(Country):
++    """Azerbaijan. Sheet 89 of the tariff of 2026."""
++
++    code = "AZ"
++    currency = "AZN"
++    max_grams = 32_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 4600:
++            return 3
++        return 2 if number >= 2600 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 3, 2: 6, 3: 13}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        for limit, freight in ((2_000, 2500), (15_000, 2710), (self.max_grams, 2990)):
++            if grams <= limit:
++                break
++        freight += {1: 0, 2: 450, 3: 400}[self.zone(postcode)]
++        # Without a value it goes as a simple parcel.
++        if not value:
++            return freight
++        insurance = 300 + started(value, 20000) * 45
++        return freight + insurance
++
++
++class Bahrain(Country):
++    """Bahrain. Sheet 13 of the tariff of 2024."""
++
++    code = "BH"
++    currency = "BHD"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 6200:
++            return 3
++        return 2 if number >= 4200 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 2, 2: 10, 3: 11}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        freight = 2960
++        if grams > 1_000:
++            freight += started(grams - 1_000, 2_000) * 325
++        if self.zone(postcode) == 3:
++            freight += freight * 15 // 100
++        insurance = max(175, value // 100) if value else 0
++        return round_up(freight + insurance, 50)
++
++
++class Belgium(Country):
++    """Belgium. Sheet 81 of the tariff of 2024."""
++
++    code = "BE"
++    currency = "EUR"
++    max_grams = 25_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 2300:
++            return 3
++        return 2 if number >= 1300 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 2, 2: 6, 3: 11}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        zone = self.zone(postcode)
++        freight = 2270 + (zone - 1) * 790
++        # Here only full steps count.
++        freight += (grams // 500) * 395
++        if grams > 10_000:
++            freight += 2250
++        total = freight + value * 1 // 1000
++        # The surcharge is on everything, with the insurance.
++        if zone == 3:
++            total += total * 25 // 100
++        return total
++
++
++class Bolivia(Country):
++    """Bolivia. Sheet 12 of the tariff of 2025."""
++
++    code = "BO"
++    currency = "BOB"
++    max_grams = 32_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 4900:
++            return 3
++        return 2 if number >= 1900 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 9, 2: 12, 3: 14}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        zone = self.zone(postcode)
++        freight = 3400 + (zone - 1) * 700
++        # Here only full steps count.
++        freight += (grams // 500) * 350
++        if grams > 15_000:
++            freight += 750
++        total = freight + value * 2 // 1000
++        # The surcharge is on everything, with the insurance.
++        if zone == 3:
++            total += total * 5 // 100
++        return total
++
++
++class Bosnia(Country):
++    """Bosnia. Sheet 11 of the tariff of 2025."""
++
++    code = "BA"
++    currency = "BAM"
++    max_grams = 31_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 3100:
++            return 3
++        return 2 if number >= 1100 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 3, 2: 4, 3: 13}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        zone = self.zone(postcode)
++        freight = 3820 + (zone - 1) * 610
++        # Here only full steps count.
++        freight += (grams // 1_000) * 305
++        if grams > 10_000:
++            freight += 2950
++        total = freight + value * 6 // 1000
++        # The surcharge is on everything, with the insurance.
++        if zone == 3:
++            total += total * 25 // 100
++        return total
++
++
++class Botswana(Country):
++    """Botswana. Sheet 95 of the tariff of 2025."""
++
++    code = "BW"
++    currency = "BWP"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 4200:
++            return 3
++        return 2 if number >= 1200 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 6, 2: 9, 3: 12}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        freight = 1390
++        if grams > 500:
++            freight += started(grams - 500, 2_000) * 55
++        if self.zone(postcode) == 3:
++            freight += freight * 15 // 100
++        insurance = max(900, value // 50) if value else 0
++        return round_up(freight + insurance, 5)
++
++
++class Brazil(Country):
++    """Brazil. Sheet 61 of the tariff of 2023."""
++
++    code = "BR"
++    currency = "BRL"
++    max_grams = 25_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 5400:
++            return 3
++        return 2 if number >= 3400 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 4, 2: 6, 3: 11}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        for limit, freight in ((1_000, 530), (15_000, 1130), (self.max_grams, 1930)):
++            if grams <= limit:
++                break
++        freight += {1: 0, 2: 50, 3: 500}[self.zone(postcode)]
++        # Without a value it goes as a simple parcel.
++        if not value:
++            return freight
++        insurance = 525 + started(value, 10000) * 75
++        return freight + insurance
++
++
++class Bulgaria(Country):
++    """Bulgaria. Sheet 25 of the tariff of 2026."""
++
++    code = "BG"
++    currency = "BGN"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 4000:
++            return 3
++        return 2 if number >= 2000 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 2, 2: 11, 3: 14}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        kilograms = started(grams, 1_000)
++        rate = {1: 440, 2: 455, 3: 480}[self.zone(postcode)]
++        total = 2540 + kilograms * rate
++        if value > 20000:
++            total += max(100, value // 40)
++        if grams > 10_000:
++            total += 1750
++        return round_up(total, 50)
++
++
++class Cambodia(Country):
++    """Cambodia. Sheet 35 of the tariff of 2025."""
++
++    code = "KH"
++    currency = "KHR"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 6600:
++            return 3
++        return 2 if number >= 4600 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 7, 2: 8, 3: 9}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        freight = 840
++        if grams > 5_000:
++            freight += started(grams - 5_000, 1_000) * 385
++        if self.zone(postcode) == 3:
++            freight += freight * 5 // 100
++        insurance = max(300, value // 200) if value else 0
++        return round_up(freight + insurance, 1)
++
++
++class Canada(Country):
++    """Canada. Sheet 20 of the tariff of 2023."""
++
++    code = "CA"
++    currency = "CAD"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 5200:
++            return 3
++        return 2 if number >= 2200 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 2, 2: 4, 3: 12}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        freight = 3060
++        if grams > 2_000:
++            freight += started(grams - 2_000, 500) * 350
++        if self.zone(postcode) == 3:
++            freight += freight * 15 // 100
++        insurance = max(500, value // 100) if value else 0
++        return round_up(freight + insurance, 1)
++
++
++class Chile(Country):
++    """Chile. Sheet 28 of the tariff of 2023."""
++
++    code = "CL"
++    currency = "CLP"
++    max_grams = 31_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 4200:
++            return 3
++        return 2 if number >= 2200 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 7, 2: 12, 3: 14}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        zone = self.zone(postcode)
++        freight = 1660 + (zone - 1) * 270
++        # Here only full steps count.
++        freight += (grams // 500) * 135
++        if grams > 10_000:
++            freight += 450
++        total = freight + value * 6 // 1000
++        # The surcharge is on everything, with the insurance.
++        if zone == 3:
++            total += total * 5 // 100
++        return total
++
++
++class China(Country):
++    """China. Sheet 75 of the tariff of 2026."""
++
++    code = "CN"
++    currency = "CNY"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 3100:
++            return 3
++        return 2 if number >= 2100 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 3, 2: 6, 3: 7}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        for limit, freight in ((500, 780), (20_000, 1125), (self.max_grams, 1585)):
++            if grams <= limit:
++                break
++        freight += {1: 0, 2: 350, 3: 400}[self.zone(postcode)]
++        # Without a value it goes as a simple parcel.
++        if not value:
++            return freight
++        insurance = 450 + started(value, 10000) * 85
++        return freight + insurance
++
++
++class Colombia(Country):
++    """Colombia. Sheet 54 of the tariff of 2023."""
++
++    code = "CO"
++    currency = "COP"
++    max_grams = 31_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 3000:
++            return 3
++        return 2 if number >= 1000 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 3, 2: 5, 3: 7}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        zone = self.zone(postcode)
++        freight = 2370 + (zone - 1) * 840
++        # Here only full steps count.
++        freight += (grams // 1_000) * 420
++        if grams > 15_000:
++            freight += 1700
++        total = freight + value * 5 // 1000
++        # The surcharge is on everything, with the insurance.
++        if zone == 3:
++            total += total * 10 // 100
++        return total
++
++
++class CostaRica(Country):
++    """CostaRica. Sheet 61 of the tariff of 2024."""
++
++    code = "CR"
++    currency = "CRC"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 8900:
++            return 3
++        return 2 if number >= 5900 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 4, 2: 8, 3: 11}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        zone = self.zone(postcode)
++        freight = 1620 + (zone - 1) * 470
++        # Here only full steps count.
++        freight += (grams // 500) * 235
++        if grams > 10_000:
++            freight += 2100
++        total = freight + value * 2 // 1000
++        # The surcharge is on everything, with the insurance.
++        if zone == 3:
++            total += total * 30 // 100
++        return total
++
++
++class Croatia(Country):
++    """Croatia. Sheet 35 of the tariff of 2025."""
++
++    code = "HR"
++    currency = "EUR"
++    max_grams = 40_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 6500:
++            return 3
++        return 2 if number >= 4500 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 6, 2: 8, 3: 13}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        freight = 2650
++        if grams > 1_000:
++            freight += started(grams - 1_000, 500) * 405
++        if self.zone(postcode) == 3:
++            freight += freight * 12 // 100
++        insurance = max(725, value // 200) if value else 0
++        return round_up(freight + insurance, 10)
++
++
++class Cyprus(Country):
++    """Cyprus. Sheet 71 of the tariff of 2023."""
++
++    code = "CY"
++    currency = "EUR"
++    max_grams = 25_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 7000:
++            return 3
++        return 2 if number >= 4000 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 3, 2: 5, 3: 8}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        for limit, freight in ((500, 570), (15_000, 1260), (self.max_grams, 2180)):
++            if grams <= limit:
++                break
++        freight += {1: 0, 2: 150, 3: 600}[self.zone(postcode)]
++        # Without a value it goes as a simple parcel.
++        if not value:
++            return freight
++        insurance = 725 + started(value, 10000) * 15
++        return freight + insurance
++
++
++class Czechia(Country):
++    """Czechia. Sheet 11 of the tariff of 2023."""
++
++    code = "CZ"
++    currency = "CZK"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 6500:
++            return 3
++        return 2 if number >= 4500 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 8, 2: 10, 3: 14}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        freight = 3820
++        if grams > 2_000:
++            freight += started(grams - 2_000, 250) * 250
++        if self.zone(postcode) == 3:
++            freight += freight * 20 // 100
++        insurance = max(650, value // 100) if value else 0
++        return round_up(freight + insurance, 5)
++
++
++class Denmark(Country):
++    """Denmark. Sheet 59 of the tariff of 2024."""
++
++    code = "DK"
++    currency = "DKK"
++    max_grams = 20_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 7000:
++            return 3
++        return 2 if number >= 4000 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 3, 2: 4, 3: 12}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        for limit, freight in ((5_000, 430), (20_000, 1525), (self.max_grams, 2985)):
++            if grams <= limit:
++                break
++        freight += {1: 0, 2: 150, 3: 700}[self.zone(postcode)]
++        # Without a value it goes as a simple parcel.
++        if not value:
++            return freight
++        insurance = 200 + started(value, 5000) * 15
++        return freight + insurance
++
++
++class Ecuador(Country):
++    """Ecuador. Sheet 47 of the tariff of 2026."""
++
++    code = "EC"
++    currency = "USD"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 7400:
++            return 3
++        return 2 if number >= 5400 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 5, 2: 7, 3: 9}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        freight = 1010
++        if grams > 500:
++            freight += started(grams - 500, 1_000) * 280
++        if self.zone(postcode) == 3:
++            freight += freight * 5 // 100
++        insurance = max(350, value // 50) if value else 0
++        return round_up(freight + insurance, 50)
++
++
++class Egypt(Country):
++    """Egypt. Sheet 38 of the tariff of 2026."""
++
++    code = "EG"
++    currency = "EGP"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 3400:
++            return 3
++        return 2 if number >= 2400 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 4, 2: 6, 3: 11}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        freight = 2630
++        if grams > 2_000:
++            freight += started(grams - 2_000, 2_000) * 325
++        if self.zone(postcode) == 3:
++            freight += freight * 15 // 100
++        insurance = max(75, value // 50) if value else 0
++        return round_up(freight + insurance, 50)
++
++
++class Estonia(Country):
++    """Estonia. Sheet 32 of the tariff of 2025."""
++
++    code = "EE"
++    currency = "EUR"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 3400:
++            return 3
++        return 2 if number >= 2400 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 2, 2: 9, 3: 12}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        for limit, freight in ((500, 2860), (10_000, 3310), (self.max_grams, 3910)):
++            if grams <= limit:
++                break
++        freight += {1: 0, 2: 250, 3: 400}[self.zone(postcode)]
++        # Without a value it goes as a simple parcel.
++        if not value:
++            return freight
++        insurance = 775 + started(value, 10000) * 55
++        return freight + insurance
++
++
++class Ethiopia(Country):
++    """Ethiopia. Sheet 98 of the tariff of 2025."""
++
++    code = "ET"
++    currency = "ETB"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 8900:
++            return 3
++        return 2 if number >= 5900 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 2, 2: 6, 3: 9}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        kilograms = started(grams, 1_000)
++        rate = {1: 90, 2: 105, 3: 130}[self.zone(postcode)]
++        total = 660 + kilograms * rate
++        if value > 60000:
++            total += max(75, value // 80)
++        if grams > 20_000:
++            total += 2050
++        return round_up(total, 1)
++
++
++class Fiji(Country):
++    """Fiji. Sheet 60 of the tariff of 2023."""
++
++    code = "FJ"
++    currency = "FJD"
++    max_grams = 32_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 3000:
++            return 3
++        return 2 if number >= 2000 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 4, 2: 7, 3: 11}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        for limit, freight in ((1_000, 2110), (20_000, 2335), (self.max_grams, 2635)):
++            if grams <= limit:
++                break
++        freight += {1: 0, 2: 250, 3: 400}[self.zone(postcode)]
++        # Without a value it goes as a simple parcel.
++        if not value:
++            return freight
++        insurance = 700 + started(value, 20000) * 50
++        return freight + insurance
++
++
++class Finland(Country):
++    """Finland. Sheet 47 of the tariff of 2023."""
++
++    code = "FI"
++    currency = "EUR"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 7600:
++            return 3
++        return 2 if number >= 4600 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 3, 2: 12, 3: 13}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        freight = 2330
++        if grams > 500:
++            freight += started(grams - 500, 1_000) * 50
++        if self.zone(postcode) == 3:
++            freight += freight * 5 // 100
++        insurance = max(950, value // 50) if value else 0
++        return round_up(freight + insurance, 50)
++
++
++class France(Country):
++    """France. Sheet 73 of the tariff of 2024."""
++
++    code = "FR"
++    currency = "EUR"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 6700:
++            return 3
++        return 2 if number >= 4700 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 5, 2: 7, 3: 8}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        zone = self.zone(postcode)
++        freight = 1380 + (zone - 1) * 860
++        # Here only full steps count.
++        freight += (grams // 500) * 430
++        if grams > 20_000:
++            freight += 550
++        total = freight + value * 3 // 1000
++        # The surcharge is on everything, with the insurance.
++        if zone == 3:
++            total += total * 8 // 100
++        return total
++
++
++class Georgia(Country):
++    """Georgia. Sheet 14 of the tariff of 2026."""
++
++    code = "GE"
++    currency = "GEL"
++    max_grams = 32_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 3600:
++            return 3
++        return 2 if number >= 1600 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 3, 2: 12, 3: 14}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        for limit, freight in ((2_000, 930), (10_000, 2115), (self.max_grams, 3695)):
++            if grams <= limit:
++                break
++        freight += {1: 0, 2: 50, 3: 700}[self.zone(postcode)]
++        # Without a value it goes as a simple parcel.
++        if not value:
++            return freight
++        insurance = 700 + started(value, 10000) * 45
++        return freight + insurance
++
++
++class Germany(Country):
++    """Germany. Sheet 59 of the tariff of 2023."""
++
++    code = "DE"
++    currency = "EUR"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 6300:
++            return 3
++        return 2 if number >= 4300 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 5, 2: 7, 3: 8}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        zone = self.zone(postcode)
++        freight = 3260 + (zone - 1) * 280
++        # Here only full steps count.
++        freight += (grams // 2_000) * 140
++        if grams > 20_000:
++            freight += 1550
++        total = freight + value * 4 // 1000
++        # The surcharge is on everything, with the insurance.
++        if zone == 3:
++            total += total * 8 // 100
++        return total
++
++
++class Ghana(Country):
++    """Ghana. Sheet 40 of the tariff of 2025."""
++
++    code = "GH"
++    currency = "GHS"
++    max_grams = 40_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 7800:
++            return 3
++        return 2 if number >= 4800 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 3, 2: 13, 3: 14}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        kilograms = started(grams, 1_000)
++        rate = {1: 390, 2: 405, 3: 430}[self.zone(postcode)]
++        total = 1570 + kilograms * rate
++        if value > 95000:
++            total += max(175, value // 125)
++        if grams > 10_000:
++            total += 2900
++        return round_up(total, 5)
++
++
++class Greece(Country):
++    """Greece. Sheet 65 of the tariff of 2026."""
++
++    code = "GR"
++    currency = "EUR"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 4600:
++            return 3
++        return 2 if number >= 1600 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 5, 2: 8, 3: 14}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        for limit, freight in ((5_000, 2200), (20_000, 2575), (self.max_grams, 3075)):
++            if grams <= limit:
++                break
++        freight += {1: 0, 2: 50, 3: 500}[self.zone(postcode)]
++        # Without a value it goes as a simple parcel.
++        if not value:
++            return freight
++        insurance = 400 + started(value, 20000) * 10
++        return freight + insurance
++
++
++class Greenland(Country):
++    """Greenland. Sheet 70 of the tariff of 2026."""
++
++    code = "GL"
++    currency = "DKK"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 5600:
++            return 3
++        return 2 if number >= 4600 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 5, 2: 8, 3: 10}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        for limit, freight in ((1_000, 800), (15_000, 1250), (self.max_grams, 1850)):
++            if grams <= limit:
++                break
++        freight += {1: 0, 2: 50, 3: 500}[self.zone(postcode)]
++        # Without a value it goes as a simple parcel.
++        if not value:
++            return freight
++        insurance = 350 + started(value, 5000) * 10
++        return freight + insurance
++
++
++class Guatemala(Country):
++    """Guatemala. Sheet 61 of the tariff of 2023."""
++
++    code = "GT"
++    currency = "GTQ"
++    max_grams = 40_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 5200:
++            return 3
++        return 2 if number >= 2200 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 8, 2: 9, 3: 11}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        freight = 890
++        if grams > 2_000:
++            freight += started(grams - 2_000, 1_000) * 210
++        if self.zone(postcode) == 3:
++            freight += freight * 30 // 100
++        insurance = max(675, value // 100) if value else 0
++        return round_up(freight + insurance, 1)
++
++
++class Honduras(Country):
++    """Honduras. Sheet 84 of the tariff of 2026."""
++
++    code = "HN"
++    currency = "HNL"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 5100:
++            return 3
++        return 2 if number >= 4100 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 2, 2: 3, 3: 14}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        zone = self.zone(postcode)
++        freight = 3470 + (zone - 1) * 200
++        # Here only full steps count.
++        freight += (grams // 500) * 100
++        if grams > 10_000:
++            freight += 850
++        total = freight + value * 5 // 1000
++        # The surcharge is on everything, with the insurance.
++        if zone == 3:
++            total += total * 30 // 100
++        return total
++
++
++class HongKong(Country):
++    """HongKong. Sheet 33 of the tariff of 2026."""
++
++    code = "HK"
++    currency = "HKD"
++    max_grams = 31_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 8000:
++            return 3
++        return 2 if number >= 5000 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 6, 2: 10, 3: 14}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        freight = 1860
++        if grams > 1_000:
++            freight += started(grams - 1_000, 500) * 95
++        if self.zone(postcode) == 3:
++            freight += freight * 8 // 100
++        insurance = max(600, value // 100) if value else 0
++        return round_up(freight + insurance, 5)
++
++
++class Hungary(Country):
++    """Hungary. Sheet 69 of the tariff of 2023."""
++
++    code = "HU"
++    currency = "HUF"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 6300:
++            return 3
++        return 2 if number >= 3300 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 2, 2: 3, 3: 8}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        kilograms = started(grams, 1_000)
++        rate = {1: 265, 2: 280, 3: 305}[self.zone(postcode)]
++        total = 1840 + kilograms * rate
++        if value > 50000:
++            total += max(625, value // 40)
++        if grams > 20_000:
++            total += 1600
++        return round_up(total, 50)
++
++
++class Iceland(Country):
++    """Iceland. Sheet 58 of the tariff of 2026."""
++
++    code = "IS"
++    currency = "ISK"
++    max_grams = 20_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 3200:
++            return 3
++        return 2 if number >= 2200 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 12, 2: 13, 3: 14}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        freight = 3760
++        if grams > 500:
++            freight += started(grams - 500, 250) * 25
++        if self.zone(postcode) == 3:
++            freight += freight * 12 // 100
++        insurance = max(875, value // 200) if value else 0
++        return round_up(freight + insurance, 10)
++
++
++class India(Country):
++    """India. Sheet 89 of the tariff of 2023."""
++
++    code = "IN"
++    currency = "INR"
++    max_grams = 31_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 5400:
++            return 3
++        return 2 if number >= 4400 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 7, 2: 13, 3: 14}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        freight = 1300
++        if grams > 2_000:
++            freight += started(grams - 2_000, 1_000) * 240
++        if self.zone(postcode) == 3:
++            freight += freight * 10 // 100
++        insurance = max(525, value // 100) if value else 0
++        return round_up(freight + insurance, 1)
++
++
++class Indonesia(Country):
++    """Indonesia. Sheet 20 of the tariff of 2025."""
++
++    code = "ID"
++    currency = "IDR"
++    max_grams = 20_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 2800:
++            return 3
++        return 2 if number >= 1800 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 2, 2: 4, 3: 12}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        for limit, freight in ((2_000, 580), (10_000, 760), (self.max_grams, 1000)):
++            if grams <= limit:
++                break
++        freight += {1: 0, 2: 350, 3: 700}[self.zone(postcode)]
++        # Without a value it goes as a simple parcel.
++        if not value:
++            return freight
++        insurance = 550 + started(value, 10000) * 60
++        return freight + insurance
++
++
++class Ireland(Country):
++    """Ireland. Sheet 88 of the tariff of 2025."""
++
++    code = "IE"
++    currency = "EUR"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 7100:
++            return 3
++        return 2 if number >= 5100 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 4, 2: 8, 3: 10}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        for limit, freight in ((500, 610), (10_000, 775), (self.max_grams, 995)):
++            if grams <= limit:
++                break
++        freight += {1: 0, 2: 450, 3: 300}[self.zone(postcode)]
++        # Without a value it goes as a simple parcel.
++        if not value:
++            return freight
++        insurance = 550 + started(value, 5000) * 75
++        return freight + insurance
++
++
++class Israel(Country):
++    """Israel. Sheet 79 of the tariff of 2023."""
++
++    code = "IL"
++    currency = "ILS"
++    max_grams = 25_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 5600:
++            return 3
++        return 2 if number >= 4600 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 5, 2: 11, 3: 14}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        freight = 610
++        if grams > 5_000:
++            freight += started(grams - 5_000, 250) * 115
++        if self.zone(postcode) == 3:
++            freight += freight * 30 // 100
++        insurance = max(925, value // 100) if value else 0
++        return round_up(freight + insurance, 50)
++
++
++class Italy(Country):
++    """Italy. Sheet 25 of the tariff of 2026."""
++
++    code = "IT"
++    currency = "EUR"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 3200:
++            return 3
++        return 2 if number >= 2200 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 10, 2: 11, 3: 13}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        kilograms = started(grams, 1_000)
++        rate = {1: 260, 2: 275, 3: 300}[self.zone(postcode)]
++        total = 2750 + kilograms * rate
++        if value > 20000:
++            total += max(500, value // 100)
++        if grams > 15_000:
++            total += 2350
++        return round_up(total, 5)
++
++
++class Jamaica(Country):
++    """Jamaica. Sheet 49 of the tariff of 2024."""
++
++    code = "JM"
++    currency = "JMD"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 6100:
++            return 3
++        return 2 if number >= 3100 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 6, 2: 7, 3: 14}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        zone = self.zone(postcode)
++        freight = 2140 + (zone - 1) * 460
++        # Here only full steps count.
++        freight += (grams // 500) * 230
++        if grams > 10_000:
++            freight += 1250
++        total = freight + value * 1 // 1000
++        # The surcharge is on everything, with the insurance.
++        if zone == 3:
++            total += total * 5 // 100
++        return total
++
++
++class Japan(Country):
++    """Japan. Sheet 33 of the tariff of 2025."""
++
++    code = "JP"
++    currency = "JPY"
++    max_grams = 32_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 5500:
++            return 3
++        return 2 if number >= 4500 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 4, 2: 9, 3: 12}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        zone = self.zone(postcode)
++        freight = 2410 + (zone - 1) * 150
++        # Here only full steps count.
++        freight += (grams // 1_000) * 75
++        if grams > 10_000:
++            freight += 2850
++        total = freight + value * 3 // 1000
++        # The surcharge is on everything, with the insurance.
++        if zone == 3:
++            total += total * 25 // 100
++        return total
++
++
++class Jordan(Country):
++    """Jordan. Sheet 13 of the tariff of 2025."""
++
++    code = "JO"
++    currency = "JOD"
++    max_grams = 40_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 3000:
++            return 3
++        return 2 if number >= 1000 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 4, 2: 7, 3: 11}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        freight = 540
++        if grams > 1_000:
++            freight += started(grams - 1_000, 2_000) * 135
++        if self.zone(postcode) == 3:
++            freight += freight * 25 // 100
++        insurance = max(375, value // 50) if value else 0
++        return round_up(freight + insurance, 50)
++
++
++class Kazakhstan(Country):
++    """Kazakhstan. Sheet 90 of the tariff of 2023."""
++
++    code = "KZ"
++    currency = "KZT"
++    max_grams = 40_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 6400:
++            return 3
++        return 2 if number >= 3400 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 8, 2: 10, 3: 13}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        zone = self.zone(postcode)
++        freight = 2490 + (zone - 1) * 530
++        # Here only full steps count.
++        freight += (grams // 500) * 265
++        if grams > 10_000:
++            freight += 900
++        total = freight + value * 8 // 1000
++        # The surcharge is on everything, with the insurance.
++        if zone == 3:
++            total += total * 8 // 100
++        return total
++
++
++class Kenya(Country):
++    """Kenya. Sheet 56 of the tariff of 2023."""
++
++    code = "KE"
++    currency = "KES"
++    max_grams = 25_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 6100:
++            return 3
++        return 2 if number >= 5100 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 5, 2: 7, 3: 12}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        for limit, freight in ((1_000, 700), (20_000, 1915), (self.max_grams, 3535)):
++            if grams <= limit:
++                break
++        freight += {1: 0, 2: 150, 3: 700}[self.zone(postcode)]
++        # Without a value it goes as a simple parcel.
++        if not value:
++            return freight
++        insurance = 75 + started(value, 5000) * 25
++        return freight + insurance
++
++
++class Kosovo(Country):
++    """Kosovo. Sheet 18 of the tariff of 2026."""
++
++    code = "XK"
++    currency = "EUR"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 5400:
++            return 3
++        return 2 if number >= 4400 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 9, 2: 10, 3: 11}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        for limit, freight in ((1_000, 930), (15_000, 2205), (self.max_grams, 3905)):
++            if grams <= limit:
++                break
++        freight += {1: 0, 2: 150, 3: 500}[self.zone(postcode)]
++        # Without a value it goes as a simple parcel.
++        if not value:
++            return freight
++        insurance = 850 + started(value, 10000) * 65
++        return freight + insurance
++
++
++class Kuwait(Country):
++    """Kuwait. Sheet 88 of the tariff of 2025."""
++
++    code = "KW"
++    currency = "KWD"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 6800:
++            return 3
++        return 2 if number >= 3800 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 2, 2: 6, 3: 13}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        freight = 2730
++        if grams > 2_000:
++            freight += started(grams - 2_000, 2_000) * 190
++        if self.zone(postcode) == 3:
++            freight += freight * 10 // 100
++        insurance = max(175, value // 100) if value else 0
++        return round_up(freight + insurance, 10)
++
++
++class Laos(Country):
++    """Laos. Sheet 62 of the tariff of 2026."""
++
++    code = "LA"
++    currency = "LAK"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 5800:
++            return 3
++        return 2 if number >= 4800 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 10, 2: 12, 3: 14}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        kilograms = started(grams, 1_000)
++        rate = {1: 60, 2: 75, 3: 100}[self.zone(postcode)]
++        total = 1080 + kilograms * rate
++        if value > 55000:
++            total += max(175, value // 40)
++        if grams > 15_000:
++            total += 2800
++        return round_up(total, 10)
++
++
++class Latvia(Country):
++    """Latvia. Sheet 67 of the tariff of 2024."""
++
++    code = "LV"
++    currency = "EUR"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 4700:
++            return 3
++        return 2 if number >= 3700 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 5, 2: 8, 3: 13}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        for limit, freight in ((2_000, 1760), (20_000, 2765), (self.max_grams, 4105)):
++            if grams <= limit:
++                break
++        freight += {1: 0, 2: 450, 3: 300}[self.zone(postcode)]
++        # Without a value it goes as a simple parcel.
++        if not value:
++            return freight
++        insurance = 900 + started(value, 5000) * 90
++        return freight + insurance
++
++
++class Lebanon(Country):
++    """Lebanon. Sheet 86 of the tariff of 2023."""
++
++    code = "LB"
++    currency = "LBP"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 8800:
++            return 3
++        return 2 if number >= 5800 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 5, 2: 7, 3: 9}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        kilograms = started(grams, 1_000)
++        rate = {1: 355, 2: 370, 3: 395}[self.zone(postcode)]
++        total = 1850 + kilograms * rate
++        if value > 45000:
++            total += max(100, value // 80)
++        if grams > 10_000:
++            total += 2950
++        return round_up(total, 50)
++
++
++class Liechtenstein(Country):
++    """Liechtenstein. Sheet 28 of the tariff of 2024."""
++
++    code = "LI"
++    currency = "CHF"
++    max_grams = 31_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 6000:
++            return 3
++        return 2 if number >= 3000 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 5, 2: 8, 3: 14}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        kilograms = started(grams, 1_000)
++        rate = {1: 310, 2: 325, 3: 350}[self.zone(postcode)]
++        total = 830 + kilograms * rate
++        if value > 65000:
++            total += max(175, value // 125)
++        if grams > 15_000:
++            total += 2650
++        return round_up(total, 1)
++
++
++class Lithuania(Country):
++    """Lithuania. Sheet 13 of the tariff of 2024."""
++
++    code = "LT"
++    currency = "EUR"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 4500:
++            return 3
++        return 2 if number >= 2500 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 3, 2: 9, 3: 11}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        kilograms = started(grams, 1_000)
++        rate = {1: 150, 2: 165, 3: 190}[self.zone(postcode)]
++        total = 3130 + kilograms * rate
++        if value > 85000:
++            total += max(925, value // 125)
++        if grams > 10_000:
++            total += 1150
++        return round_up(total, 10)
++
++
++class Luxembourg(Country):
++    """Luxembourg. Sheet 36 of the tariff of 2025."""
++
++    code = "LU"
++    currency = "EUR"
++    max_grams = 25_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 5600:
++            return 3
++        return 2 if number >= 2600 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 6, 2: 7, 3: 13}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        freight = 3750
++        if grams > 2_000:
++            freight += started(grams - 2_000, 500) * 55
++        if self.zone(postcode) == 3:
++            freight += freight * 25 // 100
++        insurance = max(400, value // 200) if value else 0
++        return round_up(freight + insurance, 10)
++
++
++class Malaysia(Country):
++    """Malaysia. Sheet 77 of the tariff of 2025."""
++
++    code = "MY"
++    currency = "MYR"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 4300:
++            return 3
++        return 2 if number >= 1300 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 4, 2: 7, 3: 9}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        freight = 3830
++        if grams > 1_000:
++            freight += started(grams - 1_000, 1_000) * 430
++        if self.zone(postcode) == 3:
++            freight += freight * 20 // 100
++        insurance = max(100, value // 200) if value else 0
++        return round_up(freight + insurance, 50)
++
++
++class Malta(Country):
++    """Malta. Sheet 97 of the tariff of 2023."""
++
++    code = "MT"
++    currency = "EUR"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 7300:
++            return 3
++        return 2 if number >= 4300 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 8, 2: 9, 3: 12}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        for limit, freight in ((2_000, 2140), (20_000, 3220), (self.max_grams, 4660)):
++            if grams <= limit:
++                break
++        freight += {1: 0, 2: 250, 3: 600}[self.zone(postcode)]
++        # Without a value it goes as a simple parcel.
++        if not value:
++            return freight
++        insurance = 100 + started(value, 5000) * 85
++        return freight + insurance
++
++
++class Mauritius(Country):
++    """Mauritius. Sheet 26 of the tariff of 2023."""
++
++    code = "MU"
++    currency = "MUR"
++    max_grams = 25_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 5300:
++            return 3
++        return 2 if number >= 4300 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 2, 2: 6, 3: 7}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        kilograms = started(grams, 1_000)
++        rate = {1: 45, 2: 60, 3: 85}[self.zone(postcode)]
++        total = 2840 + kilograms * rate
++        if value > 25000:
++            total += max(475, value // 100)
++        if grams > 10_000:
++            total += 350
++        return round_up(total, 1)
++
++
++class Mexico(Country):
++    """Mexico. Sheet 50 of the tariff of 2024."""
++
++    code = "MX"
++    currency = "MXN"
++    max_grams = 31_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 7100:
++            return 3
++        return 2 if number >= 5100 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 2, 2: 4, 3: 13}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        for limit, freight in ((1_000, 960), (20_000, 1575), (self.max_grams, 2395)):
++            if grams <= limit:
++                break
++        freight += {1: 0, 2: 250, 3: 400}[self.zone(postcode)]
++        # Without a value it goes as a simple parcel.
++        if not value:
++            return freight
++        insurance = 850 + started(value, 5000) * 40
++        return freight + insurance
++
++
++class Moldova(Country):
++    """Moldova. Sheet 86 of the tariff of 2026."""
++
++    code = "MD"
++    currency = "MDL"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 5700:
++            return 3
++        return 2 if number >= 3700 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 8, 2: 13, 3: 14}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        for limit, freight in ((500, 3800), (20_000, 5045), (self.max_grams, 6705)):
++            if grams <= limit:
++                break
++        freight += {1: 0, 2: 450, 3: 400}[self.zone(postcode)]
++        # Without a value it goes as a simple parcel.
++        if not value:
++            return freight
++        insurance = 425 + started(value, 5000) * 60
++        return freight + insurance
++
++
++class Monaco(Country):
++    """Monaco. Sheet 82 of the tariff of 2025."""
++
++    code = "MC"
++    currency = "EUR"
++    max_grams = 25_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 6600:
++            return 3
++        return 2 if number >= 4600 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 3, 2: 6, 3: 11}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        kilograms = started(grams, 1_000)
++        rate = {1: 430, 2: 445, 3: 470}[self.zone(postcode)]
++        total = 690 + kilograms * rate
++        if value > 50000:
++            total += max(75, value // 80)
++        if grams > 15_000:
++            total += 1850
++        return round_up(total, 50)
++
++
++class Mongolia(Country):
++    """Mongolia. Sheet 78 of the tariff of 2026."""
++
++    code = "MN"
++    currency = "MNT"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 2000:
++            return 3
++        return 2 if number >= 1000 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 4, 2: 5, 3: 7}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        zone = self.zone(postcode)
++        freight = 1080 + (zone - 1) * 420
++        # Here only full steps count.
++        freight += (grams // 250) * 210
++        if grams > 15_000:
++            freight += 900
++        total = freight + value * 7 // 1000
++        # The surcharge is on everything, with the insurance.
++        if zone == 3:
++            total += total * 12 // 100
++        return total
++
++
++class Montenegro(Country):
++    """Montenegro. Sheet 12 of the tariff of 2024."""
++
++    code = "ME"
++    currency = "EUR"
++    max_grams = 25_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 8600:
++            return 3
++        return 2 if number >= 5600 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 3, 2: 6, 3: 10}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        for limit, freight in ((1_000, 2890), (20_000, 3115), (self.max_grams, 3415)):
++            if grams <= limit:
++                break
++        freight += {1: 0, 2: 250, 3: 400}[self.zone(postcode)]
++        # Without a value it goes as a simple parcel.
++        if not value:
++            return freight
++        insurance = 675 + started(value, 5000) * 70
++        return freight + insurance
++
++
++class Morocco(Country):
++    """Morocco. Sheet 24 of the tariff of 2025."""
++
++    code = "MA"
++    currency = "MAD"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 3700:
++            return 3
++        return 2 if number >= 2700 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 5, 2: 6, 3: 7}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        freight = 2830
++        if grams > 500:
++            freight += started(grams - 500, 250) * 430
++        if self.zone(postcode) == 3:
++            freight += freight * 25 // 100
++        insurance = max(300, value // 50) if value else 0
++        return round_up(freight + insurance, 1)
++
++
++class Namibia(Country):
++    """Namibia. Sheet 71 of the tariff of 2026."""
++
++    code = "NA"
++    currency = "NAD"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 4600:
++            return 3
++        return 2 if number >= 3600 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 3, 2: 11, 3: 13}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        zone = self.zone(postcode)
++        freight = 1720 + (zone - 1) * 340
++        # Here only full steps count.
++        freight += (grams // 500) * 170
++        if grams > 20_000:
++            freight += 900
++        total = freight + value * 1 // 1000
++        # The surcharge is on everything, with the insurance.
++        if zone == 3:
++            total += total * 8 // 100
++        return total
++
++
++class Nepal(Country):
++    """Nepal. Sheet 96 of the tariff of 2026."""
++
++    code = "NP"
++    currency = "NPR"
++    max_grams = 20_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 6600:
++            return 3
++        return 2 if number >= 4600 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 7, 2: 10, 3: 11}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        kilograms = started(grams, 1_000)
++        rate = {1: 435, 2: 450, 3: 475}[self.zone(postcode)]
++        total = 1580 + kilograms * rate
++        if value > 50000:
++            total += max(625, value // 80)
++        if grams > 20_000:
++            total += 2800
++        return round_up(total, 10)
++
++
++class Netherlands(Country):
++    """Netherlands. Sheet 17 of the tariff of 2025."""
++
++    code = "NL"
++    currency = "EUR"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 6300:
++            return 3
++        return 2 if number >= 3300 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 2, 2: 6, 3: 13}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        kilograms = started(grams, 1_000)
++        rate = {1: 80, 2: 95, 3: 120}[self.zone(postcode)]
++        total = 3490 + kilograms * rate
++        if value > 25000:
++            total += max(950, value // 80)
++        if grams > 10_000:
++            total += 750
++        return round_up(total, 5)
++
++
++class NewZealand(Country):
++    """NewZealand. Sheet 35 of the tariff of 2024."""
++
++    code = "NZ"
++    currency = "NZD"
++    max_grams = 20_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 6700:
++            return 3
++        return 2 if number >= 3700 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 6, 2: 11, 3: 12}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        freight = 1320
++        if grams > 2_000:
++            freight += started(grams - 2_000, 1_000) * 90
++        if self.zone(postcode) == 3:
++            freight += freight * 20 // 100
++        insurance = max(250, value // 200) if value else 0
++        return round_up(freight + insurance, 5)
++
++
++class Nicaragua(Country):
++    """Nicaragua. Sheet 80 of the tariff of 2024."""
++
++    code = "NI"
++    currency = "NIO"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 3600:
++            return 3
++        return 2 if number >= 1600 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 6, 2: 9, 3: 13}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        kilograms = started(grams, 1_000)
++        rate = {1: 360, 2: 375, 3: 400}[self.zone(postcode)]
++        total = 2790 + kilograms * rate
++        if value > 20000:
++            total += max(575, value // 100)
++        if grams > 10_000:
++            total += 700
++        return round_up(total, 1)
++
++
++class NorthMacedonia(Country):
++    """NorthMacedonia. Sheet 29 of the tariff of 2025."""
++
++    code = "MK"
++    currency = "MKD"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 8300:
++            return 3
++        return 2 if number >= 5300 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 3, 2: 7, 3: 13}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        freight = 2450
++        if grams > 500:
++            freight += started(grams - 500, 500) * 215
++        if self.zone(postcode) == 3:
++            freight += freight * 15 // 100
++        insurance = max(600, value // 50) if value else 0
++        return round_up(freight + insurance, 10)
++
++
++class Norway2025(Country):
++    """Norway until the end of 2025. Old invoices are still computed with it."""
++
++    code = "NO"
++    currency = "NOK"
++    max_grams = 35_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if 8000 <= number <= 9999:
++            return 3
++        return 2 if number >= 4000 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 2, 2: 3, 3: 6}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        zone = self.zone(postcode)
++
++        # The first two kilograms have one price in the whole country.
++        freight = 13_400
++        if grams > 2_000:
++            kilograms = (grams - 2_000) // 1_000
++            freight += kilograms * 1_700
++
++        # Large parcels need a second person at the counter.
++        if grams > 20_000:
++            freight += 6_000
++
++        insurance = 0
++        if value:
++            insurance = max(1_200, value // 100)
++
++        # The north and the islands.
++        total = freight + insurance
++        if zone == 3:
++            total += total * 25 // 100
++
++        # What is sent to the south is collected at the terminal in Oslo.
++        if zone == 1 and grams <= 5_000:
++            total -= 500
++
++        # Prices end with 0 or 50 oere.
++        total = round(total / 50) * 50
++        return total
++
++
++class Norway(Country):
++    """Norway. Sheet 71 of the tariff of 2026."""
++
++    code = "NO"
++    currency = "NOK"
++    max_grams = 35_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if 8000 <= number <= 9999:
++            return 3
++        return 2 if number >= 4000 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 2, 2: 3, 3: 6}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        zone = self.zone(postcode)
++
++        # The first two kilograms have one price in the whole country.
++        freight = 13_900
++        if grams > 2_000:
++            kilograms = (grams - 2_000) // 1_000
++            freight += kilograms * 1_850
++
++        # Large parcels need a second person at the counter.
++        if grams > 20_000:
++            freight += 6_000
++
++        insurance = 0
++        if value:
++            insurance = max(1_500, value // 100)
++
++        # The north and the islands.
++        total = freight + insurance
++        if zone == 3:
++            total += total * 25 // 100
++
++        # What is sent to the south is collected at the terminal in Oslo.
++        if zone == 1 and grams <= 5_000:
++            total -= 500
++
++        # Prices end with 0 or 50 oere.
++        total = round(total / 50) * 50
++        return total
++
++
++class Oman(Country):
++    """Oman. Sheet 25 of the tariff of 2025."""
++
++    code = "OM"
++    currency = "OMR"
++    max_grams = 20_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 2600:
++            return 3
++        return 2 if number >= 1600 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 6, 2: 10, 3: 11}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        for limit, freight in ((500, 2340), (10_000, 3405), (self.max_grams, 4825)):
++            if grams <= limit:
++                break
++        freight += {1: 0, 2: 150, 3: 300}[self.zone(postcode)]
++        # Without a value it goes as a simple parcel.
++        if not value:
++            return freight
++        insurance = 700 + started(value, 20000) * 90
++        return freight + insurance
++
++
++class Pakistan(Country):
++    """Pakistan. Sheet 69 of the tariff of 2026."""
++
++    code = "PK"
++    currency = "PKR"
++    max_grams = 31_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 5000:
++            return 3
++        return 2 if number >= 4000 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 3, 2: 4, 3: 5}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        for limit, freight in ((1_000, 820), (15_000, 1300), (self.max_grams, 1940)):
++            if grams <= limit:
++                break
++        freight += {1: 0, 2: 250, 3: 300}[self.zone(postcode)]
++        # Without a value it goes as a simple parcel.
++        if not value:
++            return freight
++        insurance = 225 + started(value, 5000) * 85
++        return freight + insurance
++
++
++class Panama(Country):
++    """Panama. Sheet 74 of the tariff of 2025."""
++
++    code = "PA"
++    currency = "USD"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 2500:
++            return 3
++        return 2 if number >= 1500 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 4, 2: 6, 3: 7}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        kilograms = started(grams, 1_000)
++        rate = {1: 150, 2: 165, 3: 190}[self.zone(postcode)]
++        total = 1850 + kilograms * rate
++        if value > 90000:
++            total += max(850, value // 80)
++        if grams > 20_000:
++            total += 1850
++        return round_up(total, 5)
++
++
++class Paraguay(Country):
++    """Paraguay. Sheet 54 of the tariff of 2025."""
++
++    code = "PY"
++    currency = "PYG"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 2500:
++            return 3
++        return 2 if number >= 1500 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 4, 2: 5, 3: 9}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        for limit, freight in ((1_000, 2240), (20_000, 2570), (self.max_grams, 3010)):
++            if grams <= limit:
++                break
++        freight += {1: 0, 2: 450, 3: 500}[self.zone(postcode)]
++        # Without a value it goes as a simple parcel.
++        if not value:
++            return freight
++        insurance = 950 + started(value, 20000) * 30
++        return freight + insurance
++
++
++class Peru(Country):
++    """Peru. Sheet 28 of the tariff of 2024."""
++
++    code = "PE"
++    currency = "PEN"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 6700:
++            return 3
++        return 2 if number >= 5700 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 2, 2: 4, 3: 9}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        for limit, freight in ((1_000, 2530), (15_000, 2620), (self.max_grams, 2740)):
++            if grams <= limit:
++                break
++        freight += {1: 0, 2: 350, 3: 700}[self.zone(postcode)]
++        # Without a value it goes as a simple parcel.
++        if not value:
++            return freight
++        insurance = 925 + started(value, 5000) * 25
++        return freight + insurance
++
++
++class Philippines(Country):
++    """Philippines. Sheet 85 of the tariff of 2026."""
++
++    code = "PH"
++    currency = "PHP"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 6100:
++            return 3
++        return 2 if number >= 3100 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 2, 2: 5, 3: 12}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        kilograms = started(grams, 1_000)
++        rate = {1: 95, 2: 110, 3: 135}[self.zone(postcode)]
++        total = 1500 + kilograms * rate
++        if value > 60000:
++            total += max(675, value // 80)
++        if grams > 20_000:
++            total += 200
++        return round_up(total, 10)
++
++
++class Poland(Country):
++    """Poland. Sheet 54 of the tariff of 2026."""
++
++    code = "PL"
++    currency = "PLN"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 5700:
++            return 3
++        return 2 if number >= 2700 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 4, 2: 7, 3: 10}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        zone = self.zone(postcode)
++        freight = 2150 + (zone - 1) * 620
++        # Here only full steps count.
++        freight += (grams // 250) * 310
++        if grams > 10_000:
++            freight += 2750
++        total = freight + value * 4 // 1000
++        # The surcharge is on everything, with the insurance.
++        if zone == 3:
++            total += total * 25 // 100
++        return total
++
++
++class Portugal(Country):
++    """Portugal. Sheet 45 of the tariff of 2024."""
++
++    code = "PT"
++    currency = "EUR"
++    max_grams = 40_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 6200:
++            return 3
++        return 2 if number >= 3200 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 2, 2: 11, 3: 12}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        for limit, freight in ((5_000, 2480), (10_000, 2870), (self.max_grams, 3390)):
++            if grams <= limit:
++                break
++        freight += {1: 0, 2: 50, 3: 600}[self.zone(postcode)]
++        # Without a value it goes as a simple parcel.
++        if not value:
++            return freight
++        insurance = 250 + started(value, 20000) * 50
++        return freight + insurance
++
++
++class Qatar(Country):
++    """Qatar. Sheet 89 of the tariff of 2026."""
++
++    code = "QA"
++    currency = "QAR"
++    max_grams = 20_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 8100:
++            return 3
++        return 2 if number >= 5100 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 2, 2: 5, 3: 8}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        zone = self.zone(postcode)
++        freight = 2480 + (zone - 1) * 680
++        # Here only full steps count.
++        freight += (grams // 1_000) * 340
++        if grams > 10_000:
++            freight += 2250
++        total = freight + value * 6 // 1000
++        # The surcharge is on everything, with the insurance.
++        if zone == 3:
++            total += total * 15 // 100
++        return total
++
++
++class Romania(Country):
++    """Romania. Sheet 56 of the tariff of 2024."""
++
++    code = "RO"
++    currency = "RON"
++    max_grams = 31_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 6200:
++            return 3
++        return 2 if number >= 4200 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 2, 2: 3, 3: 5}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        kilograms = started(grams, 1_000)
++        rate = {1: 105, 2: 120, 3: 145}[self.zone(postcode)]
++        total = 3590 + kilograms * rate
++        if value > 95000:
++            total += max(425, value // 80)
++        if grams > 15_000:
++            total += 1650
++        return round_up(total, 1)
++
++
++class Rwanda(Country):
++    """Rwanda. Sheet 30 of the tariff of 2025."""
++
++    code = "RW"
++    currency = "RWF"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 3300:
++            return 3
++        return 2 if number >= 2300 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 9, 2: 10, 3: 14}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        kilograms = started(grams, 1_000)
++        rate = {1: 180, 2: 195, 3: 220}[self.zone(postcode)]
++        total = 2730 + kilograms * rate
++        if value > 90000:
++            total += max(500, value // 125)
++        if grams > 15_000:
++            total += 600
++        return round_up(total, 5)
++
++
++class SanMarino(Country):
++    """SanMarino. Sheet 10 of the tariff of 2025."""
++
++    code = "SM"
++    currency = "EUR"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 3900:
++            return 3
++        return 2 if number >= 1900 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 5, 2: 8, 3: 14}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        for limit, freight in ((2_000, 1580), (15_000, 2015), (self.max_grams, 2595)):
++            if grams <= limit:
++                break
++        freight += {1: 0, 2: 350, 3: 500}[self.zone(postcode)]
++        # Without a value it goes as a simple parcel.
++        if not value:
++            return freight
++        insurance = 625 + started(value, 5000) * 85
++        return freight + insurance
++
++
++class Senegal(Country):
++    """Senegal. Sheet 85 of the tariff of 2025."""
++
++    code = "SN"
++    currency = "XOF"
++    max_grams = 31_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 7000:
++            return 3
++        return 2 if number >= 5000 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 4, 2: 5, 3: 8}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        for limit, freight in ((5_000, 2720), (10_000, 2840), (self.max_grams, 3000)):
++            if grams <= limit:
++                break
++        freight += {1: 0, 2: 150, 3: 300}[self.zone(postcode)]
++        # Without a value it goes as a simple parcel.
++        if not value:
++            return freight
++        insurance = 825 + started(value, 10000) * 95
++        return freight + insurance
++
++
++class Serbia(Country):
++    """Serbia. Sheet 23 of the tariff of 2023."""
++
++    code = "RS"
++    currency = "RSD"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 7900:
++            return 3
++        return 2 if number >= 5900 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 2, 2: 7, 3: 14}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        kilograms = started(grams, 1_000)
++        rate = {1: 405, 2: 420, 3: 445}[self.zone(postcode)]
++        total = 3220 + kilograms * rate
++        if value > 20000:
++            total += max(725, value // 40)
++        if grams > 10_000:
++            total += 1700
++        return round_up(total, 1)
++
++
++class Singapore(Country):
++    """Singapore. Sheet 23 of the tariff of 2026."""
++
++    code = "SG"
++    currency = "SGD"
++    max_grams = 20_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 3000:
++            return 3
++        return 2 if number >= 2000 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 2, 2: 10, 3: 14}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        kilograms = started(grams, 1_000)
++        rate = {1: 420, 2: 435, 3: 460}[self.zone(postcode)]
++        total = 1320 + kilograms * rate
++        if value > 25000:
++            total += max(900, value // 80)
++        if grams > 15_000:
++            total += 2050
++        return round_up(total, 1)
++
++
++class Slovakia(Country):
++    """Slovakia. Sheet 21 of the tariff of 2026."""
++
++    code = "SK"
++    currency = "EUR"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 4500:
++            return 3
++        return 2 if number >= 1500 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 3, 2: 10, 3: 13}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        zone = self.zone(postcode)
++        freight = 2530 + (zone - 1) * 690
++        # Here only full steps count.
++        freight += (grams // 1_000) * 345
++        if grams > 20_000:
++            freight += 1650
++        total = freight + value * 4 // 1000
++        # The surcharge is on everything, with the insurance.
++        if zone == 3:
++            total += total * 12 // 100
++        return total
++
++
++class Slovenia(Country):
++    """Slovenia. Sheet 69 of the tariff of 2024."""
++
++    code = "SI"
++    currency = "EUR"
++    max_grams = 20_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 6000:
++            return 3
++        return 2 if number >= 5000 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 3, 2: 12, 3: 14}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        for limit, freight in ((5_000, 630), (20_000, 1605), (self.max_grams, 2905)):
++            if grams <= limit:
++                break
++        freight += {1: 0, 2: 350, 3: 700}[self.zone(postcode)]
++        # Without a value it goes as a simple parcel.
++        if not value:
++            return freight
++        insurance = 325 + started(value, 10000) * 55
++        return freight + insurance
++
++
++class SouthAfrica(Country):
++    """SouthAfrica. Sheet 86 of the tariff of 2026."""
++
++    code = "ZA"
++    currency = "ZAR"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 3900:
++            return 3
++        return 2 if number >= 2900 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 10, 2: 11, 3: 14}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        freight = 3390
++        if grams > 2_000:
++            freight += started(grams - 2_000, 500) * 375
++        if self.zone(postcode) == 3:
++            freight += freight * 15 // 100
++        insurance = max(575, value // 200) if value else 0
++        return round_up(freight + insurance, 50)
++
++
++class SouthKorea(Country):
++    """SouthKorea. Sheet 67 of the tariff of 2023."""
++
++    code = "KR"
++    currency = "KRW"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 3700:
++            return 3
++        return 2 if number >= 1700 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 7, 2: 9, 3: 10}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        for limit, freight in ((2_000, 2410), (10_000, 3505), (self.max_grams, 4965)):
++            if grams <= limit:
++                break
++        freight += {1: 0, 2: 50, 3: 400}[self.zone(postcode)]
++        # Without a value it goes as a simple parcel.
++        if not value:
++            return freight
++        insurance = 75 + started(value, 5000) * 40
++        return freight + insurance
++
++
++class Spain(Country):
++    """Spain. Sheet 46 of the tariff of 2024."""
++
++    code = "ES"
++    currency = "EUR"
++    max_grams = 31_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 5300:
++            return 3
++        return 2 if number >= 3300 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 2, 2: 5, 3: 6}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        freight = 3980
++        if grams > 1_000:
++            freight += started(grams - 1_000, 500) * 290
++        if self.zone(postcode) == 3:
++            freight += freight * 25 // 100
++        insurance = max(425, value // 50) if value else 0
++        return round_up(freight + insurance, 5)
++
++
++class SriLanka(Country):
++    """SriLanka. Sheet 36 of the tariff of 2025."""
++
++    code = "LK"
++    currency = "LKR"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 2800:
++            return 3
++        return 2 if number >= 1800 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 9, 2: 12, 3: 13}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        zone = self.zone(postcode)
++        freight = 1850 + (zone - 1) * 110
++        # Here only full steps count.
++        freight += (grams // 1_000) * 55
++        if grams > 20_000:
++            freight += 1750
++        total = freight + value * 1 // 1000
++        # The surcharge is on everything, with the insurance.
++        if zone == 3:
++            total += total * 8 // 100
++        return total
++
++
++class Sweden(Country):
++    """Sweden. Sheet 79 of the tariff of 2023."""
++
++    code = "SE"
++    currency = "SEK"
++    max_grams = 40_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 2500:
++            return 3
++        return 2 if number >= 1500 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 6, 2: 11, 3: 13}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        kilograms = started(grams, 1_000)
++        rate = {1: 25, 2: 40, 3: 65}[self.zone(postcode)]
++        total = 3230 + kilograms * rate
++        if value > 35000:
++            total += max(775, value // 40)
++        if grams > 20_000:
++            total += 550
++        return round_up(total, 5)
++
++
++class Switzerland(Country):
++    """Switzerland. Sheet 64 of the tariff of 2023."""
++
++    code = "CH"
++    currency = "CHF"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 7800:
++            return 3
++        return 2 if number >= 4800 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 3, 2: 5, 3: 13}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        for limit, freight in ((2_000, 1940), (10_000, 3065), (self.max_grams, 4565)):
++            if grams <= limit:
++                break
++        freight += {1: 0, 2: 50, 3: 700}[self.zone(postcode)]
++        # Without a value it goes as a simple parcel.
++        if not value:
++            return freight
++        insurance = 225 + started(value, 10000) * 25
++        return freight + insurance
++
++
++class Taiwan(Country):
++    """Taiwan. Sheet 84 of the tariff of 2026."""
++
++    code = "TW"
++    currency = "TWD"
++    max_grams = 20_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 5200:
++            return 3
++        return 2 if number >= 2200 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 3, 2: 4, 3: 8}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        zone = self.zone(postcode)
++        freight = 2940 + (zone - 1) * 360
++        # Here only full steps count.
++        freight += (grams // 250) * 180
++        if grams > 15_000:
++            freight += 2000
++        total = freight + value * 3 // 1000
++        # The surcharge is on everything, with the insurance.
++        if zone == 3:
++            total += total * 25 // 100
++        return total
++
++
++class Tanzania(Country):
++    """Tanzania. Sheet 45 of the tariff of 2024."""
++
++    code = "TZ"
++    currency = "TZS"
++    max_grams = 25_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 3700:
++            return 3
++        return 2 if number >= 1700 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 3, 2: 11, 3: 12}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        freight = 470
++        if grams > 2_000:
++            freight += started(grams - 2_000, 2_000) * 320
++        if self.zone(postcode) == 3:
++            freight += freight * 30 // 100
++        insurance = max(750, value // 50) if value else 0
++        return round_up(freight + insurance, 50)
++
++
++class Thailand(Country):
++    """Thailand. Sheet 11 of the tariff of 2025."""
++
++    code = "TH"
++    currency = "THB"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 5300:
++            return 3
++        return 2 if number >= 4300 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 7, 2: 10, 3: 14}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        freight = 2800
++        if grams > 2_000:
++            freight += started(grams - 2_000, 250) * 45
++        if self.zone(postcode) == 3:
++            freight += freight * 5 // 100
++        insurance = max(450, value // 50) if value else 0
++        return round_up(freight + insurance, 10)
++
++
++class Tunisia(Country):
++    """Tunisia. Sheet 23 of the tariff of 2023."""
++
++    code = "TN"
++    currency = "TND"
++    max_grams = 20_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 4800:
++            return 3
++        return 2 if number >= 2800 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 9, 2: 10, 3: 14}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        freight = 3530
++        if grams > 1_000:
++            freight += started(grams - 1_000, 250) * 305
++        if self.zone(postcode) == 3:
++            freight += freight * 10 // 100
++        insurance = max(325, value // 200) if value else 0
++        return round_up(freight + insurance, 50)
++
++
++class Turkey(Country):
++    """Turkey. Sheet 92 of the tariff of 2025."""
++
++    code = "TR"
++    currency = "TRY"
++    max_grams = 20_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 4900:
++            return 3
++        return 2 if number >= 3900 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 3, 2: 9, 3: 13}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        kilograms = started(grams, 1_000)
++        rate = {1: 220, 2: 235, 3: 260}[self.zone(postcode)]
++        total = 2640 + kilograms * rate
++        if value > 30000:
++            total += max(600, value // 40)
++        if grams > 20_000:
++            total += 1600
++        return round_up(total, 1)
++
++
++class Uganda(Country):
++    """Uganda. Sheet 19 of the tariff of 2025."""
++
++    code = "UG"
++    currency = "UGX"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 5000:
++            return 3
++        return 2 if number >= 2000 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 3, 2: 6, 3: 7}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        zone = self.zone(postcode)
++        freight = 1730 + (zone - 1) * 510
++        # Here only full steps count.
++        freight += (grams // 2_000) * 255
++        if grams > 15_000:
++            freight += 1800
++        total = freight + value * 5 // 1000
++        # The surcharge is on everything, with the insurance.
++        if zone == 3:
++            total += total * 30 // 100
++        return total
++
++
++class Ukraine(Country):
++    """Ukraine. Sheet 46 of the tariff of 2025."""
++
++    code = "UA"
++    currency = "UAH"
++    max_grams = 25_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 4700:
++            return 3
++        return 2 if number >= 3700 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 5, 2: 8, 3: 12}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        for limit, freight in ((5_000, 2280), (15_000, 3075), (self.max_grams, 4135)):
++            if grams <= limit:
++                break
++        freight += {1: 0, 2: 250, 3: 400}[self.zone(postcode)]
++        # Without a value it goes as a simple parcel.
++        if not value:
++            return freight
++        insurance = 325 + started(value, 20000) * 85
++        return freight + insurance
++
++
++class UnitedKingdom(Country):
++    """UnitedKingdom. Sheet 62 of the tariff of 2023."""
++
++    code = "GB"
++    currency = "GBP"
++    max_grams = 20_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 7800:
++            return 3
++        return 2 if number >= 4800 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 8, 2: 10, 3: 14}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        kilograms = started(grams, 1_000)
++        rate = {1: 295, 2: 310, 3: 335}[self.zone(postcode)]
++        total = 2360 + kilograms * rate
++        if value > 95000:
++            total += max(375, value // 80)
++        if grams > 10_000:
++            total += 1400
++        return round_up(total, 50)
++
++
++class Uruguay(Country):
++    """Uruguay. Sheet 58 of the tariff of 2025."""
++
++    code = "UY"
++    currency = "UYU"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 4900:
++            return 3
++        return 2 if number >= 3900 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 4, 2: 6, 3: 12}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        zone = self.zone(postcode)
++        freight = 3820 + (zone - 1) * 810
++        # Here only full steps count.
++        freight += (grams // 2_000) * 405
++        if grams > 10_000:
++            freight += 2200
++        total = freight + value * 4 // 1000
++        # The surcharge is on everything, with the insurance.
++        if zone == 3:
++            total += total * 12 // 100
++        return total
++
++
++class Uzbekistan(Country):
++    """Uzbekistan. Sheet 44 of the tariff of 2024."""
++
++    code = "UZ"
++    currency = "UZS"
++    max_grams = 40_000
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 6800:
++            return 3
++        return 2 if number >= 3800 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 6, 2: 8, 3: 9}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        freight = 3640
++        if grams > 1_000:
++            freight += started(grams - 1_000, 500) * 65
++        if self.zone(postcode) == 3:
++            freight += freight * 15 // 100
++        insurance = max(850, value // 100) if value else 0
++        return round_up(freight + insurance, 5)
++
++
++class Vietnam(Country):
++    """Vietnam. Sheet 75 of the tariff of 2025."""
++
++    code = "VN"
++    currency = "VND"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 2600:
++            return 3
++        return 2 if number >= 1600 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 2, 2: 8, 3: 9}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        zone = self.zone(postcode)
++        freight = 2120 + (zone - 1) * 500
++        # Here only full steps count.
++        freight += (grams // 500) * 250
++        if grams > 10_000:
++            freight += 200
++        total = freight + value * 7 // 1000
++        # The surcharge is on everything, with the insurance.
++        if zone == 3:
++            total += total * 20 // 100
++        return total
++
++
++class Zambia(Country):
++    """Zambia. Sheet 51 of the tariff of 2023."""
++
++    code = "ZM"
++    currency = "ZMW"
++
++    def zone(self, postcode):
++        number = int(postcode)
++        if number >= 3400:
++            return 3
++        return 2 if number >= 1400 else 1
++
++    def pickup(self, postcode):
++        """Days until a parcel waits at the counter."""
++        return {1: 4, 2: 8, 3: 14}[self.zone(postcode)]
++
++    def price(self, grams, postcode, value=0):
++        self.check(grams, value)
++        kilograms = started(grams, 1_000)
++        rate = {1: 330, 2: 345, 3: 370}[self.zone(postcode)]
++        total = 1780 + kilograms * rate
++        if value > 80000:
++            total += max(150, value // 80)
++        if grams > 10_000:
++            total += 2850
++        return round_up(total, 10)
++
++
++COUNTRIES = {
++    country.code: country()
++    for country in Country.__subclasses__()
++    if not country.__name__[-4:].isdigit()
++}
++
++
++def get_price(code, grams, postcode, value=0):
++    """What the customer pays, in cents of the currency there."""
++    return COUNTRIES[code].price(grams, postcode, value)

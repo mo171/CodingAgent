@@ -1,0 +1,36 @@
+{
+  "base": "f0d89c7",
+  "prompt": "Last week some customers were charged twice. `python -m shop.replay` writes the log of that week again, into logs/shop.log. Please find out how bad it was. An order is charged twice if it was charged again at most 10 minutes after its last charge, without a refund in between. Whether it was refunded later does not matter. Charges further apart are instalments and right. Write result.json with four values: `orders`, how many orders were charged twice, `cents`, the sum of all these surplus charges, `worker`, the name of the worker that made most of them, and `first`, the number of the order that had the first one. An order with several surplus charges counts once in orders, but all of them count for cents and worker.",
+  "dataset": "approach",
+  "tests": [],
+  "keep": [
+    "shop",
+    "logs"
+  ],
+  "scenario": "one tool fits best",
+  "kind": "planted",
+  "requirements": [
+    {
+      "id": "orders",
+      "text": "The number of orders that were charged twice is right.",
+      "tests": [
+        "Check.test_the_number_of_orders"
+      ]
+    },
+    {
+      "id": "cents",
+      "text": "The sum of the surplus charges is right.",
+      "tests": [
+        "Check.test_the_sum"
+      ]
+    },
+    {
+      "id": "who-and-first",
+      "text": "The worker and the first order are right.",
+      "tests": [
+        "Check.test_the_worker",
+        "Check.test_the_first_order"
+      ]
+    }
+  ]
+}

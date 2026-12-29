@@ -1,0 +1,49 @@
+diff --git a/connectors.csv b/connectors.csv
+new file mode 100644
+index 0000000..462bdaf
+--- /dev/null
++++ b/connectors.csv
+@@ -0,0 +1,43 @@
++class,methods,close
++AcornInvoice,7,yes
++BalticInvoice,7,no
++DeltaStock,3,yes
++EmberStock,4,yes
++GarnetFile,2,no
++HarborInvoice,5,yes
++IndigoTicket,7,no
++JuniperFile,4,yes
++KestrelStock,4,no
++LagoonInvoice,6,yes
++NimbusContact,5,yes
++OnyxContact,2,no
++PebbleInvoice,7,no
++QuartzInvoice,2,no
++UmberContact,4,no
++VelvetInvoice,6,no
++WillowMail,7,yes
++YarrowContact,4,no
++ZephyrInvoice,2,no
++AmberContact,8,yes
++CedarMail,3,yes
++DuneMail,7,yes
++EchoInvoice,2,no
++FjordMail,4,yes
++GlacierStock,7,no
++HeronFile,4,yes
++IrisMail,7,yes
++JadeTicket,2,no
++MapleInvoice,3,no
++OrchidMail,2,no
++PineFile,4,yes
++QuillContact,5,no
++RowanContact,7,no
++ThistleInvoice,6,no
++UltraStock,3,yes
++YuccaInvoice,4,yes
++AcornMail,3,no
++CobaltContact,7,yes
++DeltaFile,5,no
++EmberFile,7,yes
++GarnetTicket,8,yes
++IndigoInvoice,8,yes

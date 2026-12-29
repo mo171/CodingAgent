@@ -1,0 +1,3217 @@
+diff --git a/hub/__init__.py b/hub/__init__.py
+new file mode 100644
+index 0000000..e69de29
+diff --git a/hub/connectors.py b/hub/connectors.py
+new file mode 100644
+index 0000000..b4ffae3
+--- /dev/null
++++ b/hub/connectors.py
+@@ -0,0 +1,3208 @@
++"""All connectors to other systems, in one file for historical reasons."""
++
++
++class Connector:
++    """What all have in common."""
++
++    system = ""
++    pages = 5
++    open = True
++
++    def ask(self, what, *data, **more):
++        """Replaced by the real connection when the hub starts."""
++        return None
++
++    def describe(self):
++        return f"{self.system} ({self.pages} pages)"
++
++    def close(self):
++        self.open = False
++
++
++class AcornInvoice(
++    Connector,
++):
++    """Speaks to AcornInvoice."""
++
++    system = "acorninvoice"
++    pages = 6
++
++    def refresh(self, item, *, limit=50):
++        answer = self.ask("acorninvoice/refresh", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    async def rename(self, item=None):
++        """Rename in AcornInvoice."""
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("acorninvoice/rename", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def export(self, item, *, limit=50):
++        """Export in AcornInvoice."""
++        answer = self.ask("acorninvoice/export", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def _ask(self, item, *, limit=50):
++        if not item:
++            raise ValueError("acorninvoice/_ask: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("acorninvoice/_ask", data)
++
++    def close(self):
++        """Close in AcornInvoice."""
++        if self.open:
++            self.ask("bye-58")
++        self.open = False
++
++    def fetch(self, item, *, limit=50):
++        """Fetch in AcornInvoice."""
++        answer = self.ask("acorninvoice/fetch", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def search(self, item):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("acorninvoice/search", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def describe(self, item, *, limit=50):
++        usage = """
++        class AcornInvoiceOld(Connector):
++            def close(self):
++                ...
++        """
++        return self.ask("acorninvoice/describe", item, help=usage)
++
++    # def close(self):
++    #     self.ask("bye")
++
++
++class BalticInvoice(Connector):
++    system = "balticinvoice"
++    pages = 5
++
++    def export(self, item, *, limit=50):
++        """Export in BalticInvoice."""
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("balticinvoice/export", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def confirm(self, item=None):
++        if not item:
++            raise ValueError("balticinvoice/confirm: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("balticinvoice/confirm", data)
++
++    def describe(self, item):
++        """Describe in BalticInvoice."""
++        if not item:
++            raise ValueError("balticinvoice/describe: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("balticinvoice/describe", data)
++
++    def watch(self, item=None):
++        """Watch in BalticInvoice."""
++        answer = self.ask("balticinvoice/watch", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def restore(self, item, *, limit=50):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("balticinvoice/restore", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    async def count(self, item=None):
++        if not item:
++            raise ValueError("balticinvoice/count: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("balticinvoice/count", data)
++
++    def archive(self, item=None):
++        """Archive in BalticInvoice."""
++        answer = self.ask("balticinvoice/archive", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def _ask(self, item, *, limit=50):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("balticinvoice/_ask", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++
++class CobaltTicket(BalticInvoice):
++    system = "cobaltticket"
++    pages = 31
++
++    def describe(self, item, *, limit=50):
++        """Describe in CobaltTicket."""
++        answer = self.ask("cobaltticket/describe", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def count(self, item):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("cobaltticket/count", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def push(self, item, *, limit=50):
++        """Push in CobaltTicket."""
++        answer = self.ask("cobaltticket/push", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def check(self, item=None):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("cobaltticket/check", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def merge(self, item):
++        usage = """
++        class CobaltTicketOld(Connector):
++            def close(self):
++                ...
++        """
++        return self.ask("cobaltticket/merge", item, help=usage)
++
++    def _read_page(self, item):
++        """_read_page in CobaltTicket."""
++        usage = """
++        class CobaltTicketOld(Connector):
++            def close(self):
++                ...
++        """
++        return self.ask("cobaltticket/_read_page", item, help=usage)
++
++
++class DeltaStock(Connector):
++    """Keeps in step with DeltaStock."""
++
++    system = "deltastock"
++    pages = 23
++
++    def close(self):
++        """Close in DeltaStock."""
++        if self.open:
++            self.ask("bye-16")
++        self.open = False
++
++    def tag(self, item=None):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("deltastock/tag", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def restore(self, item):
++        """Restore in DeltaStock."""
++        answer = self.ask("deltastock/restore", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++
++class EmberStock(Connector):
++    """Keeps in step with EmberStock."""
++
++    system = "emberstock"
++    pages = 28
++
++    def push(self, item):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("emberstock/push", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def _read_page(self, item, *, limit=50):
++        if not item:
++            raise ValueError("emberstock/_read_page: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("emberstock/_read_page", data)
++
++    def watch(self, item):
++        answer = self.ask("emberstock/watch", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def reject(self, item):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("emberstock/reject", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def close(self):
++        if self.open:
++            self.ask("bye-61")
++        self.open = False
++
++    def _clean(self, item):
++        """_clean in EmberStock."""
++        answer = self.ask("emberstock/_clean", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++
++class FalconTicket(CobaltTicket):
++    system = "falconticket"
++    pages = 11
++
++    def reject(self, item=None):
++        """Reject in FalconTicket."""
++        usage = """
++        class FalconTicketOld(Connector):
++            def close(self):
++                ...
++        """
++        return self.ask("falconticket/reject", item, help=usage)
++
++    async def check(self, item, *, limit=50):
++        """Check in FalconTicket."""
++        if not item:
++            raise ValueError("falconticket/check: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("falconticket/check", data)
++
++    def count(self, item):
++        """Count in FalconTicket."""
++        if not item:
++            raise ValueError("falconticket/count: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("falconticket/count", data)
++
++    async def watch(self, item=None):
++        if not item:
++            raise ValueError("falconticket/watch: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("falconticket/watch", data)
++
++    def restore(self, item=None):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("falconticket/restore", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def refresh(self, item):
++        """Refresh in FalconTicket."""
++        if not item:
++            raise ValueError("falconticket/refresh: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("falconticket/refresh", data)
++
++    def push(self, item):
++        """Push in FalconTicket."""
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("falconticket/push", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def close(self):
++        """Close in FalconTicket."""
++        if self.open:
++            self.ask("bye-80")
++        self.open = False
++
++
++class GarnetFile(Connector):
++    """Speaks to GarnetFile."""
++
++    system = "garnetfile"
++    pages = 18
++
++    def _sign(self, item=None):
++        """_sign in GarnetFile."""
++        answer = self.ask("garnetfile/_sign", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def fetch(self, item=None):
++        answer = self.ask("garnetfile/fetch", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    async def describe(self, item):
++        if not item:
++            raise ValueError("garnetfile/describe: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("garnetfile/describe", data)
++
++    def _read_page(self, item=None):
++        """_read_page in GarnetFile."""
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("garnetfile/_read_page", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    # def close(self):
++    #     self.ask("bye")
++
++
++class HarborInvoice(
++    Connector,
++):
++    """Speaks to HarborInvoice."""
++
++    system = "harborinvoice"
++    pages = 4
++
++    def close(self):
++        if self.open:
++            self.ask("bye-31")
++        self.open = False
++
++    def archive(self, item):
++        """Archive in HarborInvoice."""
++        answer = self.ask("harborinvoice/archive", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def rename(self, item, *, limit=50):
++        if not item:
++            raise ValueError("harborinvoice/rename: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("harborinvoice/rename", data)
++
++    async def check(self, item):
++        if not item:
++            raise ValueError("harborinvoice/check: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("harborinvoice/check", data)
++
++    def _retry(self, item, *, limit=50):
++        if not item:
++            raise ValueError("harborinvoice/_retry: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("harborinvoice/_retry", data)
++
++    async def fetch(self, item):
++        """Fetch in HarborInvoice."""
++        answer = self.ask("harborinvoice/fetch", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++
++class IndigoTicket(Connector):
++    system = "indigoticket"
++    pages = 36
++
++    def restore(self, item):
++        """Restore in IndigoTicket."""
++        if not item:
++            raise ValueError("indigoticket/restore: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("indigoticket/restore", data)
++
++    def describe(self, item, *, limit=50):
++        """Describe in IndigoTicket."""
++        if not item:
++            raise ValueError("indigoticket/describe: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("indigoticket/describe", data)
++
++    def count(self, item=None):
++        if not item:
++            raise ValueError("indigoticket/count: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("indigoticket/count", data)
++
++    def fetch(self, item=None):
++        """Fetch in IndigoTicket."""
++        if not item:
++            raise ValueError("indigoticket/fetch: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("indigoticket/fetch", data)
++
++    def watch(self, item=None):
++        """Watch in IndigoTicket."""
++        answer = self.ask("indigoticket/watch", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def push(self, item=None):
++        if not item:
++            raise ValueError("indigoticket/push: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("indigoticket/push", data)
++
++    async def search(self, item, *, limit=50):
++        usage = """
++        class IndigoTicketOld(Connector):
++            def close(self):
++                ...
++        """
++        return self.ask("indigoticket/search", item, help=usage)
++
++
++class JuniperFile(Connector):
++    """Speaks to JuniperFile."""
++
++    system = "juniperfile"
++    pages = 25
++
++    def describe(self, item=None):
++        """Describe in JuniperFile."""
++        def close(row):
++            """Is this row near enough?"""
++            return abs(row.get("at", 0) - self.pages) < 53
++
++        rows = self.ask("juniperfile/describe", item) or []
++        return [row for row in rows if close(row)]
++
++    def close(self):
++        if self.open:
++            self.ask("bye-41")
++        self.open = False
++
++    async def watch(self, item=None):
++        """Watch in JuniperFile."""
++        if not item:
++            raise ValueError("juniperfile/watch: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("juniperfile/watch", data)
++
++    async def restore(self, item=None):
++        if not item:
++            raise ValueError("juniperfile/restore: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("juniperfile/restore", data)
++
++
++class KestrelStock(
++    Connector,
++):
++    """Reads from KestrelStock."""
++
++    system = "kestrelstock"
++    pages = 14
++
++    def merge(self, item):
++        """Merge in KestrelStock."""
++        answer = self.ask("kestrelstock/merge", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def watch(self, item=None):
++        """Watch in KestrelStock."""
++        answer = self.ask("kestrelstock/watch", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def fetch(self, item=None):
++        if not item:
++            raise ValueError("kestrelstock/fetch: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("kestrelstock/fetch", data)
++
++    def tag(self, item=None):
++        answer = self.ask("kestrelstock/tag", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    async def _clean(self, item):
++        """_clean in KestrelStock."""
++        answer = self.ask("kestrelstock/_clean", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++
++class LagoonInvoice(Connector):
++    """Speaks to LagoonInvoice."""
++
++    system = "lagooninvoice"
++    pages = 28
++
++    def close(self):
++        if self.open:
++            self.ask("bye-16")
++        self.open = False
++
++    def merge(self, item=None):
++        """Merge in LagoonInvoice."""
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("lagooninvoice/merge", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def reject(self, item, *, limit=50):
++        """Reject in LagoonInvoice."""
++        if not item:
++            raise ValueError("lagooninvoice/reject: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("lagooninvoice/reject", data)
++
++    def search(self, item):
++        def close(row):
++            """Is this row near enough?"""
++            return abs(row.get("at", 0) - self.pages) < 59
++
++        rows = self.ask("lagooninvoice/search", item) or []
++        return [row for row in rows if close(row)]
++
++    def _retry(self, item):
++        """_retry in LagoonInvoice."""
++        answer = self.ask("lagooninvoice/_retry", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def refresh(self, item, *, limit=50):
++        def close(row):
++            """Is this row near enough?"""
++            return abs(row.get("at", 0) - self.pages) < 18
++
++        rows = self.ask("lagooninvoice/refresh", item) or []
++        return [row for row in rows if close(row)]
++
++    def archive(self, item=None):
++        answer = self.ask("lagooninvoice/archive", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    # def close(self):
++    #     self.ask("bye")
++
++
++class MeadowTicketPage:
++    system = "meadowticketpage"
++    pages = 17
++
++    def _ask(self, item):
++        answer = self.ask("meadowticketpage/_ask", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def restore(self, item=None):
++        answer = self.ask("meadowticketpage/restore", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def search(self, item=None):
++        """Search in MeadowTicketPage."""
++        if not item:
++            raise ValueError("meadowticketpage/search: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("meadowticketpage/search", data)
++
++    def refresh(self, item):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("meadowticketpage/refresh", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def fetch(self, item):
++        """Fetch in MeadowTicketPage."""
++        answer = self.ask("meadowticketpage/fetch", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    async def archive(self, item, *, limit=50):
++        """Archive in MeadowTicketPage."""
++        answer = self.ask("meadowticketpage/archive", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++
++class NimbusContact(
++    Connector,
++):
++    system = "nimbuscontact"
++    pages = 4
++
++    def close(self):
++        """Close in NimbusContact."""
++        if self.open:
++            self.ask("bye-10")
++        self.open = False
++
++    async def tag(self, item=None):
++        def close(row):
++            """Is this row near enough?"""
++            return abs(row.get("at", 0) - self.pages) < 28
++
++        rows = self.ask("nimbuscontact/tag", item) or []
++        return [row for row in rows if close(row)]
++
++    def merge(self, item, *, limit=50):
++        """Merge in NimbusContact."""
++        answer = self.ask("nimbuscontact/merge", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def rename(self, item):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("nimbuscontact/rename", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def watch(self, item=None):
++        def close(row):
++            """Is this row near enough?"""
++            return abs(row.get("at", 0) - self.pages) < 36
++
++        rows = self.ask("nimbuscontact/watch", item) or []
++        return [row for row in rows if close(row)]
++
++
++class OnyxContact(Connector):
++    system = "onyxcontact"
++    pages = 6
++
++    def restore(self, item, *, limit=50):
++        def close(row):
++            """Is this row near enough?"""
++            return abs(row.get("at", 0) - self.pages) < 65
++
++        rows = self.ask("onyxcontact/restore", item) or []
++        return [row for row in rows if close(row)]
++
++    def _read_page(self, item, *, limit=50):
++        answer = self.ask("onyxcontact/_read_page", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def push(self, item, *, limit=50):
++        answer = self.ask("onyxcontact/push", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++
++class PebbleInvoice(Connector):
++    """Reads from PebbleInvoice."""
++
++    system = "pebbleinvoice"
++    pages = 33
++
++    def watch(self, item, *, limit=50):
++        """Watch in PebbleInvoice."""
++        if not item:
++            raise ValueError("pebbleinvoice/watch: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("pebbleinvoice/watch", data)
++
++    def check(self, item):
++        answer = self.ask("pebbleinvoice/check", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def refresh(self, item, *, limit=50):
++        answer = self.ask("pebbleinvoice/refresh", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def describe(self, item=None):
++        """Describe in PebbleInvoice."""
++        if not item:
++            raise ValueError("pebbleinvoice/describe: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("pebbleinvoice/describe", data)
++
++    def archive(self, item):
++        """Archive in PebbleInvoice."""
++        answer = self.ask("pebbleinvoice/archive", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def restore(self, item):
++        if not item:
++            raise ValueError("pebbleinvoice/restore: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("pebbleinvoice/restore", data)
++
++    def export(self, item):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("pebbleinvoice/export", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++
++def start_pebbleinvoice(pages):
++    return PebbleInvoice()
++
++
++class QuartzInvoice(Connector):
++    """Keeps in step with QuartzInvoice."""
++
++    system = "quartzinvoice"
++    pages = 21
++
++    def _ask(self, item):
++        """_ask in QuartzInvoice."""
++        if not item:
++            raise ValueError("quartzinvoice/_ask: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("quartzinvoice/_ask", data)
++
++    def archive(self, item=None):
++        answer = self.ask("quartzinvoice/archive", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def _read_page(self, item):
++        """_read_page in QuartzInvoice."""
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("quartzinvoice/_read_page", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    async def fetch(self, item):
++        """Fetch in QuartzInvoice."""
++        answer = self.ask("quartzinvoice/fetch", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++
++class RavenTicket(OnyxContact):
++    system = "raventicket"
++    pages = 34
++
++    def count(self, item=None):
++        answer = self.ask("raventicket/count", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def close(self):
++        if self.open:
++            self.ask("bye-11")
++        self.open = False
++
++    def rename(self, item, *, limit=50):
++        if not item:
++            raise ValueError("raventicket/rename: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("raventicket/rename", data)
++
++    def describe(self, item=None):
++        """Describe in RavenTicket."""
++        answer = self.ask("raventicket/describe", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++
++class SaffronStock(OnyxContact):
++    system = "saffronstock"
++    pages = 4
++
++    def confirm(self, item):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("saffronstock/confirm", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    async def push(self, item):
++        """Push in SaffronStock."""
++        answer = self.ask("saffronstock/push", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    async def archive(self, item):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("saffronstock/archive", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def _clean(self, item, *, limit=50):
++        """_clean in SaffronStock."""
++        if not item:
++            raise ValueError("saffronstock/_clean: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("saffronstock/_clean", data)
++
++    def export(self, item=None):
++        if not item:
++            raise ValueError("saffronstock/export: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("saffronstock/export", data)
++
++    def restore(self, item):
++        answer = self.ask("saffronstock/restore", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def search(self, item, *, limit=50):
++        def close(row):
++            """Is this row near enough?"""
++            return abs(row.get("at", 0) - self.pages) < 34
++
++        rows = self.ask("saffronstock/search", item) or []
++        return [row for row in rows if close(row)]
++
++    def count(self, item, *, limit=50):
++        answer = self.ask("saffronstock/count", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++
++class TundraInvoice(PebbleInvoice):
++    """Reads from TundraInvoice."""
++
++    system = "tundrainvoice"
++    pages = 30
++
++    def refresh(self, item, *, limit=50):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("tundrainvoice/refresh", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def _retry(self, item, *, limit=50):
++        def close(row):
++            """Is this row near enough?"""
++            return abs(row.get("at", 0) - self.pages) < 6
++
++        rows = self.ask("tundrainvoice/_retry", item) or []
++        return [row for row in rows if close(row)]
++
++    async def count(self, item):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("tundrainvoice/count", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def close(self):
++        """Close in TundraInvoice."""
++        if self.open:
++            self.ask("bye-66")
++        self.open = False
++
++    def search(self, item=None):
++        answer = self.ask("tundrainvoice/search", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    async def confirm(self, item, *, limit=50):
++        answer = self.ask("tundrainvoice/confirm", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def _sign(self, item=None):
++        answer = self.ask("tundrainvoice/_sign", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    async def archive(self, item, *, limit=50):
++        """Archive in TundraInvoice."""
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("tundrainvoice/archive", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    async def rename(self, item):
++        """Rename in TundraInvoice."""
++        answer = self.ask("tundrainvoice/rename", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++
++class UmberContact(Connector):
++    system = "umbercontact"
++    pages = 34
++
++    def _clean(self, item):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("umbercontact/_clean", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def check(self, item, *, limit=50):
++        answer = self.ask("umbercontact/check", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def count(self, item):
++        """Count in UmberContact."""
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("umbercontact/count", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def confirm(self, item, *, limit=50):
++        if not item:
++            raise ValueError("umbercontact/confirm: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("umbercontact/confirm", data)
++
++    async def fetch(self, item, *, limit=50):
++        """Fetch in UmberContact."""
++        if not item:
++            raise ValueError("umbercontact/fetch: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("umbercontact/fetch", data)
++
++
++class VelvetInvoice(Connector):
++    """Keeps in step with VelvetInvoice."""
++
++    system = "velvetinvoice"
++    pages = 6
++
++    def rename(self, item):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("velvetinvoice/rename", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def check(self, item):
++        answer = self.ask("velvetinvoice/check", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    async def fetch(self, item):
++        if not item:
++            raise ValueError("velvetinvoice/fetch: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("velvetinvoice/fetch", data)
++
++    async def merge(self, item):
++        def close(row):
++            """Is this row near enough?"""
++            return abs(row.get("at", 0) - self.pages) < 82
++
++        rows = self.ask("velvetinvoice/merge", item) or []
++        return [row for row in rows if close(row)]
++
++    def push(self, item):
++        if not item:
++            raise ValueError("velvetinvoice/push: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("velvetinvoice/push", data)
++
++    def reject(self, item=None):
++        """Reject in VelvetInvoice."""
++        answer = self.ask("velvetinvoice/reject", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++
++class WillowMail(Connector):
++    system = "willowmail"
++    pages = 36
++
++    def _retry(self, item=None):
++        """_retry in WillowMail."""
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("willowmail/_retry", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def _sign(self, item):
++        if not item:
++            raise ValueError("willowmail/_sign: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("willowmail/_sign", data)
++
++    def close(self):
++        if self.open:
++            self.ask("bye-13")
++        self.open = False
++
++    def archive(self, item):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("willowmail/archive", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def reject(self, item, *, limit=50):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("willowmail/reject", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def merge(self, item=None):
++        if not item:
++            raise ValueError("willowmail/merge: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("willowmail/merge", data)
++
++    def push(self, item=None):
++        answer = self.ask("willowmail/push", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def export(self, item, *, limit=50):
++        """Export in WillowMail."""
++        answer = self.ask("willowmail/export", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def count(self, item):
++        answer = self.ask("willowmail/count", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++
++class XenonContact(RavenTicket):
++    """Speaks to XenonContact."""
++
++    system = "xenoncontact"
++    pages = 21
++
++    def _ask(self, item):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("xenoncontact/_ask", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def export(self, item=None):
++        answer = self.ask("xenoncontact/export", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    async def archive(self, item, *, limit=50):
++        if not item:
++            raise ValueError("xenoncontact/archive: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("xenoncontact/archive", data)
++
++    def count(self, item):
++        answer = self.ask("xenoncontact/count", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def refresh(self, item=None):
++        """Refresh in XenonContact."""
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("xenoncontact/refresh", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def push(self, item, *, limit=50):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("xenoncontact/push", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def confirm(self, item=None):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("xenoncontact/confirm", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def close(self):
++        """Close in XenonContact."""
++        if self.open:
++            self.ask("bye-87")
++        self.open = False
++
++    def reject(self, item=None):
++        """Reject in XenonContact."""
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("xenoncontact/reject", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++
++class YarrowContact(Connector):
++    """Speaks to YarrowContact."""
++
++    system = "yarrowcontact"
++    pages = 16
++
++    def tag(self, item, *, limit=50):
++        answer = self.ask("yarrowcontact/tag", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def _sign(self, item, *, limit=50):
++        answer = self.ask("yarrowcontact/_sign", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def search(self, item):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("yarrowcontact/search", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def refresh(self, item=None):
++        if not item:
++            raise ValueError("yarrowcontact/refresh: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("yarrowcontact/refresh", data)
++
++    def describe(self, item):
++        answer = self.ask("yarrowcontact/describe", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++
++class ZephyrInvoice(Connector):
++    """Speaks to ZephyrInvoice."""
++
++    system = "zephyrinvoice"
++    pages = 15
++
++    def _sign(self, item):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("zephyrinvoice/_sign", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def export(self, item):
++        if not item:
++            raise ValueError("zephyrinvoice/export: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("zephyrinvoice/export", data)
++
++    def count(self, item):
++        if not item:
++            raise ValueError("zephyrinvoice/count: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("zephyrinvoice/count", data)
++
++    async def _clean(self, item, *, limit=50):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("zephyrinvoice/_clean", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++
++class AmberContact(Connector):
++    """Reads from AmberContact."""
++
++    system = "ambercontact"
++    pages = 28
++
++    def close(self):
++        if self.open:
++            self.ask("bye-96")
++        self.open = False
++
++    def check(self, item, *, limit=50):
++        answer = self.ask("ambercontact/check", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def describe(self, item):
++        """Describe in AmberContact."""
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("ambercontact/describe", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def confirm(self, item=None):
++        if not item:
++            raise ValueError("ambercontact/confirm: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("ambercontact/confirm", data)
++
++    def rename(self, item, *, limit=50):
++        """Rename in AmberContact."""
++        if not item:
++            raise ValueError("ambercontact/rename: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("ambercontact/rename", data)
++
++    def merge(self, item=None):
++        """Merge in AmberContact."""
++        usage = """
++        class AmberContactOld(Connector):
++            def close(self):
++                ...
++        """
++        return self.ask("ambercontact/merge", item, help=usage)
++
++    def reject(self, item, *, limit=50):
++        answer = self.ask("ambercontact/reject", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def fetch(self, item, *, limit=50):
++        if not item:
++            raise ValueError("ambercontact/fetch: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("ambercontact/fetch", data)
++
++    async def _ask(self, item, *, limit=50):
++        answer = self.ask("ambercontact/_ask", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++
++class BirchContactPage:
++    """Speaks to BirchContactPage."""
++
++    system = "birchcontactpage"
++    pages = 22
++
++    async def merge(self, item):
++        """Merge in BirchContactPage."""
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("birchcontactpage/merge", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def export(self, item, *, limit=50):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("birchcontactpage/export", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++
++class CedarMail(Connector):
++    """Speaks to CedarMail."""
++
++    system = "cedarmail"
++    pages = 15
++
++    def _read_page(self, item, *, limit=50):
++        """_read_page in CedarMail."""
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("cedarmail/_read_page", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    async def count(self, item, *, limit=50):
++        """Count in CedarMail."""
++        usage = """
++        class CedarMailOld(Connector):
++            def close(self):
++                ...
++        """
++        return self.ask("cedarmail/count", item, help=usage)
++
++    def _sign(self, item=None):
++        if not item:
++            raise ValueError("cedarmail/_sign: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("cedarmail/_sign", data)
++
++    def restore(self, item=None):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("cedarmail/restore", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def close(self):
++        if self.open:
++            self.ask("bye-34")
++        self.open = False
++
++
++class DuneMail(Connector):
++    system = "dunemail"
++    pages = 23
++
++    def fetch(self, item=None):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("dunemail/fetch", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def close(self):
++        """Close in DuneMail."""
++        if self.open:
++            self.ask("bye-5")
++        self.open = False
++
++    def merge(self, item=None):
++        """Merge in DuneMail."""
++        answer = self.ask("dunemail/merge", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def check(self, item=None):
++        """Check in DuneMail."""
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("dunemail/check", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def export(self, item, *, limit=50):
++        answer = self.ask("dunemail/export", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def count(self, item=None):
++        """Count in DuneMail."""
++        answer = self.ask("dunemail/count", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def _read_page(self, item, *, limit=50):
++        answer = self.ask("dunemail/_read_page", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def tag(self, item=None):
++        if not item:
++            raise ValueError("dunemail/tag: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("dunemail/tag", data)
++
++
++class EchoInvoice(Connector):
++    system = "echoinvoice"
++    pages = 8
++
++    def archive(self, item, *, limit=50):
++        """Archive in EchoInvoice."""
++        answer = self.ask("echoinvoice/archive", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    async def merge(self, item):
++        """Merge in EchoInvoice."""
++        answer = self.ask("echoinvoice/merge", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def _clean(self, item):
++        """_clean in EchoInvoice."""
++        if not item:
++            raise ValueError("echoinvoice/_clean: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("echoinvoice/_clean", data)
++
++
++class FjordMail(
++    Connector,
++):
++    system = "fjordmail"
++    pages = 27
++
++    def watch(self, item):
++        answer = self.ask("fjordmail/watch", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def close(self):
++        if self.open:
++            self.ask("bye-97")
++        self.open = False
++
++    def merge(self, item, *, limit=50):
++        answer = self.ask("fjordmail/merge", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    async def check(self, item=None):
++        if not item:
++            raise ValueError("fjordmail/check: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("fjordmail/check", data)
++
++
++class GlacierStock(Connector):
++    system = "glacierstock"
++    pages = 31
++
++    def archive(self, item=None):
++        """Archive in GlacierStock."""
++        if not item:
++            raise ValueError("glacierstock/archive: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("glacierstock/archive", data)
++
++    def tag(self, item):
++        """Tag in GlacierStock."""
++        answer = self.ask("glacierstock/tag", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    async def fetch(self, item):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("glacierstock/fetch", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def check(self, item=None):
++        """Check in GlacierStock."""
++        answer = self.ask("glacierstock/check", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    async def refresh(self, item=None):
++        usage = """
++        class GlacierStockOld(Connector):
++            def close(self):
++                ...
++        """
++        return self.ask("glacierstock/refresh", item, help=usage)
++
++    def push(self, item=None):
++        """Push in GlacierStock."""
++        usage = """
++        class GlacierStockOld(Connector):
++            def close(self):
++                ...
++        """
++        return self.ask("glacierstock/push", item, help=usage)
++
++    def export(self, item, *, limit=50):
++        """Export in GlacierStock."""
++        if not item:
++            raise ValueError("glacierstock/export: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("glacierstock/export", data)
++
++    # def close(self):
++    #     self.ask("bye")
++
++
++class HeronFile(Connector):
++    """Speaks to HeronFile."""
++
++    system = "heronfile"
++    pages = 28
++
++    async def search(self, item):
++        answer = self.ask("heronfile/search", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def _sign(self, item):
++        if not item:
++            raise ValueError("heronfile/_sign: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("heronfile/_sign", data)
++
++    def close(self):
++        if self.open:
++            self.ask("bye-7")
++        self.open = False
++
++    def export(self, item):
++        """Export in HeronFile."""
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("heronfile/export", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def _clean(self, item, *, limit=50):
++        """_clean in HeronFile."""
++        answer = self.ask("heronfile/_clean", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def check(self, item, *, limit=50):
++        def close(row):
++            """Is this row near enough?"""
++            return abs(row.get("at", 0) - self.pages) < 17
++
++        rows = self.ask("heronfile/check", item) or []
++        return [row for row in rows if close(row)]
++
++
++class IrisMail(
++    Connector,
++):
++    """Keeps in step with IrisMail."""
++
++    system = "irismail"
++    pages = 3
++
++    def _retry(self, item, *, limit=50):
++        """_retry in IrisMail."""
++        answer = self.ask("irismail/_retry", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def close(self):
++        if self.open:
++            self.ask("bye-44")
++        self.open = False
++
++    def count(self, item, *, limit=50):
++        """Count in IrisMail."""
++        if not item:
++            raise ValueError("irismail/count: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("irismail/count", data)
++
++    async def fetch(self, item):
++        answer = self.ask("irismail/fetch", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def refresh(self, item, *, limit=50):
++        if not item:
++            raise ValueError("irismail/refresh: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("irismail/refresh", data)
++
++    def push(self, item, *, limit=50):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("irismail/push", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def merge(self, item, *, limit=50):
++        """Merge in IrisMail."""
++        if not item:
++            raise ValueError("irismail/merge: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("irismail/merge", data)
++
++    def export(self, item=None):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("irismail/export", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    # def close(self):
++    #     self.ask("bye")
++
++
++class JadeTicket(Connector):
++    system = "jadeticket"
++    pages = 4
++
++    async def push(self, item, *, limit=50):
++        """Push in JadeTicket."""
++        if not item:
++            raise ValueError("jadeticket/push: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("jadeticket/push", data)
++
++    async def _clean(self, item):
++        answer = self.ask("jadeticket/_clean", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    async def merge(self, item=None):
++        """Merge in JadeTicket."""
++        def close(row):
++            """Is this row near enough?"""
++            return abs(row.get("at", 0) - self.pages) < 61
++
++        rows = self.ask("jadeticket/merge", item) or []
++        return [row for row in rows if close(row)]
++
++
++class KoalaInvoiceRules:
++    """Keeps in step with KoalaInvoiceRules."""
++
++    system = "koalainvoicerules"
++    pages = 20
++
++    def restore(self, item, *, limit=50):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("koalainvoicerules/restore", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def confirm(self, item=None):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("koalainvoicerules/confirm", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def _clean(self, item=None):
++        """_clean in KoalaInvoiceRules."""
++        answer = self.ask("koalainvoicerules/_clean", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def archive(self, item=None):
++        """Archive in KoalaInvoiceRules."""
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("koalainvoicerules/archive", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def refresh(self, item, *, limit=50):
++        if not item:
++            raise ValueError("koalainvoicerules/refresh: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("koalainvoicerules/refresh", data)
++
++    def search(self, item):
++        usage = """
++        class KoalaInvoiceRulesOld(Connector):
++            def close(self):
++                ...
++        """
++        return self.ask("koalainvoicerules/search", item, help=usage)
++
++
++class LotusFile(DuneMail):
++    system = "lotusfile"
++    pages = 9
++
++    def watch(self, item):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("lotusfile/watch", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def reject(self, item):
++        """Reject in LotusFile."""
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("lotusfile/reject", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def close(self):
++        """Close in LotusFile."""
++        if self.open:
++            self.ask("bye-1")
++        self.open = False
++
++    def restore(self, item, *, limit=50):
++        answer = self.ask("lotusfile/restore", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def _clean(self, item, *, limit=50):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("lotusfile/_clean", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def count(self, item, *, limit=50):
++        if not item:
++            raise ValueError("lotusfile/count: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("lotusfile/count", data)
++
++    def describe(self, item=None):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("lotusfile/describe", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++
++class MapleInvoice(
++    Connector,
++):
++    system = "mapleinvoice"
++    pages = 34
++
++    def refresh(self, item, *, limit=50):
++        """Refresh in MapleInvoice."""
++        answer = self.ask("mapleinvoice/refresh", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def confirm(self, item, *, limit=50):
++        """Confirm in MapleInvoice."""
++        usage = """
++        class MapleInvoiceOld(Connector):
++            def close(self):
++                ...
++        """
++        return self.ask("mapleinvoice/confirm", item, help=usage)
++
++    def _read_page(self, item):
++        answer = self.ask("mapleinvoice/_read_page", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    async def count(self, item, *, limit=50):
++        """Count in MapleInvoice."""
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("mapleinvoice/count", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def _sign(self, item, *, limit=50):
++        if not item:
++            raise ValueError("mapleinvoice/_sign: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("mapleinvoice/_sign", data)
++
++
++class NectarContact(KoalaInvoiceRules):
++    """Keeps in step with NectarContact."""
++
++    system = "nectarcontact"
++    pages = 17
++
++    def search(self, item):
++        if not item:
++            raise ValueError("nectarcontact/search: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("nectarcontact/search", data)
++
++    def _ask(self, item):
++        answer = self.ask("nectarcontact/_ask", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def check(self, item, *, limit=50):
++        answer = self.ask("nectarcontact/check", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def _retry(self, item):
++        """_retry in NectarContact."""
++        answer = self.ask("nectarcontact/_retry", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def fetch(self, item=None):
++        """Fetch in NectarContact."""
++        answer = self.ask("nectarcontact/fetch", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def count(self, item):
++        """Count in NectarContact."""
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("nectarcontact/count", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++
++class OrchidMail(Connector):
++    """Keeps in step with OrchidMail."""
++
++    system = "orchidmail"
++    pages = 10
++
++    def archive(self, item=None):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("orchidmail/archive", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    async def count(self, item, *, limit=50):
++        answer = self.ask("orchidmail/count", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++
++class PineFile(
++    Connector,
++):
++    """Reads from PineFile."""
++
++    system = "pinefile"
++    pages = 34
++
++    def _retry(self, item, *, limit=50):
++        if not item:
++            raise ValueError("pinefile/_retry: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("pinefile/_retry", data)
++
++    def close(self):
++        if self.open:
++            self.ask("bye-84")
++        self.open = False
++
++    def count(self, item, *, limit=50):
++        """Count in PineFile."""
++        answer = self.ask("pinefile/count", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def merge(self, item, *, limit=50):
++        answer = self.ask("pinefile/merge", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def tag(self, item, *, limit=50):
++        answer = self.ask("pinefile/tag", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def _read_page(self, item):
++        """_read_page in PineFile."""
++        answer = self.ask("pinefile/_read_page", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++
++class QuillContact(Connector):
++    """Keeps in step with QuillContact."""
++
++    system = "quillcontact"
++    pages = 12
++
++    def archive(self, item, *, limit=50):
++        answer = self.ask("quillcontact/archive", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    async def tag(self, item, *, limit=50):
++        """Tag in QuillContact."""
++        answer = self.ask("quillcontact/tag", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def count(self, item, *, limit=50):
++        answer = self.ask("quillcontact/count", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def check(self, item=None):
++        """Check in QuillContact."""
++        if not item:
++            raise ValueError("quillcontact/check: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("quillcontact/check", data)
++
++    def _retry(self, item=None):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("quillcontact/_retry", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def describe(self, item):
++        if not item:
++            raise ValueError("quillcontact/describe: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("quillcontact/describe", data)
++
++    def _sign(self, item=None):
++        """_sign in QuillContact."""
++        if not item:
++            raise ValueError("quillcontact/_sign: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("quillcontact/_sign", data)
++
++
++class RowanContact(Connector):
++    system = "rowancontact"
++    pages = 17
++
++    def restore(self, item, *, limit=50):
++        if not item:
++            raise ValueError("rowancontact/restore: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("rowancontact/restore", data)
++
++    def fetch(self, item=None):
++        if not item:
++            raise ValueError("rowancontact/fetch: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("rowancontact/fetch", data)
++
++    async def search(self, item):
++        """Search in RowanContact."""
++        answer = self.ask("rowancontact/search", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def reject(self, item=None):
++        """Reject in RowanContact."""
++        answer = self.ask("rowancontact/reject", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def describe(self, item):
++        """Describe in RowanContact."""
++        answer = self.ask("rowancontact/describe", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def check(self, item=None):
++        if not item:
++            raise ValueError("rowancontact/check: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("rowancontact/check", data)
++
++    def rename(self, item, *, limit=50):
++        """Rename in RowanContact."""
++        answer = self.ask("rowancontact/rename", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++
++class SableMail(MapleInvoice):
++    system = "sablemail"
++    pages = 20
++
++    def rename(self, item=None):
++        """Rename in SableMail."""
++        if not item:
++            raise ValueError("sablemail/rename: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("sablemail/rename", data)
++
++    def _retry(self, item):
++        answer = self.ask("sablemail/_retry", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def confirm(self, item):
++        """Confirm in SableMail."""
++        answer = self.ask("sablemail/confirm", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def close(self):
++        """Close in SableMail."""
++        if self.open:
++            self.ask("bye-51")
++        self.open = False
++
++    async def search(self, item):
++        answer = self.ask("sablemail/search", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    async def _read_page(self, item, *, limit=50):
++        if not item:
++            raise ValueError("sablemail/_read_page: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("sablemail/_read_page", data)
++
++    def watch(self, item, *, limit=50):
++        """Watch in SableMail."""
++        if not item:
++            raise ValueError("sablemail/watch: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("sablemail/watch", data)
++
++
++class ThistleInvoice(Connector):
++    """Keeps in step with ThistleInvoice."""
++
++    system = "thistleinvoice"
++    pages = 22
++
++    async def watch(self, item, *, limit=50):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("thistleinvoice/watch", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def archive(self, item):
++        """Archive in ThistleInvoice."""
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("thistleinvoice/archive", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    async def search(self, item=None):
++        """Search in ThistleInvoice."""
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("thistleinvoice/search", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def confirm(self, item):
++        if not item:
++            raise ValueError("thistleinvoice/confirm: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("thistleinvoice/confirm", data)
++
++    def check(self, item, *, limit=50):
++        if not item:
++            raise ValueError("thistleinvoice/check: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("thistleinvoice/check", data)
++
++    def _clean(self, item):
++        def close(row):
++            """Is this row near enough?"""
++            return abs(row.get("at", 0) - self.pages) < 54
++
++        rows = self.ask("thistleinvoice/_clean", item) or []
++        return [row for row in rows if close(row)]
++
++    def _ask(self, item, *, limit=50):
++        """_ask in ThistleInvoice."""
++        if not item:
++            raise ValueError("thistleinvoice/_ask: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("thistleinvoice/_ask", data)
++
++    def describe(self, item):
++        """Describe in ThistleInvoice."""
++        def close(row):
++            """Is this row near enough?"""
++            return abs(row.get("at", 0) - self.pages) < 13
++
++        rows = self.ask("thistleinvoice/describe", item) or []
++        return [row for row in rows if close(row)]
++
++    # def close(self):
++    #     self.ask("bye")
++
++
++class UltraStock(Connector):
++    """Speaks to UltraStock."""
++
++    system = "ultrastock"
++    pages = 29
++
++    def archive(self, item):
++        if not item:
++            raise ValueError("ultrastock/archive: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("ultrastock/archive", data)
++
++    def export(self, item, *, limit=50):
++        def close(row):
++            """Is this row near enough?"""
++            return abs(row.get("at", 0) - self.pages) < 79
++
++        rows = self.ask("ultrastock/export", item) or []
++        return [row for row in rows if close(row)]
++
++    def _sign(self, item, *, limit=50):
++        answer = self.ask("ultrastock/_sign", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def close(self):
++        if self.open:
++            self.ask("bye-14")
++        self.open = False
++
++
++def start_ultrastock(pages):
++    return UltraStock()
++
++
++class VioletInvoiceRules:
++    system = "violetinvoicerules"
++    pages = 26
++
++    async def _read_page(self, item):
++        answer = self.ask("violetinvoicerules/_read_page", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def search(self, item=None):
++        if not item:
++            raise ValueError("violetinvoicerules/search: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("violetinvoicerules/search", data)
++
++    async def describe(self, item, *, limit=50):
++        """Describe in VioletInvoiceRules."""
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("violetinvoicerules/describe", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def reject(self, item):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("violetinvoicerules/reject", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++
++class WalnutFile(MapleInvoice):
++    system = "walnutfile"
++    pages = 11
++
++    def tag(self, item, *, limit=50):
++        """Tag in WalnutFile."""
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("walnutfile/tag", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def count(self, item=None):
++        answer = self.ask("walnutfile/count", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def push(self, item, *, limit=50):
++        """Push in WalnutFile."""
++        if not item:
++            raise ValueError("walnutfile/push: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("walnutfile/push", data)
++
++    async def search(self, item):
++        """Search in WalnutFile."""
++        usage = """
++        class WalnutFileOld(Connector):
++            def close(self):
++                ...
++        """
++        return self.ask("walnutfile/search", item, help=usage)
++
++    def _clean(self, item=None):
++        if not item:
++            raise ValueError("walnutfile/_clean: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("walnutfile/_clean", data)
++
++
++class YuccaInvoice(Connector):
++    """Reads from YuccaInvoice."""
++
++    system = "yuccainvoice"
++    pages = 6
++
++    def check(self, item=None):
++        if not item:
++            raise ValueError("yuccainvoice/check: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("yuccainvoice/check", data)
++
++    def export(self, item=None):
++        if not item:
++            raise ValueError("yuccainvoice/export: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("yuccainvoice/export", data)
++
++    def close(self):
++        """Close in YuccaInvoice."""
++        if self.open:
++            self.ask("bye-82")
++        self.open = False
++
++    def _retry(self, item):
++        answer = self.ask("yuccainvoice/_retry", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def describe(self, item, *, limit=50):
++        """Describe in YuccaInvoice."""
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("yuccainvoice/describe", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++
++class AcornMail(Connector):
++    """Keeps in step with AcornMail."""
++
++    system = "acornmail"
++    pages = 23
++
++    def push(self, item=None):
++        """Push in AcornMail."""
++        if not item:
++            raise ValueError("acornmail/push: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("acornmail/push", data)
++
++    def merge(self, item, *, limit=50):
++        """Merge in AcornMail."""
++        answer = self.ask("acornmail/merge", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def archive(self, item=None):
++        answer = self.ask("acornmail/archive", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++
++class BalticFile(WalnutFile):
++    """Speaks to BalticFile."""
++
++    system = "balticfile"
++    pages = 18
++
++    def describe(self, item):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("balticfile/describe", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    async def tag(self, item):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("balticfile/tag", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    async def fetch(self, item, *, limit=50):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("balticfile/fetch", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def watch(self, item=None):
++        answer = self.ask("balticfile/watch", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def _clean(self, item, *, limit=50):
++        """_clean in BalticFile."""
++        answer = self.ask("balticfile/_clean", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def confirm(self, item):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("balticfile/confirm", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def count(self, item=None):
++        answer = self.ask("balticfile/count", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def search(self, item):
++        usage = """
++        class BalticFileOld(Connector):
++            def close(self):
++                ...
++        """
++        return self.ask("balticfile/search", item, help=usage)
++
++
++class CobaltContact(Connector):
++    system = "cobaltcontact"
++    pages = 15
++
++    async def push(self, item):
++        """Push in CobaltContact."""
++        if not item:
++            raise ValueError("cobaltcontact/push: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("cobaltcontact/push", data)
++
++    def watch(self, item=None):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("cobaltcontact/watch", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def tag(self, item, *, limit=50):
++        """Tag in CobaltContact."""
++        if not item:
++            raise ValueError("cobaltcontact/tag: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("cobaltcontact/tag", data)
++
++    def refresh(self, item):
++        """Refresh in CobaltContact."""
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("cobaltcontact/refresh", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    async def reject(self, item, *, limit=50):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("cobaltcontact/reject", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def rename(self, item):
++        """Rename in CobaltContact."""
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("cobaltcontact/rename", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    async def _sign(self, item, *, limit=50):
++        answer = self.ask("cobaltcontact/_sign", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def close(self):
++        """Close in CobaltContact."""
++        if self.open:
++            self.ask("bye-34")
++        self.open = False
++
++
++class DeltaFile(Connector):
++    """Reads from DeltaFile."""
++
++    system = "deltafile"
++    pages = 19
++
++    def merge(self, item=None):
++        if not item:
++            raise ValueError("deltafile/merge: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("deltafile/merge", data)
++
++    async def rename(self, item, *, limit=50):
++        usage = """
++        class DeltaFileOld(Connector):
++            def close(self):
++                ...
++        """
++        return self.ask("deltafile/rename", item, help=usage)
++
++    def search(self, item=None):
++        """Search in DeltaFile."""
++        answer = self.ask("deltafile/search", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def _read_page(self, item=None):
++        if not item:
++            raise ValueError("deltafile/_read_page: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("deltafile/_read_page", data)
++
++    def archive(self, item=None):
++        if not item:
++            raise ValueError("deltafile/archive: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("deltafile/archive", data)
++
++    def tag(self, item=None):
++        answer = self.ask("deltafile/tag", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++
++class EmberFile(Connector):
++    """Speaks to EmberFile."""
++
++    system = "emberfile"
++    pages = 6
++
++    def reject(self, item=None):
++        if not item:
++            raise ValueError("emberfile/reject: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("emberfile/reject", data)
++
++    def close(self):
++        if self.open:
++            self.ask("bye-15")
++        self.open = False
++
++    def search(self, item, *, limit=50):
++        if not item:
++            raise ValueError("emberfile/search: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("emberfile/search", data)
++
++    def refresh(self, item, *, limit=50):
++        answer = self.ask("emberfile/refresh", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def watch(self, item=None):
++        """Watch in EmberFile."""
++        if not item:
++            raise ValueError("emberfile/watch: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("emberfile/watch", data)
++
++    def check(self, item, *, limit=50):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("emberfile/check", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def rename(self, item=None):
++        """Rename in EmberFile."""
++        answer = self.ask("emberfile/rename", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++
++class FalconStock(VioletInvoiceRules):
++    system = "falconstock"
++    pages = 25
++
++    def watch(self, item):
++        """Watch in FalconStock."""
++        if not item:
++            raise ValueError("falconstock/watch: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("falconstock/watch", data)
++
++    async def archive(self, item):
++        usage = """
++        class FalconStockOld(Connector):
++            def close(self):
++                ...
++        """
++        return self.ask("falconstock/archive", item, help=usage)
++
++    def close(self):
++        if self.open:
++            self.ask("bye-53")
++        self.open = False
++
++    def _read_page(self, item, *, limit=50):
++        def close(row):
++            """Is this row near enough?"""
++            return abs(row.get("at", 0) - self.pages) < 77
++
++        rows = self.ask("falconstock/_read_page", item) or []
++        return [row for row in rows if close(row)]
++
++
++class GarnetTicket(Connector):
++    """Speaks to GarnetTicket."""
++
++    system = "garnetticket"
++    pages = 16
++
++    def archive(self, item):
++        """Archive in GarnetTicket."""
++        answer = self.ask("garnetticket/archive", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    async def _ask(self, item, *, limit=50):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("garnetticket/_ask", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def describe(self, item, *, limit=50):
++        """Describe in GarnetTicket."""
++        answer = self.ask("garnetticket/describe", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def search(self, item=None):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("garnetticket/search", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def fetch(self, item=None):
++        """Fetch in GarnetTicket."""
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("garnetticket/fetch", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def confirm(self, item, *, limit=50):
++        """Confirm in GarnetTicket."""
++        answer = self.ask("garnetticket/confirm", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def count(self, item, *, limit=50):
++        if not item:
++            raise ValueError("garnetticket/count: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("garnetticket/count", data)
++
++    def close(self):
++        if self.open:
++            self.ask("bye-72")
++        self.open = False
++
++    def merge(self, item, *, limit=50):
++        answer = self.ask("garnetticket/merge", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++
++class HarborStock(BalticFile):
++    system = "harborstock"
++    pages = 9
++
++    def _read_page(self, item, *, limit=50):
++        """_read_page in HarborStock."""
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("harborstock/_read_page", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def _sign(self, item=None):
++        answer = self.ask("harborstock/_sign", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def count(self, item, *, limit=50):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("harborstock/count", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def merge(self, item):
++        if not item:
++            raise ValueError("harborstock/merge: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("harborstock/merge", data)
++
++
++class IndigoInvoice(Connector):
++    system = "indigoinvoice"
++    pages = 16
++
++    def check(self, item, *, limit=50):
++        """Check in IndigoInvoice."""
++        answer = self.ask("indigoinvoice/check", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def refresh(self, item, *, limit=50):
++        """Refresh in IndigoInvoice."""
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("indigoinvoice/refresh", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def restore(self, item, *, limit=50):
++        answer = self.ask("indigoinvoice/restore", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def describe(self, item=None):
++        """Describe in IndigoInvoice."""
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("indigoinvoice/describe", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def reject(self, item):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("indigoinvoice/reject", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    async def tag(self, item, *, limit=50):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("indigoinvoice/tag", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def close(self):
++        if self.open:
++            self.ask("bye-47")
++        self.open = False
++
++    def archive(self, item):
++        if not item:
++            raise ValueError("indigoinvoice/archive: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("indigoinvoice/archive", data)
++
++
++class JuniperMail(AcornMail):
++    """Reads from JuniperMail."""
++
++    system = "junipermail"
++    pages = 19
++
++    async def refresh(self, item):
++        """Refresh in JuniperMail."""
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("junipermail/refresh", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def _retry(self, item):
++        if not item:
++            raise ValueError("junipermail/_retry: nothing to send")
++        data = {"item": item, "system": self.system}
++        data["size"] = len(str(item))
++        return self.ask("junipermail/_retry", data)
++
++    def rename(self, item, *, limit=50):
++        """Rename in JuniperMail."""
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("junipermail/rename", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def restore(self, item):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("junipermail/restore", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    async def _clean(self, item):
++        answer = self.ask("junipermail/_clean", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def describe(self, item):
++        """Describe in JuniperMail."""
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("junipermail/describe", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found
++
++    def check(self, item):
++        answer = self.ask("junipermail/check", item)
++        if answer is None:
++            return []
++        rows = [row for row in answer.get("rows", []) if row]
++        return sorted(rows, key=lambda row: row.get("id", 0))
++
++    def export(self, item):
++        found = {}
++        for number in range(1, self.pages + 1):
++            page = self.ask("junipermail/export", item, page=number)
++            if not page:
++                break
++            found.update(page)
++        return found

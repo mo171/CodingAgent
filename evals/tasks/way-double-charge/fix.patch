@@ -1,0 +1,12 @@
+diff --git a/result.json b/result.json
+new file mode 100644
+index 0000000..bdbc782
+--- /dev/null
++++ b/result.json
+@@ -0,0 +1,6 @@
++{
++  "orders": 406,
++  "cents": 6936310,
++  "worker": "worker-4",
++  "first": 46368
++}

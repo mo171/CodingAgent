@@ -1,0 +1,40 @@
+diff --git a/tools/builtin/shell.py b/tools/builtin/shell.py
+index c6b9176..74e8304 100644
+--- a/tools/builtin/shell.py
++++ b/tools/builtin/shell.py
+@@ -47,7 +47,7 @@ class ShellTool(Tool):
+     async def execute(self, invocation: ToolInvocation) -> ToolResult:
+         params = ShellParams(**invocation.params)
+ 
+-        cwd = invocation.cwd / (params.cwd or "")
++        cwd = resolve_path(invocation.cwd, params.cwd or ".")
+ 
+         if not cwd.exists():
+             return ToolResult.error_result(f"Working directory doesn't exist: {cwd}")
+diff --git a/utils/paths.py b/utils/paths.py
+index 07b7cdc..412e201 100644
+--- a/utils/paths.py
++++ b/utils/paths.py
+@@ -1,12 +1,21 @@
+ from pathlib import Path
++import re
++import sys
+ 
+ 
+ # Folders full of generated or third-party files: never useful search results.
+ IGNORED_DIRECTORIES = {"node_modules", "__pycache__", ".git", ".venv", "venv"}
+ 
+ 
++def to_native(path: str) -> str:
++    """Git Bash writes C:/x as /c/x. Models use such paths in every tool."""
++    if sys.platform == "win32" and (drive := re.match(r"/([A-Za-z])(/.*)?$", path)):
++        return f"{drive[1]}:{drive[2] or '/'}"
++    return path
++
++
+ def resolve_path(base: str | Path, path: str | Path) -> Path:
+-    path = Path(path)
++    path = Path(to_native(str(path)))
+     if path.is_absolute():
+         return path.resolve()
+ 

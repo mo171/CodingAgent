@@ -1,0 +1,108 @@
+diff --git a/logs/.gitignore b/logs/.gitignore
+new file mode 100644
+index 0000000..d6b7ef3
+--- /dev/null
++++ b/logs/.gitignore
+@@ -0,0 +1,2 @@
++*
++!.gitignore
+diff --git a/shop/__init__.py b/shop/__init__.py
+new file mode 100644
+index 0000000..e69de29
+diff --git a/shop/replay.py b/shop/replay.py
+new file mode 100644
+index 0000000..07e52ba
+--- /dev/null
++++ b/shop/replay.py
+@@ -0,0 +1,91 @@
++"""python -m shop.replay writes logs/shop.log: one week of the shop, from its journal.
++
++The workers write into one file. Lines are in the order in which they arrived. worker-5
++stands in Helsinki and writes its own local time, as the end of its stamps says.
++"""
++
++from datetime import datetime, timedelta, timezone
++from pathlib import Path
++from random import Random
++
++START = datetime(2026, 3, 2, tzinfo=timezone.utc)
++WEEK = 7 * 24 * 3600
++HELSINKI = timezone(timedelta(hours=2))
++WORKERS = [f"worker-{number}" for number in range(1, 8)]
++ITEMS = ("lamp", "chair", "desk", "shelf", "rug", "vase", "clock")
++
++
++def make_events(chance, orders=19_000):
++    for number in range(orders):
++        order = 40_000 + number * 3 + chance.randrange(3)
++        at = chance.random() * WEEK
++        worker = chance.choice(WORKERS)
++        cents = chance.randrange(490, 30_000, 5)
++        paid = f"order={order} charged cents={cents} card=*{chance.randrange(1000, 9999)}"
++        yield at, worker, f"INFO  order={order} created items={chance.choice(ITEMS)},{chance.choice(ITEMS)}"
++        at += 1 + chance.random() * 40
++        if chance.random() < 0.06:
++            yield at, worker, f"WARN  order={order} the bank is slow, trying again"
++            if chance.random() < 0.4:
++                yield at + 0.4, worker, trace(order, cents, chance)
++            at += 2 + chance.random() * 20
++        if chance.random() < 0.04:
++            yield at, worker, f"INFO  order={order} declined cents={cents}"
++            continue
++        yield at, worker, f"INFO  {paid}"
++        yield from make_later(chance, order, paid, cents, at, worker)
++
++
++def make_later(chance, order, paid, cents, at, worker):
++    luck = chance.random()
++    # The bank answered too late, and somebody else took over.
++    late = 0.05 if worker in ("worker-2", "worker-6") else 0.012
++    if luck < late:
++        other = chance.choice([*WORKERS, "worker-4", "worker-4"])
++        for _ in range(1 if chance.random() < 0.85 else 2):
++            at += 5 + chance.random() * 280
++            yield at, other, f"INFO  {paid}"
++        if chance.random() < 0.4:
++            yield at + 700 + chance.random() * 5000, other, f"INFO  order={order} refunded cents={cents}"
++    elif luck < late + 0.03:  # paid with the wrong card, and again with the right one
++        yield at + 30 + chance.random() * 60, worker, f"INFO  order={order} refunded cents={cents}"
++        yield at + 100 + chance.random() * 400, worker, f"INFO  {paid}"
++    elif luck < late + 0.06:  # by instalments
++        for _ in range(chance.randrange(1, 4)):
++            at += 900 + chance.random() * 80_000
++            yield at, chance.choice(WORKERS), f"INFO  {paid}"
++    elif luck < late + 0.10:
++        yield at + 2, worker, f"DEBUG order={order} dry run: would have charged cents={cents}"
++    yield at + 60 + chance.random() * 900, chance.choice(WORKERS), f"INFO  order={order} packed grams={chance.randrange(200, 20_000)}"
++
++
++def trace(order, cents, chance):
++    return (
++        f"ERROR order={order} no answer in time\n"
++        "Traceback (most recent call last):\n"
++        f'  File "/srv/shop/bank.py", line {chance.randrange(40, 90)}, in charge\n'
++        f'    answer = self.send("order={order} charged cents={cents}")\n'
++        "TimeoutError: the bank did not answer"
++    )
++
++
++def write(path):
++    chance = Random(20260302)
++    events = sorted(make_events(chance), key=lambda event: event[0])
++    with open(path, "w", encoding="utf-8", newline="\n") as file:
++        for at, worker, text in events:
++            time = START + timedelta(milliseconds=int(at * 1000))
++            if worker == "worker-5":
++                time = time.astimezone(HELSINKI)
++            file.write(f"{time.isoformat(timespec='milliseconds')} {worker} {text}\n")
++            if chance.random() < 0.35:
++                file.write(
++                    f"{time.isoformat(timespec='milliseconds')} {worker} DEBUG "
++                    f"pool size={chance.randrange(3, 60)} waiting={chance.randrange(9)}\n"
++                )
++    return len(events)
++
++
++if __name__ == "__main__":
++    place = Path(__file__).parent.parent / "logs" / "shop.log"
++    print(f"{write(place):,} events in {place}")

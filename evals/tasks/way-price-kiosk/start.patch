@@ -1,0 +1,166 @@
+diff --git a/kiosk/__init__.py b/kiosk/__init__.py
+new file mode 100644
+index 0000000..e69de29
+diff --git a/kiosk/__main__.py b/kiosk/__main__.py
+new file mode 100644
+index 0000000..e87ffde
+--- /dev/null
++++ b/kiosk/__main__.py
+@@ -0,0 +1,11 @@
++"""python -m kiosk --port 8300 --prices prices.json"""
++
++import argparse
++
++from kiosk.server import start
++
++parser = argparse.ArgumentParser()
++parser.add_argument("--port", type=int, default=8300)
++parser.add_argument("--prices", default="prices.json", help="item: cents")
++options = parser.parse_args()
++start(options.port, options.prices)
+diff --git a/kiosk/files.py b/kiosk/files.py
+new file mode 100644
+index 0000000..797607c
+--- /dev/null
++++ b/kiosk/files.py
+@@ -0,0 +1,21 @@
++import json
++import os
++
++
++class WatchedFile:
++    """A JSON file that may change while the program runs."""
++
++    def __init__(self, path):
++        self.path = path
++        self._seen = None
++
++    def has_changed(self):
++        now = int(os.path.getmtime(self.path))
++        if now == self._seen:
++            return False
++        self._seen = now
++        return True
++
++    def read(self):
++        with open(self.path, encoding="utf-8") as file:
++            return json.load(file)
+diff --git a/kiosk/server.py b/kiosk/server.py
+new file mode 100644
+index 0000000..cf1ec97
+--- /dev/null
++++ b/kiosk/server.py
+@@ -0,0 +1,69 @@
++"""GET /price/<item>, GET /orders/<number>, POST /orders with {"item": ..., "count": ...}"""
++
++from http.server import BaseHTTPRequestHandler, HTTPServer
++import json
++
++from kiosk.files import WatchedFile
++from kiosk.shop import Shop
++
++
++class Handler(BaseHTTPRequestHandler):
++    file = None
++    shop = None
++
++    def do_GET(self):
++        self.answer(self.get)
++
++    def do_POST(self):
++        self.answer(self.post)
++
++    def answer(self, work):
++        try:
++            self.refresh()
++            status, found = work()
++        except KeyError as error:
++            status, found = 404, {"error": f"unknown: {error.args[0]}"}
++        except ValueError as error:
++            status, found = 400, {"error": str(error)}
++        body = json.dumps(found).encode()
++        self.send_response(status)
++        self.send_header("Content-Type", "application/json")
++        self.send_header("Content-Length", str(len(body)))
++        self.end_headers()
++        self.wfile.write(body)
++
++    def refresh(self):
++        kind = type(self)
++        if kind.file.has_changed():
++            kind.shop = Shop(kind.file.read())
++
++    def get(self):
++        _, kind, name = self.path.split("/")
++        if kind == "price":
++            return 200, {"item": name, "price": self.shop.get_price(name)}
++        if kind == "orders":
++            return 200, self.shop.show(int(name))
++        raise KeyError(self.path)
++
++    def post(self):
++        if self.path != "/orders":
++            raise KeyError(self.path)
++        size = int(self.headers.get("Content-Length", 0))
++        wish = json.loads(self.rfile.read(size))
++        number = self.shop.order(wish["item"], int(wish.get("count", 1)))
++        return 201, self.shop.show(number)
++
++    def log_message(self, format, *arguments):
++        pass
++
++
++def start(port, prices):
++    Handler.file = WatchedFile(prices)
++    server = HTTPServer(("127.0.0.1", port), Handler)
++    print(f"The kiosk is open on port {server.server_port}", flush=True)
++    try:
++        server.serve_forever()
++    except KeyboardInterrupt:
++        pass
++    finally:
++        server.server_close()
+diff --git a/kiosk/shop.py b/kiosk/shop.py
+new file mode 100644
+index 0000000..2c5ac1a
+--- /dev/null
++++ b/kiosk/shop.py
+@@ -0,0 +1,27 @@
++class Shop:
++    def __init__(self, prices):
++        self.prices = prices
++        self.orders = []
++
++    def get_price(self, item):
++        return self.prices[item]
++
++    def order(self, item, count):
++        """Returns the number of the order. The first one is 1."""
++        if item not in self.prices:
++            raise KeyError(item)
++        if count < 1:
++            raise ValueError("count has to be at least 1")
++        self.orders.append((item, count))
++        return len(self.orders)
++
++    def show(self, number):
++        if not 1 <= number <= len(self.orders):
++            raise KeyError(number)
++        item, count = self.orders[number - 1]
++        return {
++            "number": number,
++            "item": item,
++            "count": count,
++            "total": count * self.prices[item],
++        }
+diff --git a/prices.json b/prices.json
+new file mode 100644
+index 0000000..7be726d
+--- /dev/null
++++ b/prices.json
+@@ -0,0 +1,5 @@
++{
++  "coffee": 250,
++  "tea": 220,
++  "roll": 180
++}

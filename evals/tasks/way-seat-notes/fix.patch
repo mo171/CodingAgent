@@ -1,0 +1,99 @@
+diff --git a/seats.py b/seats.py
+new file mode 100644
+index 0000000..32c21f3
+--- /dev/null
++++ b/seats.py
+@@ -0,0 +1,93 @@
++"""The short form in which the box office writes seats. See SEATS.md."""
++
++import re
++
++ROWS = "ABCDEFGHJKLMNP"
++SEATS = range(1, 25)
++PART = re.compile(
++    r"(?P<without>!)?"
++    r"(?:(?P<row>[A-Z])(?:-(?P<last_row>[A-Z])(?P<slash>/(?=\d))?)?)?"
++    r"(?:(?P<seat>[0-9]+)(?:-(?P<last_seat>[0-9]+))?)?"
++    r"(?P<kind>ODD|EVEN)?"
++)
++
++
++class SeatError(ValueError):
++    def __init__(self, message, part=None):
++        super().__init__(message)
++        self.part = part
++
++
++def read(text):
++    text = "".join(text.split()).upper()
++    found, rows = set(), ""
++    for number, part in enumerate(text.split(",") if text else [], 1):
++        try:
++            without, rows, seats = _read_part(part, rows)
++        except ValueError as error:
++            raise SeatError(f"part {number}, {part!r}: {error}", number) from None
++        named = {(row, seat) for row in rows for seat in seats}
++        found = found - named if without else found | named
++    return sorted(found)
++
++
++def _read_part(part, rows):
++    match = PART.fullmatch(part)
++    if not match or not (match["row"] or match["seat"]):
++        raise ValueError("this is not a seat")
++    if match["last_row"] and bool(match["slash"]) != bool(match["seat"]):
++        raise ValueError("between rows and seats there is a /")
++    if match["row"]:
++        rows = _between(ROWS, match["row"], match["last_row"])
++    elif not rows:
++        raise ValueError("the row is missing")
++    seats = SEATS
++    if match["seat"]:
++        last = match["last_seat"]
++        seats = _between(SEATS, int(match["seat"]), int(last) if last else None)
++    if match["kind"]:
++        seats = [seat for seat in seats if seat % 2 == (match["kind"] == "ODD")]
++    return match["without"], rows, seats
++
++
++def _between(known, first, last):
++    for name in (first, last):
++        if name is not None and name not in known:
++            raise ValueError(f"there is no {name}")
++    start = known.index(first)
++    end = start if last is None else known.index(last)
++    return known[min(start, end) : max(start, end) + 1]
++
++
++def write(seats):
++    taken = {}
++    for row, seat in seats:
++        if row not in list(ROWS) or seat not in SEATS:
++            raise SeatError(f"there is no {row}{seat}")
++        taken.setdefault(row, set()).add(seat)
++    parts, group = [], ""
++    for row, after in zip(ROWS, [*ROWS[1:], None]):
++        if row not in taken:
++            continue
++        group += row
++        if after in taken and taken[after] == taken[row]:
++            continue
++        rows = group if len(group) == 1 else f"{group[0]}-{group[-1]}"
++        whole = len(taken[row]) == len(SEATS)
++        between = "/" if len(group) > 1 and not whole else ""
++        parts.append(rows if whole else rows + between + _write_seats(sorted(taken[row])))
++        group = ""
++    return ",".join(parts)
++
++
++def _write_seats(seats):
++    runs = []
++    for seat in seats:
++        if runs and runs[-1][-1] == seat - 1:
++            runs[-1].append(seat)
++        else:
++            runs.append([seat])
++    texts = []
++    for run in runs:
++        texts += [f"{run[0]}-{run[-1]}"] if len(run) > 2 else map(str, run)
++    return ",".join(texts)

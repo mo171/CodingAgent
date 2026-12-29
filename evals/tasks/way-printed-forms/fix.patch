@@ -1,0 +1,95 @@
+diff --git a/api/parcels.json b/api/parcels.json
+index a529b1d..2fb2558 100644
+--- a/api/parcels.json
++++ b/api/parcels.json
+@@ -6,7 +6,7 @@
+     "path": ["parcels"],
+     "fields": [
+       {"name": "to", "kind": "text"},
+-      {"name": "weight", "kind": "kilograms"},
++      {"name": "weight", "kind": "grams"},
+       {"name": "sent_on", "kind": "date", "optional": true},
+       {"name": "note", "kind": "text", "optional": true},
+       {"name": "value", "kind": "number", "optional": true}
+diff --git a/maker/make_client.py b/maker/make_client.py
+index 5ba07ff..3c92365 100644
+--- a/maker/make_client.py
++++ b/maker/make_client.py
+@@ -6,7 +6,7 @@ HEAD = '''"""The calls of the parcel service."""
+ KINDS = {
+     "text": "str({name})",
+     "number": "{name}",
+-    "date": '{name}.strftime("%d/%m/%Y")',
++    "date": '{name}.strftime("%Y-%m-%d")',
+     "yes_no": '"yes" if {name} else "no"',
+     "kilograms": "round({name}, 3)",
+     "grams": "round({name} * 1000)",
+@@ -30,7 +30,7 @@ def make_function(call):
+     lines.append("    data = {}")
+     for field in fields:
+         value = KINDS[field["kind"]].format(name=field["name"])
+-        if field.get("optional") and field["kind"] == "date":
++        if field.get("optional"):
+             lines += [f"    if {field['name']} is not None:", f'        data["{field["name"]}"] = {value}']
+         else:
+             lines.append(f'    data["{field["name"]}"] = {value}')
+diff --git a/shipping/client.py b/shipping/client.py
+index 575c5bd..2d0affa 100644
+--- a/shipping/client.py
++++ b/shipping/client.py
+@@ -5,11 +5,13 @@ def create_parcel(send, to, weight, sent_on=None, note=None, value=None):
+     """Announce a parcel. The weight is in kilograms."""
+     data = {}
+     data["to"] = str(to)
+-    data["weight"] = round(weight, 3)
++    data["weight"] = round(weight * 1000)
+     if sent_on is not None:
+-        data["sent_on"] = sent_on.strftime("%d/%m/%Y")
+-    data["note"] = str(note)
+-    data["value"] = value
++        data["sent_on"] = sent_on.strftime("%Y-%m-%d")
++    if note is not None:
++        data["note"] = str(note)
++    if value is not None:
++        data["value"] = value
+     return send("POST", "/parcels", data)
+ 
+ 
+@@ -22,27 +24,30 @@ def get_parcel(send, number):
+ def find_parcels(send, first_day, last_day, town=None):
+     """Parcels that were sent between two days."""
+     data = {}
+-    data["first_day"] = first_day.strftime("%d/%m/%Y")
+-    data["last_day"] = last_day.strftime("%d/%m/%Y")
+-    data["town"] = str(town)
++    data["first_day"] = first_day.strftime("%Y-%m-%d")
++    data["last_day"] = last_day.strftime("%Y-%m-%d")
++    if town is not None:
++        data["town"] = str(town)
+     return send("GET", "/parcels", data)
+ 
+ 
+ def order_pickup(send, day, weight, ring_twice, contact=None):
+     """Let somebody come for the parcels. The weight is that of all, in kilograms."""
+     data = {}
+-    data["day"] = day.strftime("%d/%m/%Y")
++    data["day"] = day.strftime("%Y-%m-%d")
+     data["weight"] = round(weight * 1000)
+     data["ring_twice"] = "yes" if ring_twice else "no"
+-    data["contact"] = str(contact)
++    if contact is not None:
++        data["contact"] = str(contact)
+     return send("POST", "/pickups", data)
+ 
+ 
+ def move_pickup(send, number, day, reason=None):
+     """Another day for a pickup."""
+     data = {}
+-    data["day"] = day.strftime("%d/%m/%Y")
+-    data["reason"] = str(reason)
++    data["day"] = day.strftime("%Y-%m-%d")
++    if reason is not None:
++        data["reason"] = str(reason)
+     return send("PUT", f"/pickups/{number}", data)
+ 
+ 

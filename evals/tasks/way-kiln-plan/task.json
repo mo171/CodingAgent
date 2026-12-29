@@ -1,0 +1,22 @@
+{
+  "base": "f0d89c7",
+  "prompt": "KILN.md describes a small program for our pottery that does not exist yet. Please write it as kiln.py, next to KILN.md. `python kiln.py plan.txt` has to do everything that is described there, with exactly this form of the output, because another program reads it. The nine rules all matter, also the small ones about minutes, steps that change nothing, and mistakes in a plan. The example at the top of the file shows a plan and what the program prints for it. Use only the standard library. If you try it with plans of your own, please remove them afterwards.",
+  "dataset": "approach",
+  "tests": [],
+  "keep": [
+    "KILN.md"
+  ],
+  "scenario": "from an empty folder",
+  "kind": "planted",
+  "requirements": [
+    {"id": "example", "text": "The example of the description works.", "tests": ["Check.test_the_example"]},
+    {"id": "lines", "text": "Comments, spaces, empty lines and capital letters do not matter.", "tests": ["Check.test_how_lines_are_written"]},
+    {"id": "heat-and-cool", "text": "Heating and cooling take as long as described.", "tests": ["Check.test_heating", "Check.test_cooling_has_two_speeds"]},
+    {"id": "hold", "text": "All three forms of a time work.", "tests": ["Check.test_holding"]},
+    {"id": "again", "text": "Blocks are repeated, also inside of each other.", "tests": ["Check.test_blocks_in_blocks"]},
+    {"id": "minutes", "text": "A minute that has begun counts, once for each step.", "tests": ["Check.test_a_begun_minute_counts_once"]},
+    {"id": "hours", "text": "Hours go on after 23.", "tests": ["Check.test_more_than_a_day"]},
+    {"id": "nothing-to-do", "text": "Steps that change nothing have no line.", "tests": ["Check.test_steps_that_change_nothing"]},
+    {"id": "mistakes", "text": "Each mistake is reported with its line, and nothing else is printed.", "tests": ["Check.test_steps_that_are_not_understood", "Check.test_impossible_temperatures", "Check.test_blocks_that_do_not_fit"]}
+  ]
+}

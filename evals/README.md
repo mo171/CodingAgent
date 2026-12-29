@@ -23,6 +23,7 @@ the agent can be compared fairly.
 | Are the tasks sound? No model | `python evals/run_tasks.py --prove --times 3` |
 | Try something out | `python evals/run_tasks.py --draft --trials 1 --tasks temperature --run try` |
 | Measure a version | `python evals/run_tasks.py --harness harness-v1` |
+| Read one run | `python -m evals.report evals/records/RUN.jsonl`, or the folder of a draft |
 | Compare two versions | `python -m evals.stats --compare evals/records/OLD.jsonl evals/records/NEW.jsonl` |
 | Only a check has changed | `python evals/run_tasks.py --judge-again RUN` |
 | See it live | `python -m evals.monitor --watch`, see [monitor/README.md](monitor/README.md) |

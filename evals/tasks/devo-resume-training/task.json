@@ -1,0 +1,83 @@
+{
+  "project": "DevoGraph",
+  "base": "f50c6498",
+  "prompt": "Training NDP-HNN takes long, and I want to interrupt it. Please give main.py two options. --checkpoint FILE saves the training after each epoch, so that a run that breaks off can go on. --resume FILE goes on from such a file. --epochs stays the total number: after 2 epochs, --resume with --epochs 4 trains 2 more. The result must be the same as with 4 epochs in one go, that is the same embeddings and a loss_history.json with all 4 epochs, for every --conv and --rnn and also with --tf. If the number is reached already, nothing more is trained, but the results are written. If --conv, --rnn, --tf, --hid, --out, --k, --radius or --lr differ from those of the file, main.py stops with an error and writes no results.",
+  "dataset": "core",
+  "tests": [
+    "test_snapshots.py"
+  ],
+  "test_folder": "test_snapshots.py",
+  "folder": "NDP-HNN",
+  "test_command": [
+    "python",
+    "-m",
+    "pytest",
+    "-q",
+    "-p",
+    "no:cacheprovider"
+  ],
+  "keep": [
+    "NDP-HNN/README.md",
+    "NDP-HNN/config.py",
+    "NDP-HNN/data_io.py",
+    "NDP-HNN/evaluate.py",
+    "NDP-HNN/hyperedges.py",
+    "NDP-HNN/losses.py",
+    "NDP-HNN/main.py",
+    "NDP-HNN/model.py",
+    "NDP-HNN/snapshots.py",
+    "NDP-HNN/test_data_io.py",
+    "NDP-HNN/test_losses.py",
+    "NDP-HNN/test_snapshots.py",
+    "NDP-HNN/train.py",
+    "NDP-HNN/utils.py",
+    "NDP-HNN/data/cells_birth_and_pos.csv"
+  ],
+  "scenario": "new feature",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "same-result",
+      "text": "A training in several parts gives the same as one in one go.",
+      "tests": [
+        "Check.test_two_parts_give_the_same_as_one_go",
+        "Check.test_many_parts_in_one_file"
+      ]
+    },
+    {
+      "id": "transformer",
+      "text": "That is also true with the transformer.",
+      "tests": [
+        "Check.test_also_with_the_transformer"
+      ]
+    },
+    {
+      "id": "each-epoch",
+      "text": "A run that breaks off can go on from its last whole epoch.",
+      "tests": [
+        "Check.test_a_run_that_breaks_off_keeps_the_last_epoch"
+      ]
+    },
+    {
+      "id": "number-reached",
+      "text": "If the number of epochs is reached, nothing is trained and the results are written.",
+      "tests": [
+        "Check.test_nothing_is_trained_if_the_number_is_reached"
+      ]
+    },
+    {
+      "id": "other-settings",
+      "text": "Other settings than those of the file are an error, without results.",
+      "tests": [
+        "Check.test_other_settings_are_an_error"
+      ]
+    },
+    {
+      "id": "the-rest-stays",
+      "text": "Training without the new options works as before.",
+      "tests": [
+        "Check.test_training_from_python_works_as_before"
+      ]
+    }
+  ]
+}

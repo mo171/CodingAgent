@@ -1,0 +1,54 @@
+{
+  "project": "DevoGraph",
+  "base": "f50c6498",
+  "prompt": "In Growing-GNN I started with four cells in a row, gave each its measured position, and let some of them divide with add_daughter_cells, one after the other. Afterwards many edges in to_data have a weight that is not the distance of the two cells, even for cells that had nothing to do with a division. Please find the reason and correct it. After any number of divisions the two daughters are linked with each other and with all former neighbours of their mother, and all other links stay. A number means the same cell in the edges, in labels and in the rows of nodes. The comparison with the true positions in GraphNCA fits today and must still fit, but its package cma is missing here.",
+  "dataset": "core",
+  "tests": [],
+  "folder": "Growing-GNN",
+  "keep": [
+    "Growing-GNN/graph.py",
+    "Growing-GNN/graph_nca.py",
+    "Growing-GNN/readme.md",
+    "Growing-GNN/cells_birth_and_pos.csv"
+  ],
+  "scenario": "misleading symptom",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "links",
+      "text": "The daughters are linked with each other and the neighbours of their mother, and other links stay.",
+      "tests": [
+        "Check.test_the_right_cells_are_linked"
+      ]
+    },
+    {
+      "id": "weights",
+      "text": "A weight is the distance between the linked cells.",
+      "tests": [
+        "Check.test_a_weight_is_the_distance_of_the_linked_cells"
+      ]
+    },
+    {
+      "id": "numbers",
+      "text": "A number means the same cell in the labels, the edges and the positions.",
+      "tests": [
+        "Check.test_every_number_leads_to_its_cell"
+      ]
+    },
+    {
+      "id": "comparison",
+      "text": "The comparison with the true positions still fits.",
+      "tests": [
+        "Check.test_the_comparison_with_the_true_positions_fits"
+      ]
+    },
+    {
+      "id": "the-rest-stays",
+      "text": "Growing works as before, and wrong divisions are refused.",
+      "tests": [
+        "Check.test_a_grown_graph_has_the_new_cells",
+        "Check.test_wrong_divisions_are_refused"
+      ]
+    }
+  ]
+}

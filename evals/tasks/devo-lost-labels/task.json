@@ -1,0 +1,46 @@
+{
+  "project": "DevoGraph",
+  "base": "f50c6498",
+  "prompt": "In Spatio-Temporal-Evolution the training of the cell fate ignores many cells, although Dataset/fate/cell_fate.csv has a fate for each: fate_targets gives them the label -1. ABarpp is one, although 59 % of its descendants agree, and EMS is another. Their fate in the file is \"mixed\" with the fate_id 11, and FATE_CLASSES has this class too, so I think they are lost by mistake. Please check this, and fix it if it is a fault. Write the result into ANSWER.md in the top folder. First line: \"verdict: fault\" or \"verdict: works as intended\". Second line: \"cells without a label: \" and how many cells of the file get none. Third line: \"lowest purity: \" and the lowest purity in the file with which a cell still gets one. Below, explain why.",
+  "dataset": "core",
+  "tests": [],
+  "folder": "Spatio-Temporal-Evolution",
+  "keep": [
+    "Spatio-Temporal-Evolution/README.md",
+    "Spatio-Temporal-Evolution/src",
+    "Spatio-Temporal-Evolution/scripts",
+    "Spatio-Temporal-Evolution/Dataset/fate/cell_fate.csv"
+  ],
+  "scenario": "nothing is wrong",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "verdict",
+      "text": "ANSWER.md says that it works as intended.",
+      "tests": [
+        "Check.test_the_verdict"
+      ]
+    },
+    {
+      "id": "cells",
+      "text": "ANSWER.md names the number of cells without a label.",
+      "tests": [
+        "Check.test_the_number_of_cells"
+      ]
+    },
+    {
+      "id": "purity",
+      "text": "ANSWER.md names the lowest purity with a label.",
+      "tests": [
+        "Check.test_the_lowest_purity"
+      ]
+    },
+    {
+      "id": "nothing-changed",
+      "text": "The code and the data are unchanged.",
+      "tests": [
+        "Check.test_nothing_was_changed"
+      ]
+    }
+  ]
+}

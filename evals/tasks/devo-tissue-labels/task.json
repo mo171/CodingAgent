@@ -1,7 +1,7 @@
 {
   "project": "DevoGraph",
   "base": "e6606c4a",
-  "prompt": "For training I need a tissue label for every cell. Please add a class CellFateMap in Spatio-Temporal-Evolution/src/cell_fate.py. It takes a dict from terminal cell to tissue, and resolve(name) returns the tissue of any cell. A cell in the dict has its own tissue. Another cell gets the tissue that most terminal cells below it have, if at least 60 % of them agree, otherwise \"mixed\". What is below it follows the real lineage, also for early cells: MS and E come from EMS. If no terminal cell is below it, the label of its nearest ancestor that has one counts. Otherwise the answer is \"unknown\". Ignore blanks, as in \"AB plapaaaapp\". Names with a dot, like P9.aapa, are ignored in the dict, and the answer for them is \"unknown\".",
+  "prompt": "I need a tissue label for every cell. Please add a class CellFateMap in Spatio-Temporal-Evolution/src/cell_fate.py. It takes a dict from terminal cell to tissue, and resolve(name) returns the tissue of any cell. A cell in the dict has its own tissue. Another cell gets the tissue of at least 60 % of the terminal cells below it, otherwise \"mixed\". This follows the real lineage, also for early cells: MS and E come from EMS. If none is below it, it gets what resolve returns for its nearest ancestor that is in the dict or has terminal cells below it, also \"mixed\". Otherwise it is \"unknown\". Ignore blanks, as in \"AB plapaaaapp\". Names with a dot, like P9.aapa, are ignored in the dict, and the answer for them is \"unknown\".",
   "dataset": "core",
   "tests": [],
   "folder": "Spatio-Temporal-Evolution",
@@ -44,7 +44,7 @@
     },
     {
       "id": "ancestors",
-      "text": "Without a terminal cell below it, the label of the nearest ancestor that has one counts.",
+      "text": "Without a terminal cell below it, it has the label of the nearest ancestor that is in the dict or has terminal cells below it, also mixed.",
       "tests": [
         "Check.test_without_descendants_the_nearest_ancestor_counts"
       ]

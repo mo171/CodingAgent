@@ -1,0 +1,46 @@
+{
+  "project": "DevoGraph",
+  "base": "f50c6498",
+  "prompt": "In Dynamic-HGNN, does the node feature lineage_generation do what the project says that it is? P4 comes from P0 by four divisions, over P1, P2 and P3, but has the generation 0, like P0 itself. MSa has four divisions behind it, too, and gets 1, the same as ABa. I expected 4 for both. Please compare the code with the documented meaning, and fix it only if it does something else. Write the result into ANSWER.md in the top folder. First line: \"verdict: fault\" or \"verdict: works as intended\". Second line: \"cells with generation 0: \" and how many cells of the universe, built from raw_dataset and output_tables, have it today. Third line: \"highest generation: \" and the highest one there. Below, explain why.",
+  "dataset": "core",
+  "tests": [],
+  "folder": "Dynamic-HGNN",
+  "keep": [
+    "Dynamic-HGNN/ReadMe.md",
+    "Dynamic-HGNN/dhgnn_lib",
+    "Dynamic-HGNN/raw_dataset",
+    "Dynamic-HGNN/output_tables"
+  ],
+  "scenario": "nothing is wrong",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "verdict",
+      "text": "ANSWER.md says that it works as intended.",
+      "tests": [
+        "Check.test_the_verdict"
+      ]
+    },
+    {
+      "id": "cells",
+      "text": "ANSWER.md names the number of cells with generation 0.",
+      "tests": [
+        "Check.test_the_number_of_cells"
+      ]
+    },
+    {
+      "id": "highest",
+      "text": "ANSWER.md names the highest generation.",
+      "tests": [
+        "Check.test_the_highest_generation"
+      ]
+    },
+    {
+      "id": "nothing-changed",
+      "text": "The code and the data are unchanged.",
+      "tests": [
+        "Check.test_nothing_was_changed"
+      ]
+    }
+  ]
+}

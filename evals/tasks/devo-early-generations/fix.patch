@@ -1,0 +1,12 @@
+diff --git a/ANSWER.md b/ANSWER.md
+new file mode 100644
+--- /dev/null
++++ b/ANSWER.md
+@@ -0,0 +1,7 @@
++verdict: works as intended
++cells with generation 0: 442
++highest generation: 11
++
++The generation is documented as the number of divisions since the founder cell, not since P0.
++AB, MS, E, C, D and P0 to P4 are founders, so each of them has 0, and MSa and ABa have 1.
++The other cells with 0 have names of their own, such as hyp7, which tell no division.

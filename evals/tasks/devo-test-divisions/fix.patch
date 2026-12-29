@@ -1,0 +1,68 @@
+diff --git a/DevoTG/devotg/data/temporal_graph_builder.py b/DevoTG/devotg/data/temporal_graph_builder.py
+index f5e0149..f1dafee 100644
+--- a/DevoTG/devotg/data/temporal_graph_builder.py
++++ b/DevoTG/devotg/data/temporal_graph_builder.py
+@@ -31,6 +31,26 @@ def pad_feature(base: list[float], dim: int = 172) -> Tensor:
+     return out
+ 
+ 
++def get_generations(df: pd.DataFrame, id_map: Dict[str, int], root: str = "P0") -> Tensor:
++    """Number of divisions since the root, by the shortest way. -1 if no way leads there."""
++    daughters = defaultdict(list)
++    for row in df.itertuples(index=False):
++        daughters[row.parent_cell] += [row.daughter_1, row.daughter_2]
++
++    generations = torch.full((len(id_map),), -1, dtype=torch.long)
++    reached = [root] if root in id_map else []
++    depth = 0
++    while reached:
++        for name in reached:
++            generations[id_map[name]] = depth
++        depth += 1
++        reached = [
++            name for name in dict.fromkeys(d for mother in reached for d in daughters[mother])
++            if generations[id_map[name]] < 0
++        ]
++    return generations
++
++
+ def build_cell_ctdg(
+     csv_path: str,
+     feature_dim: int = 172,
+@@ -100,13 +120,11 @@ def build_cell_ctdg(
+     ## Initialise per-node meta data
+     coords = torch.zeros((num_nodes, 3))
+     birth   = torch.full((num_nodes,), float("inf"))
+-    gen     = torch.full((num_nodes,), -1, dtype=torch.long)  # generation depth
++    gen     = get_generations(df, id_map)
+ 
+-    # Generation depth = shortest-path distance from root (P0)
+-    # We derive it incrementally while streaming the rows chronologically.
+-    # Assumption: the table is already sorted by Birth Time.
+-    parent_generation: dict[str, int] = defaultdict(lambda: -1)
+-    parent_generation["P0"] = 0
++    # The split and the memory of the TGN need the events in the order of time. The ids
++    # above stay those of the file, as in get_node_mapping().
++    df = df.sort_values("birth_time", kind="stable")
+ 
+     ## Build edge lists + edge features (= messages)
+     src_list, dst_list, t_list, msg_list = [], [], [], []
+@@ -120,18 +138,6 @@ def build_cell_ctdg(
+         coords[p_id] = torch.tensor([row.parent_x, row.parent_y, row.parent_z])
+         birth[p_id]  = min(birth[p_id], float(row.birth_time))
+ 
+-        g_p = parent_generation[row.parent_cell]
+-        if g_p >= 0:
+-            gen[p_id] = g_p
+-        else:
+-            # unseen ancestor – assume last known generation + 1 later
+-            pass
+-
+-        # Assign generation numbers to daughters
+-        parent_generation[row.daughter_1] = g_p + 1
+-        parent_generation[row.daughter_2] = g_p + 1
+-        gen[d1_id] = g_p + 1
+-        gen[d2_id] = g_p + 1
+         birth[d1_id] = min(birth[d1_id], float(row.birth_time))
+         birth[d2_id] = min(birth[d2_id], float(row.birth_time))
+ 

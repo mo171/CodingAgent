@@ -9,8 +9,8 @@ import torch
 from devograph.base_graph import BaseGraph
 
 sys.path.insert(0, "NDP-HNN")
-from model import DynGrowingHNN  # noqa: E402
-from snapshots import build_snapshots  # noqa: E402
+from model import DynGrowingHNN
+from snapshots import build_snapshots
 
 PLACE = ["x", "y", "z", "time"]
 SPATIAL, LINEAGE = 0, 1  # as in the snapshots
@@ -32,7 +32,7 @@ def make_graph():
 def get_hyperedges(data):
     """Its members and its type, whatever its number is."""
     found = {}
-    for node, number, kind in zip(*data.edge_index.tolist(), data.edge_attr.tolist()):
+    for node, number, kind in zip(*data.edge_index.tolist(), data.edge_attr.tolist(), strict=True):
         members, kinds = found.setdefault(number, (set(), set()))
         members.add(node)
         kinds.add(kind)
@@ -79,7 +79,7 @@ class Check(unittest.TestCase):
         snapshot = make_snapshot()
         graph = BaseGraph()
         for row, values in enumerate(snapshot.x.tolist()):
-            graph.add_node(100 - row, **dict(zip(PLACE, values)))
+            graph.add_node(100 - row, **dict(zip(PLACE, values, strict=True)))
         for members, [kind] in get_hyperedges(snapshot):
             graph.add_edge([100 - row for row in members], type=["spatial", "lineage"][kind])
         data = graph.to_data(PLACE)
@@ -114,7 +114,8 @@ class Check(unittest.TestCase):
     # Save and restore
 
     def get_content(self, graph):
-        return list(graph.nodes.items()), [(list(e["nodes"]), e["attrs"]) for e in graph.edges]
+        # The order inside an edge has no meaning.
+        return list(graph.nodes.items()), [(sorted(e["nodes"]), e["attrs"]) for e in graph.edges]
 
     def test_json_gives_the_same_graph(self):
         graph = make_graph()
@@ -135,7 +136,7 @@ class Check(unittest.TestCase):
         graph = make_graph()
         graph.remove_node(12)
         self.assertEqual(list(graph.nodes), [30, 7, 5])
-        self.assertEqual([list(edge["nodes"]) for edge in graph.edges], [[5, 7]])
+        self.assertEqual([sorted(edge["nodes"]) for edge in graph.edges], [[5, 7]])
 
     def test_an_unknown_node_cannot_be_removed(self):
         graph = make_graph()

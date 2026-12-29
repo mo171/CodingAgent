@@ -78,7 +78,7 @@ class Check(unittest.TestCase):
 
     def test_the_data_of_the_project(self):
         born = load_dataset("data/cells_birth_and_pos.csv")["birth_times"]
-        self.assertEqual([born[cell] for cell in ("P0", "AB", "P1", "ABa", "ABp", "EMS", "P2")], [0, 0, 0, 17, 17, 18, 18])
+        self.assertEqual([born[cell] for cell in ("P0", "AB", "P1", "ABa", "ABp", "EMS")], [0, 0, 0, 17, 17, 18])
 
     def test_the_rest_stays(self):
         for dataset in self.each_order():

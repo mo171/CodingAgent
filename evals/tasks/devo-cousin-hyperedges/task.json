@@ -1,0 +1,82 @@
+{
+  "project": "DevoGraph",
+  "base": "f50c6498",
+  "prompt": "Please give Dynamic-HGNN a fourth kind of hyperedges, \"cousin\": all grandchildren of a cell by cells_birth_and_pos.csv, each once, for every cell with at least two. Build it like the lineage hyperedges: build_cousin_lookup_table(raw_dir) with the members in the same form, save_cousin_lookup_table(raw_dir, output_dir), which writes cousin_lookup_table.csv, and cousin() in HyperedgeStore. assemble() takes the set as a new argument cousin and adds it as type 3. The notebooks call assemble without it, that must still work. The model finds the set under \"cousin\" in static_sets, if there is one, and all its layers use it, also with recluster. An output folder without the new table still works, and there are no cousins then. The trained model in checkpoints must still load into DHGNNModel with load_state_dict and give the same results.",
+  "dataset": "core",
+  "tests": [
+    "test_temporal_data.py"
+  ],
+  "test_folder": "test_temporal_data.py",
+  "folder": "Dynamic-HGNN",
+  "test_command": [
+    "python",
+    "-m",
+    "pytest",
+    "-q",
+    "-p",
+    "no:cacheprovider"
+  ],
+  "keep": [
+    "Dynamic-HGNN/ReadMe.md",
+    "Dynamic-HGNN/dhgnn_lib",
+    "Dynamic-HGNN/raw_dataset",
+    "Dynamic-HGNN/test_temporal_data.py",
+    "Dynamic-HGNN/output_tables",
+    "Dynamic-HGNN/checkpoints"
+  ],
+  "scenario": "new feature",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "table",
+      "text": "The table has the grandchildren of every cell with at least two of them, each once.",
+      "tests": [
+        "Check.test_the_table_has_the_grandchildren_of_each_cell",
+        "Check.test_the_table_of_the_project"
+      ]
+    },
+    {
+      "id": "store",
+      "text": "The store reads the saved table.",
+      "tests": [
+        "Check.test_the_store_reads_the_saved_table"
+      ]
+    },
+    {
+      "id": "without-table",
+      "text": "The store works without the table.",
+      "tests": [
+        "Check.test_the_store_works_without_the_table"
+      ]
+    },
+    {
+      "id": "own-type",
+      "text": "Cousins are a block with a type of its own, and can be left out.",
+      "tests": [
+        "Check.test_cousins_are_a_block_of_their_own",
+        "Check.test_cousins_can_be_left_out"
+      ]
+    },
+    {
+      "id": "every-layer",
+      "text": "Every layer of the model uses the cousins, also with recluster.",
+      "tests": [
+        "Check.test_the_model_keeps_the_cousins_in_every_layer"
+      ]
+    },
+    {
+      "id": "without-cousins",
+      "text": "The model works without cousins.",
+      "tests": [
+        "Check.test_the_model_works_without_cousins"
+      ]
+    },
+    {
+      "id": "trained-model",
+      "text": "The trained model still loads and gives the same results.",
+      "tests": [
+        "Check.test_the_trained_model_still_works"
+      ]
+    }
+  ]
+}

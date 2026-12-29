@@ -1,0 +1,75 @@
+{
+  "project": "DevoGraph",
+  "base": "f50c6498",
+  "prompt": "DevoTG has no real cell sizes. It uses the distance of a cell from the origin of the image as cell_size, so the result depends on where the embryo lay. Please change that one thing: cell_size is the distance from the centre of the embryo, which is the mean position of all rows of the table. It must be the same everywhere in DevoTG, also in its scripts, otherwise thresholds and categories do not fit together. All the rest stays: the positions of cells in results and plots, the centre of mass, the names of columns and keys, and the way thresholds and categories are derived from the sizes. Where a cell_size column of my own table is used today, it is still used. My tables are not changed.",
+  "dataset": "core",
+  "tests": [
+    "test_temporal_graph_builder.py"
+  ],
+  "test_folder": "test_temporal_graph_builder.py",
+  "folder": "DevoTG",
+  "test_command": [
+    "python",
+    "-m",
+    "pytest",
+    "-q",
+    "-p",
+    "no:cacheprovider"
+  ],
+  "keep": [
+    "DevoTG/devotg",
+    "DevoTG/scripts",
+    "DevoTG/data/cell_lineage_datasets",
+    "DevoTG/test_temporal_graph_builder.py",
+    "DevoTG/README.md"
+  ],
+  "scenario": "change one thing and keep the rest",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "thresholds",
+      "text": "Thresholds, their summary and their validation use the new size.",
+      "tests": [
+        "Check.test_the_thresholds",
+        "Check.test_the_summary_and_the_validation_of_thresholds"
+      ]
+    },
+    {
+      "id": "visualizer",
+      "text": "The visualizer exports the new size and the category that fits it.",
+      "tests": [
+        "Check.test_the_visualizer"
+      ]
+    },
+    {
+      "id": "statistics",
+      "text": "The statistics and their plots use the new size.",
+      "tests": [
+        "Check.test_the_statistics",
+        "Check.test_the_plots_of_the_statistics"
+      ]
+    },
+    {
+      "id": "script",
+      "text": "The script uses the new size.",
+      "tests": [
+        "Check.test_the_script"
+      ]
+    },
+    {
+      "id": "own-column",
+      "text": "A cell_size column of the table is still used.",
+      "tests": [
+        "Check.test_an_own_column_still_counts"
+      ]
+    },
+    {
+      "id": "the-rest-stays",
+      "text": "Positions, centre of mass and the tables stay as they are.",
+      "tests": [
+        "Check.test_positions_stay",
+        "Check.test_my_tables_stay"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,93 @@
+{
+  "project": "DevoGraph",
+  "base": "f50c6498",
+  "prompt": "I need to sort the connections of a connectome by how they behave over time. Please add classify_connections() to ConnectomeNetworkAnalyzer, which returns a table with one row per connection and the columns source_name, target_name, type, pattern and changes. The pattern is \"stable\" if the connection is there at every timepoint, \"gained\" if it appears later and stays to the end, \"lost\" if it is there first and disappears for good, \"transient\" if it appears later and disappears again before the end, and \"irregular\" if it comes back after a gap. changes counts how often it appears or disappears between neighbouring timepoints. A weight of 0 means not there. Electrical synapses have no direction: A–B and B–A are one connection, names in alphabetical order. Leave out connections that are never there.",
+  "dataset": "core",
+  "tests": [
+    "test_temporal_graph_builder.py"
+  ],
+  "test_folder": "test_temporal_graph_builder.py",
+  "folder": "DevoTG",
+  "test_command": [
+    "python",
+    "-m",
+    "pytest",
+    "-q",
+    "-p",
+    "no:cacheprovider"
+  ],
+  "keep": [
+    "DevoTG/devotg",
+    "DevoTG/scripts",
+    "DevoTG/data/cell_lineage_datasets",
+    "DevoTG/test_temporal_graph_builder.py",
+    "DevoTG/README.md"
+  ],
+  "scenario": "many stated cases",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "stable",
+      "text": "A connection that is there at every timepoint is stable.",
+      "tests": [
+        "Check.test_stable"
+      ]
+    },
+    {
+      "id": "gained",
+      "text": "One that appears later and stays is gained.",
+      "tests": [
+        "Check.test_gained"
+      ]
+    },
+    {
+      "id": "lost",
+      "text": "One that disappears for good is lost.",
+      "tests": [
+        "Check.test_lost"
+      ]
+    },
+    {
+      "id": "transient",
+      "text": "One that is there once in between is transient.",
+      "tests": [
+        "Check.test_transient"
+      ]
+    },
+    {
+      "id": "irregular",
+      "text": "One that comes back after a gap is irregular, and the changes are counted.",
+      "tests": [
+        "Check.test_everything_else_is_irregular"
+      ]
+    },
+    {
+      "id": "weight-zero",
+      "text": "A weight of 0 means not there, and connections that never are there are left out.",
+      "tests": [
+        "Check.test_a_weight_of_zero_is_not_there"
+      ]
+    },
+    {
+      "id": "electrical",
+      "text": "Electrical synapses have no direction.",
+      "tests": [
+        "Check.test_electrical_synapses_have_no_direction"
+      ]
+    },
+    {
+      "id": "chemical",
+      "text": "Chemical synapses keep their direction, and types are separate.",
+      "tests": [
+        "Check.test_chemical_synapses_have_a_direction_and_a_type"
+      ]
+    },
+    {
+      "id": "the-rest-stays",
+      "text": "The table and the stability analysis stay as they are.",
+      "tests": [
+        "Check.test_the_rest_stays"
+      ]
+    }
+  ]
+}

@@ -57,7 +57,7 @@ class Check(unittest.TestCase):
         builder = TemporalGraphBuilder()
         graph, ids = builder.build_from_csv(file), builder.get_node_mapping(file)
         names = {number: name for name, number in ids.items()}
-        links = [(names[a], names[b]) for a, b in zip(graph.src.tolist(), graph.dst.tolist())]
+        links = [(names[a], names[b]) for a, b in zip(graph.src.tolist(), graph.dst.tolist(), strict=True)]
         return graph, ids, sorted(links)
 
     # The tree and what is drawn from it
@@ -68,7 +68,9 @@ class Check(unittest.TestCase):
                 visualizer = CellDivisionVisualizer(form)
                 self.assertEqual(visualizer.generation_map, GENERATIONS)
                 tree = visualizer.cell_lineage
-                links = sorted((mother, cell) for mother in tree for cell in tree[mother])
+                # None may keep the place of a lost daughter. It is no cell.
+                known = {mother: [cell for cell in tree[mother] if cell is not None] for mother in tree}
+                links = sorted((mother, cell) for mother in known for cell in known[mother])
                 self.assertEqual(links, LINKS)
 
     def test_the_animation_shows_only_known_cells(self):

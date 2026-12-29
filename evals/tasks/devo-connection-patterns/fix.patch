@@ -1,0 +1,46 @@
+diff --git a/DevoTG/devotg/analysis/network_analysis.py b/DevoTG/devotg/analysis/network_analysis.py
+index bdf715a..d4179f2 100644
+--- a/DevoTG/devotg/analysis/network_analysis.py
++++ b/DevoTG/devotg/analysis/network_analysis.py
+@@ -174,6 +174,41 @@ class ConnectomeNetworkAnalyzer:
+         
+         return stable_df, developmental_df, variable_df
+     
++    def classify_connections(self) -> pd.DataFrame:
++        """
++        Sort connections by how they behave over time.
++
++        A connection is there at a timepoint if it has a weight above 0. Electrical
++        synapses have no direction, so A-B and B-A are one connection.
++
++        Returns:
++            pd.DataFrame: source_name, target_name, type, pattern ('stable', 'gained',
++                'lost', 'transient' or 'irregular') and changes, the number of times
++                it appears or disappears between neighbouring timepoints
++        """
++        present = {}
++        for edge in self.edges_df[self.edges_df['weight'] > 0].itertuples(index=False):
++            pair = (edge.source_name, edge.target_name)
++            if edge.type == 'electrical':
++                pair = tuple(sorted(pair))
++            present.setdefault((*pair, edge.type), set()).add(edge.timepoint)
++
++        rows = []
++        for (source, target, kind), when in present.items():
++            there = [timepoint in when for timepoint in self.timepoints]
++            changes = sum(before != after for before, after in zip(there, there[1:]))
++            if changes == 0:
++                pattern = 'stable'
++            elif changes == 1:
++                pattern = 'lost' if there[0] else 'gained'
++            elif changes == 2 and not there[0]:
++                pattern = 'transient'
++            else:
++                pattern = 'irregular'
++            rows.append({'source_name': source, 'target_name': target, 'type': kind,
++                         'pattern': pattern, 'changes': changes})
++        return pd.DataFrame(rows, columns=['source_name', 'target_name', 'type', 'pattern', 'changes'])
++
+     def calculate_network_metrics(self, timepoint: int) -> Dict:
+         """
+         Calculate comprehensive network metrics for a specific timepoint.

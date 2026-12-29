@@ -1,0 +1,48 @@
+{
+  "project": "DevoGraph",
+  "base": "1fc6bbc",
+  "prompt": "In DevoTG the link prediction should learn from early cell divisions and be tested on late ones. With cells_birth_and_pos.csv, TGNModel.train_model trains on divisions up to time 735, and the test part has some from time 225. Please correct this: training, validation and test follow each other in time, and the model gets the divisions in the order of time. With tables of mine that are not sorted, the generation of many cells is wrong too, for example 0 for a cell that is three divisions away from P0. It is the number of divisions since P0, by the shortest way if a name occurs twice, whatever the order of the rows. I look up cells with get_node_mapping, so its numbers have to fit the graph.",
+  "dataset": "core",
+  "tests": [],
+  "folder": "DevoTG",
+  "keep": [
+    "DevoTG/devotg",
+    "DevoTG/scripts",
+    "DevoTG/data/cell_lineage_datasets",
+    "DevoTG/README.md"
+  ],
+  "scenario": "misleading symptom",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "parts",
+      "text": "Training, validation and test follow each other in time.",
+      "tests": [
+        "Check.test_the_parts_follow_each_other"
+      ]
+    },
+    {
+      "id": "order",
+      "text": "The model gets the divisions in the order of time.",
+      "tests": [
+        "Check.test_the_model_sees_divisions_in_the_order_of_time"
+      ]
+    },
+    {
+      "id": "generation",
+      "text": "The generation is the number of divisions since P0, by the shortest way, in any order of the rows.",
+      "tests": [
+        "Check.test_the_generation_counts_the_divisions",
+        "Check.test_names_that_occur_twice_have_the_shortest_way"
+      ]
+    },
+    {
+      "id": "numbers-fit",
+      "text": "The numbers of get_node_mapping fit the graph, and every event keeps its data.",
+      "tests": [
+        "Check.test_the_numbers_of_the_cells_fit",
+        "Check.test_every_event_keeps_its_message"
+      ]
+    }
+  ]
+}

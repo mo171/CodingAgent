@@ -1,0 +1,73 @@
+{
+  "project": "DevoGraph",
+  "base": "f50c6498",
+  "prompt": "In our connectome tables two neurons can have a chemical and an electrical synapse at the same timepoint. The pair then has two rows, and DevoTG forgets one of the two weights. Example: PVCL to AVBL has 5 chemical and 3 electrical synapses. For PVCL, analyze_node_importance_over_time counts only 3 of them in weighted_out_degree, or only 5 if I sort the table the other way. It should be 8. Please repair this wherever devotg works with the strength of a connection between two neurons, also in what it draws and shows. For everything else such a pair stays one connection where it is one today, so that the number of edges, density and centralities do not change. The tables that I pass must not be changed.",
+  "dataset": "core",
+  "tests": [
+    "test_temporal_graph_builder.py"
+  ],
+  "test_folder": "test_temporal_graph_builder.py",
+  "folder": "DevoTG",
+  "test_command": [
+    "python",
+    "-m",
+    "pytest",
+    "-q",
+    "-p",
+    "no:cacheprovider"
+  ],
+  "keep": [
+    "DevoTG/devotg",
+    "DevoTG/scripts",
+    "DevoTG/data/cell_lineage_datasets",
+    "DevoTG/test_temporal_graph_builder.py",
+    "DevoTG/README.md"
+  ],
+  "scenario": "several affected places",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "importance",
+      "text": "The strength of a neuron over time counts all its synapses, in any order of the rows.",
+      "tests": [
+        "Check.test_the_importance_counts_all_synapses",
+        "Check.test_the_metrics_of_a_timepoint_count_all_synapses"
+      ]
+    },
+    {
+      "id": "heatmap",
+      "text": "The heatmap counts all synapses.",
+      "tests": [
+        "Check.test_the_heatmap_counts_all_synapses"
+      ]
+    },
+    {
+      "id": "explorer",
+      "text": "The explorer shows the weight of all synapses of a pair.",
+      "tests": [
+        "Check.test_the_explorer_shows_all_synapses"
+      ]
+    },
+    {
+      "id": "line-width",
+      "text": "The lines of the network graph are as wide as all synapses of a pair.",
+      "tests": [
+        "Check.test_the_lines_are_as_wide_as_all_synapses"
+      ]
+    },
+    {
+      "id": "one-connection",
+      "text": "A pair is still one connection for the number of edges, density and centralities.",
+      "tests": [
+        "Check.test_a_pair_is_still_one_connection"
+      ]
+    },
+    {
+      "id": "the-rest-stays",
+      "text": "The growth counts every type as before, and the tables are unchanged.",
+      "tests": [
+        "Check.test_the_growth_still_counts_every_synapse_type"
+      ]
+    }
+  ]
+}

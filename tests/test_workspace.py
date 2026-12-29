@@ -5,7 +5,6 @@ import os
 import random
 import sys
 import tempfile
-import time
 import unittest
 import warnings
 from unittest import mock
@@ -422,21 +421,33 @@ class CommandTests(SessionTestCase):
 
     async def test_something_left_running_does_not_block(self):
         self.write(
+            "wait.py",  # until the test is over, and not for ever if it breaks off
+            "import pathlib, time\n"
+            "end = time.monotonic() + 60\n"
+            "while time.monotonic() < end and not pathlib.Path('stop').exists():\n"
+            "    time.sleep(0.1)\n"
+            "pathlib.Path('stopped').touch()\n",
+        )
+        self.write(
             "start.py",
             "import subprocess, sys\n"
-            "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(4)'])\n"
+            "subprocess.Popen([sys.executable, 'wait.py'])\n"
             "print('started')",
         )
-        started = time.monotonic()
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             result = await self.use("shell", command=f"{PYTHON} start.py")
             gc.collect()
         self.assertEqual([str(w.message) for w in caught if "unclosed" in str(w)], [])
-        self.assertLess(time.monotonic() - started, 3.5)
+        self.assertFalse((self.cwd / "stopped").exists(), "the command waited for it")
         self.assertIn("started", result.output)
         self.assertIn("still running", result.to_model_output())
-        await asyncio.sleep(3)  # it must not hold the folder when the test ends
+        self.write("stop", "")  # it must not hold the folder when the test ends
+        for _ in range(300):
+            if (self.cwd / "stopped").exists():
+                break
+            await asyncio.sleep(0.1)
+        await asyncio.sleep(0.3)
 
 
 class InstructionTests(SessionTestCase):

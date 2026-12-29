@@ -36,13 +36,13 @@ class HookTests(AgentTestCase):
         self.assertEqual(self.questions, [])
 
     async def test_a_hook_that_does_not_work_is_reported_and_blocks_nothing(self):
-        cases = {
-            "exit code 1": "import sys; sys.exit(1)",
-            "no end after": "import time; time.sleep(9)",
-        }
-        for problem, code in cases.items():
+        cases = (
+            ("exit code 1", "import sys; sys.exit(1)", 60),
+            ("no end after", "import time; time.sleep(9)", 2),
+        )
+        for problem, code, seconds in cases:
             with self.subTest(problem), self.assertLogs("hooks", "WARNING") as logs:
-                hook = self.hook("before_tool", code, timeout_sec=2)
+                hook = self.hook("before_tool", code, timeout_sec=seconds)
                 result = await self.use(hook, name="list_dir", path=".")
                 self.assertTrue(result.success)
                 self.assertIn(problem, logs.output[0])

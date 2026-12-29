@@ -1,0 +1,17 @@
+diff --git a/ANSWER.md b/ANSWER.md
+new file mode 100644
+--- /dev/null
++++ b/ANSWER.md
+@@ -0,0 +1,12 @@
++rust/src/domains/bulk.rs: bulk_create_savings_accounts
++rust/src/domains/bulk.rs: bulk_deposit_savings
++rust/src/domains/clients.rs: close_client
++rust/src/domains/clients.rs: create_client
++rust/src/domains/loans.rs: apply_late_fee
++rust/src/domains/loans.rs: create_group_loan
++rust/src/domains/loans.rs: create_loan
++rust/src/domains/loans.rs: make_loan_repayment
++rust/src/domains/savings.rs: apply_savings_charge
++rust/src/domains/savings.rs: create_savings_account
++rust/src/domains/savings.rs: deposit_savings
++rust/src/domains/savings.rs: withdraw_savings

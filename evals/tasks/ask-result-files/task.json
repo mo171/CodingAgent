@@ -1,0 +1,46 @@
+{
+  "project": "DevoGraph",
+  "base": "1fc6bbc",
+  "keep": [
+    "README.md",
+    "devograph/*.py",
+    "DevoTG/devotg/*.py",
+    "Dynamic-HGNN/dhgnn_lib/*.py",
+    "Growing-GNN/*.py",
+    "HyperDevoGraph/*.py",
+    "NDP-HNN/*.py",
+    "NDP-HNN/README.md",
+    "Spatio-Temporal-Evolution/api/*.py",
+    "Spatio-Temporal-Evolution/space/*.py",
+    "Spatio-Temporal-Evolution/src/*.py",
+    "stage_1/[a-z_]*.py"
+  ],
+  "prompt": "I want to start the training of NDP-HNN on another computer and copy only its results back. In the folder NDP-HNN, I will run\n\npython main.py --csv cells.csv --conv hsage --rnn lstm --save_dir runs/a\n\nWhich files will this have written when it is done? Please find out from the code, do not start it, and do not change anything. Write the files into ANSWER.md, one on each line and nothing else in the file, with the path as seen from the folder NDP-HNN, for example:\n\nsome/folder/file.txt",
+  "dataset": "subagents",
+  "tests": [],
+  "scenario": "small question",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "complete",
+      "text": "Everything that belongs in the answer is there.",
+      "tests": [
+        "Check.test_nothing_is_missing"
+      ]
+    },
+    {
+      "id": "correct",
+      "text": "Nothing is there that does not belong in the answer.",
+      "tests": [
+        "Check.test_nothing_is_wrong"
+      ]
+    },
+    {
+      "id": "nothing-changed",
+      "text": "The files of the project are as before.",
+      "tests": [
+        "Unchanged.test_the_project_is_as_before"
+      ]
+    }
+  ]
+}

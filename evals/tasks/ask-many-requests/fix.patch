@@ -1,0 +1,26 @@
+diff --git a/ANSWER.md b/ANSWER.md
+new file mode 100644
+--- /dev/null
++++ b/ANSWER.md
+@@ -0,0 +1,21 @@
++apply_client_fee
++apply_loan_fee
++approve_activate_savings
++approve_disburse_loan
++create_group_loan_app
++create_new_loan
++delete_client_profile
++delete_loan_app
++deposit
++get_client_accts
++make_repayment
++reject_loan
++reschedule_loan_app
++undo_approval
++undo_disbursal
++update_existing_client
++update_existing_loan
++upload_client_document
++verify_client_details
++waive_loan_interest
++withdraw

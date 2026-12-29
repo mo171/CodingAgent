@@ -1,0 +1,38 @@
+{
+  "project": "mcp-mifosx",
+  "base": "addd924",
+  "keep": [
+    "python",
+    "go",
+    "rust",
+    "README.md"
+  ],
+  "prompt": "In the Rust server, some tools make up ids, and at a bank with other ids that hits the wrong product or charge. Please let the codebase investigator find every function in rust/src/domains that can send Fineract a fixed number from our code as the id of a product, an office, a charge, a closure reason or a payment type, because the caller left the id out or has no way to give it. A function that first reads this id from Fineract does not count, even if it falls back to a number. Do not change any code. Then write the list into ANSWER.md, one line for each function and nothing else in the file, in this form:\n\npath/to/file.rs: function_name",
+  "dataset": "subagents",
+  "tests": [],
+  "scenario": "investigation by the helper",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "complete",
+      "text": "Everything that belongs in the answer is there.",
+      "tests": [
+        "Check.test_nothing_is_missing"
+      ]
+    },
+    {
+      "id": "correct",
+      "text": "Nothing is there that does not belong in the answer.",
+      "tests": [
+        "Check.test_nothing_is_wrong"
+      ]
+    },
+    {
+      "id": "nothing-changed",
+      "text": "The files of the project are as before.",
+      "tests": [
+        "Unchanged.test_the_project_is_as_before"
+      ]
+    }
+  ]
+}

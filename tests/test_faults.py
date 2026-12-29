@@ -56,6 +56,7 @@ from tools.base import Tool, ToolInvocation, ToolResult
 from tools.builtin.list_dir import ListDirTool
 from tools.builtin.read_file import ReadFileTool
 from tools.builtin.shell import ShellTool
+from tools.check_case import CaseList, CaseShellTool
 from tools.mcp.client import MCPToolInfo
 from tools.mcp.mcp_tool import MCPTool
 from tools.registry import create_default_registry
@@ -599,6 +600,18 @@ class EvidenceFaults(FaultTestCase):
         )
         self.assertGreater(len(model.requests), 3, "the claim was accepted")
         self.assertLessEqual(len(model.requests), FEW_REQUESTS)
+
+    @open_fault(66)
+    async def test_66_a_case_may_name_a_command_with_a_semicolon(self):
+        """The words of the request stay as they are, and nothing is lost for them."""
+        found = CaseList()
+        registry = create_default_registry(self.config())
+        tool = CaseShellTool(self.config(), found)
+        case = "`echo a; echo b` prints both"
+        params = {"command": "echo a; echo b", "case": case, "expect": ["a", "b"]}
+        result = await tool.execute(ToolInvocation(params, self.cwd, registry.workspace))
+        self.assertTrue(result.success, result.error)
+        self.assertEqual(list(found.cases), [case])
 
 
 # ── Found by going through every parser, and not fixed yet ────────────────

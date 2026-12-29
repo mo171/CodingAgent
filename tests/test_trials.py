@@ -29,12 +29,14 @@ class RunTestCase(unittest.TestCase):
         self.hashes = dict(HASHES)
         self.verdict = SOLVED
         self.judged = []
+        (self.top / "fix.patch").touch()
         for owner, name, value in (
             (trials, "RUNS", self.top / "runs"),
             (trials, "PAUSES", (0, 0, 0)),
             (trials, "judge", self.judge),
             (trials.Plan, "get_hashes", lambda *_: self.hashes),
             (trials.Plan, "check_unchanged", lambda *_: None),
+            (Task, "files", self.top),
             (records, "RECORDS", self.top / "records"),
             (records, "add", self.add),
         ):

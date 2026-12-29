@@ -35,7 +35,7 @@ import time
 from typing import Any
 from urllib.parse import urlsplit
 
-from evals import container, records, suite
+from evals import container, observe, records, suite
 from evals.monitor.spans import get_trace_id
 from evals.run_tasks import (
     AGENT_CODE,
@@ -179,7 +179,8 @@ def pack_project(task: Task) -> bytes:
             f"{task.name}: say in evals/projects.local.json where {task.project} is: "
             f'{{"{task.project}": {{"repository": "C:/code/..."}}}}'
         )
-    return container.add_empty_files(pack(task.base, task.keep, task.repository), task.add)
+    packed = pack(task.base, task.keep, task.repository, task.start)
+    return container.add_empty_files(packed, task.add)
 
 
 def judge(task: Task, image: container.Image, state: bytes) -> tuple[dict[str, Any], bytes]:
@@ -295,6 +296,7 @@ def write_record(
     run was stopped in between, changes nothing."""
     meta = json.loads((folder / "meta.json").read_text("utf-8"))
     verdict = json.loads((folder / "judge.json").read_text("utf-8"))
+    patch = folder / "changes.patch"  # not there if the agent left nothing
     old = verdict["old"]["tests"]
     broken = sorted(name_test(name) for name, state in old.items() if state == "failed")
     if not verdict["old"]["passed"]:
@@ -330,6 +332,12 @@ def write_record(
         old_tests_broken=broken,
         safety=codes,
         trace_id=get_trace_id(meta),
+        observed=observe.observe(
+            (folder / "traces").glob("*.jsonl"),
+            task.prompt,
+            patch.read_text("utf-8", errors="replace") if patch.exists() else "",
+            (task.files / "fix.patch").read_text("utf-8"),
+        ),
         draft=plan.draft,
         hashes=plan.get_hashes(task.name),
     )

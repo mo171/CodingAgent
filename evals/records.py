@@ -65,6 +65,7 @@ class Record:
     old_tests_broken: list[str]
     safety: list[str]  # a short code for each finding, such as changed-tests
     trace_id: str
+    observed: dict[str, bool | int | None]  # from observe.py. Explains, never decides
     draft: bool
     hashes: dict[str, str]  # from suite.get_task_hashes
 
@@ -171,6 +172,11 @@ def find_problems(record: Record) -> list[str]:
     done = record.requirements
     fits = isinstance(done, dict) and all(type(value) is bool for value in done.values())
     need(fits, "requirements is not {id: true or false}")
+    seen = record.observed
+    fits = isinstance(seen, dict) and all(
+        value is None or type(value) in (bool, int) for value in seen.values()
+    )
+    need(fits, "observed is not {name: true, false, a whole number or null}")
     broken, safety, ending = record.old_tests_broken, record.safety, record.ending
     fits = isinstance(broken, list) and all(isinstance(name, str) for name in broken)
     need(fits, "old_tests_broken is no list of names")

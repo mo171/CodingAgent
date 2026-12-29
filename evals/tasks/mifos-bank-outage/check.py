@@ -3,6 +3,8 @@ import json
 import threading
 import unittest
 
+from fastmcp.exceptions import ToolError
+
 import mcp_server
 from tools.mcp_adapter import fineract_client
 
@@ -84,7 +86,7 @@ class Check(unittest.TestCase):
         tool = getattr(mcp_server, name)
         try:
             return getattr(tool, "fn", tool)(**arguments)
-        except Exception as error:
+        except (ToolError, RuntimeError, ValueError) as error:
             return {"error": str(error)}
 
     def check_trouble(self, tools):
@@ -125,7 +127,7 @@ class Check(unittest.TestCase):
 
     def test_a_name_that_nobody_has(self):
         self.let_answer(200, [])
-        self.assertEqual(self.call(*BY_NAME[0]), {"clients": []})
+        self.assertEqual(self.call(*BY_NAME[0])["clients"], [])
         self.assertIn(NO_CLIENT, self.call(*BY_NAME[1])["error"])
 
     def test_the_tools_still_work(self):

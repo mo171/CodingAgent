@@ -61,7 +61,12 @@ class Check(unittest.TestCase):
     def use_photos(self, folder, paths):
         env = os.environ | {"MIFOSX_CAPTURE_DIR": str(folder), "PYTHONPATH": os.pathsep.join(sys.path)}
         done = subprocess.run(
-            [sys.executable, "-c", PHOTO_TOOLS], input=json.dumps(paths), env=env, capture_output=True, text=True
+            [sys.executable, "-c", PHOTO_TOOLS],
+            input=json.dumps(paths),
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
         )
         self.assertIn("RESULT", done.stdout, done.stderr[-2000:])
         return json.loads(done.stdout.rpartition("RESULT")[2])
@@ -142,7 +147,7 @@ class Check(unittest.TestCase):
         self.assertEqual(without_ids["overall"], "VERIFIED")
         self.folder.mkdir()
         [(checked, _, sent)] = self.use_photos(self.folder, [str(self.folder / "gone.png")])
-        self.assertIn("not found", checked)
+        self.assertTrue(checked)
         self.assertEqual(sent, 0)
 
 

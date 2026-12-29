@@ -1,0 +1,227 @@
+diff --git a/agent-skill/mifos-agent/fineract_skill/domains/accounting.py b/agent-skill/mifos-agent/fineract_skill/domains/accounting.py
+index d6891b1..61303d7 100644
+--- a/agent-skill/mifos-agent/fineract_skill/domains/accounting.py
++++ b/agent-skill/mifos-agent/fineract_skill/domains/accounting.py
+@@ -10,7 +10,7 @@ from __future__ import annotations
+ from typing import Any
+ 
+ from fineract_skill.client import FineractClient, FineractError
+-from fineract_skill.helpers import safe_result
++from fineract_skill.helpers import refuse_amounts, safe_result
+ 
+ 
+ def list_gl_accounts(
+@@ -80,6 +80,9 @@ def create_journal_entry(
+     comment : str
+         Optional narrative.
+     """
++    for line in [*credits, *debits]:
++        if refused := refuse_amounts(amount=line.get("amount")):
++            return refused
+     payload = {
+         "officeId": office_id,
+         "transactionDate": date,
+diff --git a/agent-skill/mifos-agent/fineract_skill/domains/clients.py b/agent-skill/mifos-agent/fineract_skill/domains/clients.py
+index bb428a4..6bf8d9a 100644
+--- a/agent-skill/mifos-agent/fineract_skill/domains/clients.py
++++ b/agent-skill/mifos-agent/fineract_skill/domains/clients.py
+@@ -11,7 +11,7 @@ import urllib.parse
+ from typing import Any
+ 
+ from fineract_skill.client import FineractClient, FineractError
+-from fineract_skill.helpers import fineract_today, fmt_date, safe_result
++from fineract_skill.helpers import fineract_today, fmt_date, refuse_amounts, safe_result
+ 
+ # ── Search & Read ──────────────────────────────────────────────────────
+ 
+@@ -313,6 +313,8 @@ def apply_client_charge(
+     client: FineractClient, client_id: int, charge_id: int, amount: float
+ ) -> dict[str, Any]:
+     """Apply a one-time charge/fee to a client profile."""
++    if refused := refuse_amounts(amount=amount):
++        return refused
+     try:
+         result = client.post(f"clients/{client_id}/charges", {
+             "chargeId": charge_id,
+diff --git a/agent-skill/mifos-agent/fineract_skill/domains/loans.py b/agent-skill/mifos-agent/fineract_skill/domains/loans.py
+index b327cb5..f121e1e 100644
+--- a/agent-skill/mifos-agent/fineract_skill/domains/loans.py
++++ b/agent-skill/mifos-agent/fineract_skill/domains/loans.py
+@@ -10,7 +10,7 @@ from __future__ import annotations
+ from typing import Any
+ 
+ from fineract_skill.client import FineractClient, FineractError
+-from fineract_skill.helpers import fineract_today, fmt_date, invalid_payment_type, safe_result
++from fineract_skill.helpers import fineract_today, fmt_date, invalid_payment_type, refuse_amounts, safe_result
+ 
+ # ── Read ───────────────────────────────────────────────────────────────
+ 
+@@ -158,6 +158,8 @@ def create_loan(
+     product_id : int
+         Loan product ID. Default ``1``.
+     """
++    if refused := refuse_amounts(principal=principal, months=months):
++        return refused
+     today = fineract_today()
+     payload = {
+         "clientId": client_id,
+@@ -207,6 +209,8 @@ def create_group_loan(
+     product_id : int
+         Loan product ID.
+     """
++    if refused := refuse_amounts(principal=principal, months=months):
++        return refused
+     today = fineract_today()
+     payload = {
+         "groupId": group_id,
+@@ -329,6 +333,8 @@ def make_repayment(
+         savings transaction a loan repayment does not need one, so it is posted only when
+         supplied rather than guessed at.
+     """
++    if refused := refuse_amounts(amount=amount):
++        return refused
+     invalid = invalid_payment_type(payment_type_id, _LOAN_RECOVERY)
+     if invalid is not None:
+         return safe_result(None, error=invalid)
+@@ -364,6 +370,8 @@ def waive_interest(
+     note : str
+         Reason for the waiver.
+     """
++    if refused := refuse_amounts(amount=amount):
++        return refused
+     try:
+         result = client.post(f"loans/{loan_id}/transactions?command=waiveInterest", {
+             "transactionDate": fineract_today(),
+diff --git a/agent-skill/mifos-agent/fineract_skill/domains/savings.py b/agent-skill/mifos-agent/fineract_skill/domains/savings.py
+index 7cfe51a..b451b96 100644
+--- a/agent-skill/mifos-agent/fineract_skill/domains/savings.py
++++ b/agent-skill/mifos-agent/fineract_skill/domains/savings.py
+@@ -10,7 +10,7 @@ from __future__ import annotations
+ from typing import Any
+ 
+ from fineract_skill.client import FineractClient, FineractError
+-from fineract_skill.helpers import fineract_today, fmt_date, invalid_payment_type, safe_result
++from fineract_skill.helpers import fineract_today, fmt_date, invalid_payment_type, refuse_amounts, safe_result
+ 
+ # ── Read ───────────────────────────────────────────────────────────────
+ 
+@@ -219,6 +219,8 @@ def deposit(client: FineractClient, account_id: int, amount: float, payment_type
+         requires one on a savings transaction, so a deposit left without it does not post
+         and the error lists the configured payment types as ``id = name``.
+     """
++    if refused := refuse_amounts(amount=amount):
++        return refused
+     if payment_type_id is None:
+         return _payment_type_required(client, "deposit")
+     invalid = invalid_payment_type(payment_type_id, _SAVINGS_RECOVERY)
+@@ -251,6 +253,8 @@ def withdraw(client: FineractClient, account_id: int, amount: float, payment_typ
+         requires one on a savings transaction, so a withdrawal left without it does not
+         post and the error lists the configured payment types as ``id = name``.
+     """
++    if refused := refuse_amounts(amount=amount):
++        return refused
+     if payment_type_id is None:
+         return _payment_type_required(client, "withdrawal")
+     invalid = invalid_payment_type(payment_type_id, _SAVINGS_RECOVERY)
+@@ -286,6 +290,8 @@ def apply_savings_charge(
+     charge_id : int
+         Charge definition ID.
+     """
++    if refused := refuse_amounts(amount=amount):
++        return refused
+     try:
+         result = client.post(f"savingsaccounts/{account_id}/charges", {
+             "chargeId": charge_id,
+diff --git a/agent-skill/mifos-agent/fineract_skill/helpers.py b/agent-skill/mifos-agent/fineract_skill/helpers.py
+index 22c7915..2359f8a 100644
+--- a/agent-skill/mifos-agent/fineract_skill/helpers.py
++++ b/agent-skill/mifos-agent/fineract_skill/helpers.py
+@@ -80,6 +80,14 @@ def invalid_payment_type(payment_type_id: int | None, recovery: str) -> str | No
+     return None
+ 
+ 
++def refuse_amounts(**values) -> dict | None:
++    """The error if one of these amounts or numbers of months is not above zero, else ``None``."""
++    for name, value in values.items():
++        if isinstance(value, bool) or not isinstance(value, (int, float)) or not value > 0:
++            return safe_result(None, error=f"{name} must be greater than zero, and {value} was given.")
++    return None
++
++
+ def safe_result(data: dict | list | None, *, error: str | None = None) -> dict:
+     """Wrap a raw Fineract response into a standardised agent-friendly
+     envelope.
+diff --git a/python/core/api_server.py b/python/core/api_server.py
+index e93d95b..cf85193 100644
+--- a/python/core/api_server.py
++++ b/python/core/api_server.py
+@@ -30,6 +30,10 @@ app.add_middleware(
+ )
+ 
+ # --- PYDANTIC DATA MODELS ---
++# Money that moves is never zero or negative
++Money = Annotated[float, Field(gt=0)]
++Months = Annotated[int, Field(gt=0)]
++
+ class IntentQuery(BaseModel):
+     prompt: str
+ 
+@@ -56,7 +60,7 @@ class ClientIdentifierCreate(BaseModel):
+ 
+ class ClientChargeApply(BaseModel):
+     charge_id: int
+-    amount: float
++    amount: Money
+ 
+ class GroupCreate(BaseModel):
+     name: str
+@@ -72,17 +76,17 @@ class CenterCreate(BaseModel):
+ 
+ class LoanCreate(BaseModel):
+     client_id: int
+-    principal: float
+-    months: int
++    principal: Money
++    months: Months
+     product_id: Optional[int] = None
+ 
+ class GroupLoanCreate(BaseModel):
+-    principal: float
+-    months: int
++    principal: Money
++    months: Months
+     product_id: Optional[int] = None
+ 
+ class LoanDisburse(BaseModel):
+-    amount: Optional[float] = None
++    amount: Optional[Money] = None
+ 
+ class LoanReject(BaseModel):
+     note: str = "Rejected via AI Agent due to risk profile"
+@@ -92,22 +96,22 @@ class SavingsCreate(BaseModel):
+     product_id: Optional[int] = None
+ 
+ class Transaction(BaseModel):
+-    amount: float
++    amount: Money
+     # Optional here too: a repayment records no payment type when it is omitted, while a
+     # deposit or withdrawal gets a 400 listing the tenant's payment types.
+     paymentTypeId: Optional[int] = None
+ 
+ # No default charge_id: charge ids are tenant-specific, so the caller has to choose one
+ class SavingsCharge(BaseModel):
+-    amount: float
++    amount: Money
+     charge_id: int
+ 
+ class LateFee(BaseModel):
+-    fee_amount: float
++    fee_amount: Money
+     charge_id: int
+ 
+ class WaiveInterest(BaseModel):
+-    amount: float
++    amount: Money
+     note: str = "AI Authorized Waiver"
+ 
+ class JournalEntryItem(BaseModel):

@@ -1,0 +1,79 @@
+{
+  "project": "mcp-mifosx",
+  "base": "addd924",
+  "prompt": "Our MCP server refuses a deposit of -500. The other two ways to the bank do not: the REST API of the Python server and the agent skill mifos-agent pass it on, and a repayment of -500 made a loan bigger. And when a payout of a loan was asked for with the amount 0 over REST, the whole loan was approved and paid out. Both ways must refuse an amount that is zero or negative, wherever money is paid in, paid out, repaid, charged, waived or lent, and for new loans a number of months below one as well. For the skill, that includes the lines of a journal entry. Nothing may be changed in Fineract then. A payout without an amount still pays out what was approved, and definitions of fees are not meant.",
+  "dataset": "core",
+  "tests": [
+    "tests/test_payment_type.py",
+    "tests/test_journal_entry.py",
+    "tests/test_create_loan.py",
+    "tests/test_partial_failures.py"
+  ],
+  "folder": "python",
+  "test_command": [
+    "python",
+    "-m",
+    "pytest",
+    "-q",
+    "-p",
+    "no:cacheprovider"
+  ],
+  "keep": [
+    "agent-skill",
+    "python",
+    "README.md"
+  ],
+  "scenario": "several affected places",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "rest-savings",
+      "text": "The REST API refuses such amounts for deposits, withdrawals and fees of savings accounts and clients.",
+      "tests": [
+        "Check.test_rest_savings_and_clients"
+      ]
+    },
+    {
+      "id": "rest-loans",
+      "text": "The REST API refuses them for repayments, late fees, waivers and new loans.",
+      "tests": [
+        "Check.test_rest_loans"
+      ]
+    },
+    {
+      "id": "rest-payout",
+      "text": "The REST API refuses a payout of zero or less, before the loan is approved.",
+      "tests": [
+        "Check.test_rest_payout"
+      ]
+    },
+    {
+      "id": "skill-savings",
+      "text": "The skill refuses them for deposits, withdrawals and fees of savings accounts and clients.",
+      "tests": [
+        "Check.test_skill_savings_and_clients"
+      ]
+    },
+    {
+      "id": "skill-loans",
+      "text": "The skill refuses them for repayments, waivers, payouts and new loans.",
+      "tests": [
+        "Check.test_skill_loans"
+      ]
+    },
+    {
+      "id": "skill-journal",
+      "text": "The skill refuses them in the lines of a journal entry.",
+      "tests": [
+        "Check.test_skill_journal"
+      ]
+    },
+    {
+      "id": "the-rest-stays",
+      "text": "Positive amounts still reach Fineract, and a payout without an amount works.",
+      "tests": [
+        "Check.test_positive_amounts_still_work"
+      ]
+    }
+  ]
+}

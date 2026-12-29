@@ -1,0 +1,78 @@
+{
+  "project": "mcp-mifosx",
+  "base": "5c0719b",
+  "prompt": "reschedule_loan_app in the Python server never works: Fineract demands a reason from its own list, and we send none. Please make the tool usable:\n- A new optional argument rescheduleReasonId is sent under the same name.\n- Fineract gives the reasons in rescheduleReasons under rescheduleloans/template. If the argument is missing or not the id of an active reason, the error lists the active ones with id and name.\n- If none is active, or the list cannot be loaded, the error says so, with Fineract's own error.\n- At least one change is needed: due date, interest rate, grace or extra terms. A new rate of 0 is a change.\n- Grace and extra terms must be above 0, the rate must not be negative.\nWhatever is refused is not sent. The rest stays as it is.",
+  "dataset": "core",
+  "tests": [
+    "tests/test_safe_tool.py",
+    "tests/test_prefetch_failure.py",
+    "tests/test_loan_update.py"
+  ],
+  "folder": "python",
+  "test_command": [
+    "python",
+    "-m",
+    "pytest",
+    "-q",
+    "-p",
+    "no:cacheprovider"
+  ],
+  "keep": [
+    "python",
+    "go",
+    "README.md"
+  ],
+  "scenario": "many stated cases",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "reason-sent",
+      "text": "The chosen reason is sent, together with the asked changes.",
+      "tests": [
+        "Check.test_the_reason_is_sent"
+      ]
+    },
+    {
+      "id": "reason-missing",
+      "text": "Without a reason nothing is sent, and the error lists the active ones.",
+      "tests": [
+        "Check.test_a_missing_reason_lists_the_active_ones"
+      ]
+    },
+    {
+      "id": "reason-unknown",
+      "text": "A reason that is unknown or not active is refused with the same list.",
+      "tests": [
+        "Check.test_a_reason_that_is_not_active_is_refused"
+      ]
+    },
+    {
+      "id": "no-reasons",
+      "text": "If there are no active reasons, or they cannot be loaded, the error says so.",
+      "tests": [
+        "Check.test_reasons_that_cannot_be_offered"
+      ]
+    },
+    {
+      "id": "a-change-is-needed",
+      "text": "A request without any change is refused, and a rate of 0 is a change.",
+      "tests": [
+        "Check.test_at_least_one_change"
+      ]
+    },
+    {
+      "id": "right-numbers",
+      "text": "Grace and extra terms of zero or less and a negative rate are refused.",
+      "tests": [
+        "Check.test_numbers_that_make_no_sense"
+      ]
+    },
+    {
+      "id": "the-rest-stays",
+      "text": "Only active loans can be changed, and what is sent stays the same otherwise.",
+      "tests": [
+        "Check.test_the_rest_stays"
+      ]
+    }
+  ]
+}

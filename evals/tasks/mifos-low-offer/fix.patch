@@ -1,0 +1,12 @@
+diff --git a/ANSWER.md b/ANSWER.md
+new file mode 100644
+index 0000000..2ba8311
+--- /dev/null
++++ b/ANSWER.md
+@@ -0,0 +1,6 @@
++verdict: works as intended
++highest amount: 86741.71
++
++Only 20,000 of what came in each month is salary. The rest is a loan that was paid out, a refund and a reversal, and
++references/credit-rules.md (rule 6) leaves these out of the income. 30 percent of 20,000 is 6,000, less 1,500 for the
++card is 4,500. Phone contracts are left out of the payments by rule 5, so the 600 is not missing either.

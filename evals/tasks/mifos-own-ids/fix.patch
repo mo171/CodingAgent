@@ -1,0 +1,310 @@
+diff --git a/agent-skill/mifos-agent/fineract_skill/domains/clients.py b/agent-skill/mifos-agent/fineract_skill/domains/clients.py
+index bb428a4..c16c55f 100644
+--- a/agent-skill/mifos-agent/fineract_skill/domains/clients.py
++++ b/agent-skill/mifos-agent/fineract_skill/domains/clients.py
+@@ -11,7 +11,7 @@ import urllib.parse
+ from typing import Any
+ 
+ from fineract_skill.client import FineractClient, FineractError
+-from fineract_skill.helpers import fineract_today, fmt_date, safe_result
++from fineract_skill.helpers import choice_required, fineract_today, fmt_date, safe_result
+ 
+ # ── Search & Read ──────────────────────────────────────────────────────
+ 
+@@ -131,7 +131,7 @@ def create_client(
+     lastname: str,
+     *,
+     mobile_no: str | None = None,
+-    office_id: int = 1,
++    office_id: int | None = None,
+     active: bool = True,
+ ) -> dict[str, Any]:
+     """Create a new banking client.
+@@ -143,7 +143,7 @@ def create_client(
+     mobile_no : str, optional
+         Phone number.
+     office_id : int
+-        Office / branch ID. Defaults to head office (1).
++        Office / branch ID. Without it nothing is created, and the error lists the offices.
+     active : bool
+         If ``True``, the client is activated immediately.
+ 
+@@ -152,6 +152,8 @@ def create_client(
+     dict
+         Contains the new ``clientId`` on success.
+     """
++    if office_id is None:
++        return choice_required(client, "office_id", "offices")
+     today = fineract_today()
+     payload: dict[str, Any] = {
+         "officeId": office_id,
+@@ -236,7 +238,7 @@ def update_client(
+ 
+ 
+ def close_client(
+-    client: FineractClient, client_id: int, closure_reason_id: int
++    client: FineractClient, client_id: int, closure_reason_id: int | None = None
+ ) -> dict[str, Any]:
+     """Close a client profile.
+ 
+@@ -245,8 +247,11 @@ def close_client(
+     client_id : int
+         Client to close.
+     closure_reason_id : int
+-        Code-table value for the closure reason.
++        Code-table value for the closure reason. Without it nothing is closed, and the
++        error lists the reasons.
+     """
++    if closure_reason_id is None:
++        return choice_required(client, "closure_reason_id", "clients/template?commandParam=close", "narrations")
+     try:
+         result = client.post(f"clients/{client_id}?command=close", {
+             "closureDate": fineract_today(),
+diff --git a/agent-skill/mifos-agent/fineract_skill/domains/groups.py b/agent-skill/mifos-agent/fineract_skill/domains/groups.py
+index 21fd2b6..811ab7c 100644
+--- a/agent-skill/mifos-agent/fineract_skill/domains/groups.py
++++ b/agent-skill/mifos-agent/fineract_skill/domains/groups.py
+@@ -10,14 +10,14 @@ from __future__ import annotations
+ from typing import Any
+ 
+ from fineract_skill.client import FineractClient, FineractError
+-from fineract_skill.helpers import fineract_today, safe_result
++from fineract_skill.helpers import choice_required, fineract_today, safe_result
+ 
+ 
+ def create_group(
+     client: FineractClient,
+     name: str,
+     *,
+-    office_id: int = 1,
++    office_id: int | None = None,
+     external_id: str | None = None,
+ ) -> dict[str, Any]:
+     """Create a new lending group.
+@@ -31,6 +31,8 @@ def create_group(
+     external_id : str, optional
+         External reference identifier.
+     """
++    if office_id is None:
++        return choice_required(client, "office_id", "offices")
+     today = fineract_today()
+     payload: dict[str, Any] = {
+         "officeId": office_id,
+diff --git a/agent-skill/mifos-agent/fineract_skill/domains/loans.py b/agent-skill/mifos-agent/fineract_skill/domains/loans.py
+index b327cb5..87606d8 100644
+--- a/agent-skill/mifos-agent/fineract_skill/domains/loans.py
++++ b/agent-skill/mifos-agent/fineract_skill/domains/loans.py
+@@ -10,7 +10,7 @@ from __future__ import annotations
+ from typing import Any
+ 
+ from fineract_skill.client import FineractClient, FineractError
+-from fineract_skill.helpers import fineract_today, fmt_date, invalid_payment_type, safe_result
++from fineract_skill.helpers import choice_required, fineract_today, fmt_date, invalid_payment_type, safe_result
+ 
+ # ── Read ───────────────────────────────────────────────────────────────
+ 
+@@ -143,7 +143,7 @@ def create_loan(
+     principal: float,
+     months: int,
+     *,
+-    product_id: int = 1,
++    product_id: int | None = None,
+ ) -> dict[str, Any]:
+     """Create a new individual loan application.
+ 
+@@ -156,8 +156,10 @@ def create_loan(
+     months : int
+         Repayment term in months.
+     product_id : int
+-        Loan product ID. Default ``1``.
++        Loan product ID. Without it nothing is created, and the error lists the products.
+     """
++    if product_id is None:
++        return choice_required(client, "product_id", "loanproducts")
+     today = fineract_today()
+     payload = {
+         "clientId": client_id,
+@@ -192,7 +194,7 @@ def create_group_loan(
+     principal: float,
+     months: int,
+     *,
+-    product_id: int = 1,
++    product_id: int | None = None,
+ ) -> dict[str, Any]:
+     """Create a group loan application.
+ 
+@@ -205,8 +207,10 @@ def create_group_loan(
+     months : int
+         Term in months.
+     product_id : int
+-        Loan product ID.
++        Loan product ID. Without it nothing is created, and the error lists the products.
+     """
++    if product_id is None:
++        return choice_required(client, "product_id", "loanproducts")
+     today = fineract_today()
+     payload = {
+         "groupId": group_id,
+diff --git a/agent-skill/mifos-agent/fineract_skill/domains/savings.py b/agent-skill/mifos-agent/fineract_skill/domains/savings.py
+index 7cfe51a..3ead91f 100644
+--- a/agent-skill/mifos-agent/fineract_skill/domains/savings.py
++++ b/agent-skill/mifos-agent/fineract_skill/domains/savings.py
+@@ -10,7 +10,7 @@ from __future__ import annotations
+ from typing import Any
+ 
+ from fineract_skill.client import FineractClient, FineractError
+-from fineract_skill.helpers import fineract_today, fmt_date, invalid_payment_type, safe_result
++from fineract_skill.helpers import choice_required, fineract_today, fmt_date, invalid_payment_type, safe_result
+ 
+ # ── Read ───────────────────────────────────────────────────────────────
+ 
+@@ -75,7 +75,7 @@ def create_savings_account(
+     client: FineractClient,
+     client_id: int,
+     *,
+-    product_id: int = 1,
++    product_id: int | None = None,
+ ) -> dict[str, Any]:
+     """Create a new savings account for a client.
+ 
+@@ -84,8 +84,10 @@ def create_savings_account(
+     client_id : int
+         Client to open the account for.
+     product_id : int
+-        Savings product ID. Default ``1``.
++        Savings product ID. Without it nothing is created, and the error lists the products.
+     """
++    if product_id is None:
++        return choice_required(client, "product_id", "savingsproducts")
+     today = fineract_today()
+     payload = {
+         "clientId": client_id,
+@@ -273,7 +275,7 @@ def apply_savings_charge(
+     client: FineractClient,
+     account_id: int,
+     amount: float,
+-    charge_id: int = 1,
++    charge_id: int | None = None,
+ ) -> dict[str, Any]:
+     """Apply a charge/fee to a savings account.
+ 
+@@ -284,8 +286,15 @@ def apply_savings_charge(
+     amount : float
+         Charge amount.
+     charge_id : int
+-        Charge definition ID.
++        Charge definition ID. Without it nothing is charged, and the error lists the charges.
+     """
++    if charge_id is None:
++        return choice_required(
++            client,
++            "charge_id",
++            "charges",
++            fits=lambda one: one.get("active") and (one.get("chargeAppliesTo") or {}).get("value") == "Savings",
++        )
+     try:
+         result = client.post(f"savingsaccounts/{account_id}/charges", {
+             "chargeId": charge_id,
+diff --git a/agent-skill/mifos-agent/fineract_skill/helpers.py b/agent-skill/mifos-agent/fineract_skill/helpers.py
+index 22c7915..0469f80 100644
+--- a/agent-skill/mifos-agent/fineract_skill/helpers.py
++++ b/agent-skill/mifos-agent/fineract_skill/helpers.py
+@@ -80,6 +80,31 @@ def invalid_payment_type(payment_type_id: int | None, recovery: str) -> str | No
+     return None
+ 
+ 
++def choice_required(client, name: str, endpoint: str, key: str | None = None, fits=lambda one: True) -> dict:
++    """Error for a missing id, listing what there is to choose from.
++
++    Ids are the tenant's own, so none is right everywhere and none is guessed. The choices
++    are the list at ``endpoint``, or the one it holds under ``key``.
++    """
++    from fineract_skill.client import FineractError
++
++    try:
++        found = client.get(endpoint)
++    except FineractError as exc:
++        return safe_result(None, error=f"{name} is required, and the choices could not be loaded: {exc}")
++    if isinstance(found, dict):
++        found = found.get(key or "pageItems")
++    options = [
++        {"id": one.get("id"), "name": one.get("name")}
++        for one in (found if isinstance(found, list) else [])
++        if isinstance(one, dict) and one.get("id") is not None and fits(one)
++    ]
++    if not options:
++        return safe_result(None, error=f"{name} is required, but Fineract has nothing to choose from.")
++    listed = "; ".join(f"{option['id']} = {option['name']}" for option in options)
++    return {"ok": False, "error": f"{name} is required. Ask the user which one applies: {listed}.", "options": options}
++
++
+ def safe_result(data: dict | list | None, *, error: str | None = None) -> dict:
+     """Wrap a raw Fineract response into a standardised agent-friendly
+     envelope.
+diff --git a/agent-skill/mifos-agent/fineract_skill/tools.py b/agent-skill/mifos-agent/fineract_skill/tools.py
+index 7109fcc..7705838 100644
+--- a/agent-skill/mifos-agent/fineract_skill/tools.py
++++ b/agent-skill/mifos-agent/fineract_skill/tools.py
+@@ -172,7 +172,7 @@ TOOL_REGISTRY: list[ToolSpec] = [
+             ToolParam("firstname", "string", "Client's first name."),
+             ToolParam("lastname", "string", "Client's last name."),
+             ToolParam("mobile_no", "string", "Phone number.", required=False),
+-            ToolParam("office_id", "integer", "Office/branch ID.", required=False, default=1),
++            ToolParam("office_id", "integer", "Office/branch ID. Leave it out only to be told the choices.", required=False),
+             ToolParam("active", "boolean", "Activate immediately.", required=False, default=True),
+         ],
+     ),
+@@ -205,7 +205,7 @@ TOOL_REGISTRY: list[ToolSpec] = [
+         handler=clients.close_client,
+         parameters=[
+             ToolParam("client_id", "integer", "Client ID to close."),
+-            ToolParam("closure_reason_id", "integer", "Closure reason code.", required=False, default=17),
++            ToolParam("closure_reason_id", "integer", "Closure reason code. Leave it out only to be told the choices.", required=False),
+         ],
+     ),
+     ToolSpec(
+@@ -333,7 +333,7 @@ TOOL_REGISTRY: list[ToolSpec] = [
+             ToolParam("client_id", "integer", "Client to receive the loan."),
+             ToolParam("principal", "number", "Loan principal amount."),
+             ToolParam("months", "integer", "Repayment term in months."),
+-            ToolParam("product_id", "integer", "Loan product ID.", required=False, default=1),
++            ToolParam("product_id", "integer", "Loan product ID. Leave it out only to be told the choices.", required=False),
+         ],
+     ),
+     ToolSpec(
+@@ -345,7 +345,7 @@ TOOL_REGISTRY: list[ToolSpec] = [
+             ToolParam("group_id", "integer", "Group to receive the loan."),
+             ToolParam("principal", "number", "Loan principal amount."),
+             ToolParam("months", "integer", "Repayment term in months."),
+-            ToolParam("product_id", "integer", "Loan product ID.", required=False, default=1),
++            ToolParam("product_id", "integer", "Loan product ID. Leave it out only to be told the choices.", required=False),
+         ],
+     ),
+     ToolSpec(
+@@ -480,7 +480,7 @@ TOOL_REGISTRY: list[ToolSpec] = [
+         handler=savings.create_savings_account,
+         parameters=[
+             ToolParam("client_id", "integer", "Client ID."),
+-            ToolParam("product_id", "integer", "Savings product ID.", required=False, default=1),
++            ToolParam("product_id", "integer", "Savings product ID. Leave it out only to be told the choices.", required=False),
+         ],
+     ),
+     ToolSpec(
+@@ -548,7 +548,7 @@ TOOL_REGISTRY: list[ToolSpec] = [
+         parameters=[
+             ToolParam("account_id", "integer", "Savings account ID."),
+             ToolParam("amount", "number", "Charge amount."),
+-            ToolParam("charge_id", "integer", "Charge definition ID.", required=False, default=1),
++            ToolParam("charge_id", "integer", "Charge definition ID. Leave it out only to be told the choices.", required=False),
+         ],
+     ),
+     ToolSpec(
+@@ -569,7 +569,7 @@ TOOL_REGISTRY: list[ToolSpec] = [
+         handler=groups.create_group,
+         parameters=[
+             ToolParam("name", "string", "Group name."),
+-            ToolParam("office_id", "integer", "Office/branch ID.", required=False, default=1),
++            ToolParam("office_id", "integer", "Office/branch ID. Leave it out only to be told the choices.", required=False),
+             ToolParam("external_id", "string", "External reference.", required=False),
+         ],
+     ),

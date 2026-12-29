@@ -1,0 +1,81 @@
+{
+  "project": "mcp-mifosx",
+  "base": "addd924",
+  "prompt": "A customer has paid the same fee three times. The assistant had asked our Python server to charge it, got \"Connection failed\" and tried again, twice. The first try had already worked. It happens again and again, also when interest is posted, a phone number is changed, a client is deleted or a photo is uploaded, over MCP as well as over the REST API. The network team has looked for days and finds no lost connection: every request reached Fineract, and it answered in a few milliseconds with a status of success. Please find out why and repair it. Whatever Fineract has accepted must be reported as done. If the connection is really lost, or Fineract refuses something, the error must stay as it is today.",
+  "dataset": "core",
+  "tests": [
+    "tests/test_adapter_logging.py",
+    "tests/test_adapter_timeouts.py",
+    "tests/test_timeout_enforcement.py",
+    "tests/test_partial_failures.py",
+    "tests/test_capture_gate.py"
+  ],
+  "folder": "python",
+  "test_command": [
+    "python",
+    "-m",
+    "pytest",
+    "-q",
+    "-p",
+    "no:cacheprovider"
+  ],
+  "keep": [
+    "python",
+    "go",
+    "docker",
+    "README.md"
+  ],
+  "scenario": "misleading symptom",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "posting",
+      "text": "A fee or posted interest that Fineract has accepted is reported as done.",
+      "tests": [
+        "Check.test_accepted_postings"
+      ]
+    },
+    {
+      "id": "changing",
+      "text": "So is a changed phone number.",
+      "tests": [
+        "Check.test_accepted_changes"
+      ]
+    },
+    {
+      "id": "deleting",
+      "text": "So is a deleted client.",
+      "tests": [
+        "Check.test_accepted_deletions"
+      ]
+    },
+    {
+      "id": "uploading",
+      "text": "So is an uploaded photo.",
+      "tests": [
+        "Check.test_accepted_uploads"
+      ]
+    },
+    {
+      "id": "two-steps",
+      "text": "A loan is approved and paid out in one go, each step once.",
+      "tests": [
+        "Check.test_two_steps_in_one_go"
+      ]
+    },
+    {
+      "id": "real-trouble-stays",
+      "text": "A lost connection and a refusal are still errors.",
+      "tests": [
+        "Check.test_real_trouble_is_still_an_error"
+      ]
+    },
+    {
+      "id": "answers-stay",
+      "text": "What Fineract does say about a change is still returned.",
+      "tests": [
+        "Check.test_answers_are_still_returned"
+      ]
+    }
+  ]
+}

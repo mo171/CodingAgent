@@ -1,0 +1,30 @@
+diff --git a/agent-skill/mifos-agent/fineract_skill/domains/reports.py b/agent-skill/mifos-agent/fineract_skill/domains/reports.py
+index 2c5037e..9c8a096 100644
+--- a/agent-skill/mifos-agent/fineract_skill/domains/reports.py
++++ b/agent-skill/mifos-agent/fineract_skill/domains/reports.py
+@@ -8,6 +8,7 @@ Reports domain — query and run Fineract reports.
+ from __future__ import annotations
+ 
+ from typing import Any
++from urllib.parse import quote
+ 
+ from fineract_skill.client import FineractClient, FineractError
+ from fineract_skill.helpers import safe_result
+@@ -58,11 +59,14 @@ def run_report(
+     report_name : str
+         Exact report name (e.g. ``"Active Loans - Summary"``).
+     params : dict, optional
+-        Report parameters. Keys must use the required Fineract ``R_`` prefix (e.g. ``{"R_officeId": "1"}``).
++        Report parameters, e.g. ``{"officeId": "1"}``. Fineract only reads those that start with
++        ``R_`` and silently ignores the others, so the prefix is added where it is missing.
+     """
+     try:
+-        endpoint = f"runreports/{report_name}"
+-        result = client.get(endpoint, params=params)
++        # A name can hold "/", "?" or "#", which would end it in a URL.
++        endpoint = f"runreports/{quote(report_name, safe='')}"
++        wanted = {name if name.startswith("R_") else f"R_{name}": value for name, value in (params or {}).items()}
++        result = client.get(endpoint, params=wanted or None)
+         if isinstance(result, str):
+             return safe_result({"content": result})
+         return safe_result(result)

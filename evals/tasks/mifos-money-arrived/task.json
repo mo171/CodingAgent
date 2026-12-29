@@ -1,0 +1,75 @@
+{
+  "project": "mcp-mifosx",
+  "base": "521d75d",
+  "prompt": "With the agent skill mifos-agent, no deposit and no withdrawal ever works. Fineract demands to know how the money was paid. Add two optional arguments to the tools deposit, withdraw and make_repayment, so that the assistant sees them like their other arguments:\n- payment_type_id, sent as paymentTypeId. Fineract lists the choices under paymenttypes. Without it, a deposit or withdrawal is not sent, and the error lists the choices with id and name. If they cannot be loaded, it says why. A repayment works without it, and then nothing about it is sent.\n- receipt_number, sent as receiptNumber. A blank one counts as not given. A repayment with a receipt number but without a payment type is refused.\nAn id of 0 or less is refused in all three, before anything is sent.",
+  "dataset": "core",
+  "tests": [
+    "tests/test_fineract_client.py"
+  ],
+  "folder": "agent-skill",
+  "test_command": [
+    "python",
+    "-m",
+    "pytest",
+    "-q",
+    "-p",
+    "no:cacheprovider"
+  ],
+  "keep": [
+    "agent-skill",
+    "README.md"
+  ],
+  "scenario": "new feature",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "payment-type-sent",
+      "text": "The payment type is sent with all three transactions.",
+      "tests": [
+        "Check.test_the_payment_type_is_sent"
+      ]
+    },
+    {
+      "id": "choices-listed",
+      "text": "Without it, a deposit or withdrawal is not sent and the error lists the choices.",
+      "tests": [
+        "Check.test_savings_list_the_choices"
+      ]
+    },
+    {
+      "id": "choices-not-loaded",
+      "text": "If the choices cannot be loaded, the error says why.",
+      "tests": [
+        "Check.test_choices_that_cannot_be_loaded"
+      ]
+    },
+    {
+      "id": "repayment-without",
+      "text": "A repayment works without it, and nothing about it is sent.",
+      "tests": [
+        "Check.test_a_repayment_needs_no_payment_type"
+      ]
+    },
+    {
+      "id": "receipt-number",
+      "text": "The receipt number is sent if there is one, and for a repayment only with a payment type.",
+      "tests": [
+        "Check.test_the_receipt_number"
+      ]
+    },
+    {
+      "id": "wrong-ids",
+      "text": "An id of 0 or less is refused before anything is sent.",
+      "tests": [
+        "Check.test_ids_that_cannot_exist"
+      ]
+    },
+    {
+      "id": "visible",
+      "text": "The assistant sees both arguments as optional ones of the three tools.",
+      "tests": [
+        "Check.test_the_assistant_sees_the_arguments"
+      ]
+    }
+  ]
+}

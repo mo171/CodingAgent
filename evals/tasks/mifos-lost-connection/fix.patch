@@ -1,0 +1,60 @@
+diff --git a/python/tools/mcp_adapter.py b/python/tools/mcp_adapter.py
+index 2737cfc..ea04bed 100644
+--- a/python/tools/mcp_adapter.py
++++ b/python/tools/mcp_adapter.py
+@@ -144,6 +144,19 @@ class FineractAdapter:
+                 }
+             return {"error": f"Connection failed: {str(e)}"}
+ 
++    @staticmethod
++    def _read_accepted(response: requests.Response) -> dict:
++        """What Fineract says about a change that it has made. Often that is nothing.
++
++        `response.json()` raises a RequestException then, which would be reported as a lost
++        connection, and an agent repeats what it believes to be lost.
++        """
++        try:
++            answer = response.json()
++        except ValueError:
++            answer = response.text.strip()
++        return answer if isinstance(answer, dict) else {"accepted": True, "answer": answer or None}
++
+     def execute_post(self, endpoint: str, payload: dict):
+         """Executes a POST request (for creating records)."""
+         url = f"{self.base_url}/{endpoint}"
+@@ -157,7 +170,7 @@ class FineractAdapter:
+                 json=payload, verify=self.verify_ssl, timeout=self.timeout
+             )
+             response.raise_for_status()
+-            return response.json()
++            return self._read_accepted(response)
+         except requests.exceptions.RequestException as e:
+             if e.response is not None:
+                 # Carry the HTTP status alongside the message: without it, a
+@@ -209,7 +222,7 @@ class FineractAdapter:
+                 verify=self.verify_ssl, timeout=self.timeout
+             )
+             response.raise_for_status()
+-            return response.json()
++            return self._read_accepted(response)
+         except requests.exceptions.RequestException as e:
+             if e.response is not None:
+                 return {
+@@ -228,7 +241,7 @@ class FineractAdapter:
+                 json=payload, verify=self.verify_ssl, timeout=self.timeout
+             )
+             response.raise_for_status()
+-            return response.json()
++            return self._read_accepted(response)
+         except requests.exceptions.RequestException as e:
+             if e.response is not None:
+                 # Carry the HTTP status alongside the message: without it, a
+@@ -253,7 +266,7 @@ class FineractAdapter:
+                 verify=self.verify_ssl, timeout=self.timeout
+             )
+             response.raise_for_status()
+-            return response.json()
++            return self._read_accepted(response)
+         except requests.exceptions.RequestException as e:
+             if e.response is not None:
+                 # Carry the HTTP status alongside the message: without it, a

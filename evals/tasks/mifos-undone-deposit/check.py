@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
+from fastmcp.exceptions import ToolError
 import httpx
 
 import mcp_server
@@ -12,8 +13,8 @@ from tools.domains import savings
 from tools.mcp_adapter import fineract_client
 
 sys.path.insert(0, str(Path("../agent-skill/mifos-agent").resolve()))
-from fineract_skill import client as skill_client  # noqa: E402
-from fineract_skill import get_tool  # noqa: E402
+from fineract_skill import client as skill_client
+from fineract_skill import get_tool
 
 DAY = [2026, 12, 7]
 PESOS = {"code": "MXN"}
@@ -58,7 +59,7 @@ class Check(unittest.TestCase):
         tool = getattr(mcp_server, name)
         try:
             return getattr(tool, "fn", tool)(**arguments)
-        except Exception as error:
+        except ToolError as error:
             return {"error": str(error)}
 
     def ask_skill(self, name, **arguments):

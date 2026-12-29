@@ -1,0 +1,141 @@
+diff --git a/python/core/api_server.py b/python/core/api_server.py
+index 3804a49..3355a91 100644
+--- a/python/core/api_server.py
++++ b/python/core/api_server.py
+@@ -3,12 +3,12 @@
+ # License, v. 2.0. If a copy of the MPL was not distributed with this
+ # file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ 
+-from typing import Optional
++from typing import Annotated, Optional
+ 
+ import uvicorn
+ from fastapi import FastAPI, HTTPException
+ from fastapi.middleware.cors import CORSMiddleware
+-from pydantic import BaseModel
++from pydantic import BaseModel, BeforeValidator, StrictInt
+ 
+ # Import our custom banking domains and AI router
+ from tools.domains import accounting, clients, groups, loans, savings, staff
+@@ -107,15 +107,22 @@ class WaiveInterest(BaseModel):
+     amount: float
+     note: str = "AI Authorized Waiver"
+ 
++def no_bool(value):
++    """True would be read as 1."""
++    if isinstance(value, bool):
++        raise ValueError("must be a number")
++    return value
++
+ class JournalEntryItem(BaseModel):
+-    glAccountId: int
+-    amount: float
++    glAccountId: StrictInt
++    amount: Annotated[float, BeforeValidator(no_bool)]
+ 
+ class JournalEntryCreate(BaseModel):
+-    office_id: int
++    office_id: StrictInt
+     date: str
+     credits: list[JournalEntryItem]
+     debits: list[JournalEntryItem]
++    currency_code: str
+     comment: str = ""
+ 
+ # Helper function to handle Fineract errors gracefully
+@@ -418,7 +425,7 @@ def create_journal_entry(payload: JournalEntryCreate):
+     debits_dict = [item.dict() for item in payload.debits]
+     return handle_response(accounting.create_journal_entry.func(
+         office_id=payload.office_id, date=payload.date,
+-        credits=credits_dict, debits=debits_dict, comment=payload.comment
++        credits=credits_dict, debits=debits_dict, currency_code=payload.currency_code, comment=payload.comment
+     ))
+ 
+ 
+diff --git a/python/mcp_server.py b/python/mcp_server.py
+index 732a2e4..e57c31f 100644
+--- a/python/mcp_server.py
++++ b/python/mcp_server.py
+@@ -9,6 +9,7 @@ from typing import Optional
+ import fastmcp
+ from fastmcp import FastMCP
+ from fastmcp.exceptions import ToolError
++from pydantic import StrictInt
+ 
+ # 1. Provide an MCP-specific Logger
+ logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - [MCP Server] %(message)s')
+@@ -978,9 +979,11 @@ def list_journal_entries(glAccountId: int = None, transactionId: str = None) ->
+ 
+ @mcp.tool()
+ @safe_tool("record_journal_entry")
+-def record_journal_entry(officeId: int, date: str, credits: list, debits: list, comment: str = "") -> dict:
+-    """Record a manual journal entry. Date format: 'dd MMMM yyyy' e.g. '10 March 2026'"""
+-    return create_journal_entry.func(officeId, date, credits, debits, comment)
++def record_journal_entry(officeId: StrictInt, date: str, credits: list, debits: list, currencyCode: str,
++                         comment: str = "") -> dict:
++    """Record a manual journal entry. Date format: 'dd MMMM yyyy' e.g. '10 March 2026'
++    currencyCode is the currency of the entry (e.g. "MXN"). The debits must add up to the credits."""
++    return create_journal_entry.func(officeId, date, credits, debits, currencyCode, comment)
+ 
+ 
+ # --- REPORTS ---
+diff --git a/python/tools/domains/accounting.py b/python/tools/domains/accounting.py
+index 07b2128..773e591 100644
+--- a/python/tools/domains/accounting.py
++++ b/python/tools/domains/accounting.py
+@@ -3,6 +3,8 @@
+ # License, v. 2.0. If a copy of the MPL was not distributed with this
+ # file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ 
++from decimal import Decimal
++
+ from langchain_core.tools import tool
+ 
+ from tools.mcp_adapter import fineract_client
+@@ -30,14 +32,45 @@ def get_journal_entries(account_id: int = None, transaction_id: str = None):
+     print("[Tool] Fetching Journal Entries...")
+     return fineract_client.execute_get(endpoint)
+ 
++def _is_id(value) -> bool:
++    return isinstance(value, int) and not isinstance(value, bool) and value > 0
++
++
++def _find_fault(office_id, credits, debits, currency_code) -> str | None:
++    """What Fineract would refuse or book wrongly."""
++    if not _is_id(office_id):
++        return "the office must be a whole number above 0"
++    if not isinstance(currency_code, str) or not currency_code.strip():
++        return "the currency is missing, e.g. MXN"
++    totals = []
++    for side, lines in (("credits", credits), ("debits", debits)):
++        if not isinstance(lines, list) or not lines:
++            return f"{side} needs at least one line"
++        for line in lines:
++            amount = line.get("amount") if isinstance(line, dict) else None
++            if not isinstance(line, dict) or not _is_id(line.get("glAccountId")):
++                return f"each line of {side} needs a glAccountId above 0"
++            if isinstance(amount, bool) or not isinstance(amount, (int, float)) or not 0 < amount < float("inf"):
++                return f"each line of {side} needs an amount above 0"
++        # As decimals: as floats, 0.1 + 0.2 is not 0.3
++        totals.append(sum(Decimal(str(line["amount"])) for line in lines))
++    if totals[0] != totals[1]:
++        return f"the credits ({totals[0]}) and the debits ({totals[1]}) differ"
++    return None
++
++
+ @tool
+-def create_journal_entry(office_id: int, date: str, credits: list, debits: list, comment: str = ""):
++def create_journal_entry(office_id: int, date: str, credits: list, debits: list, currency_code: str,
++                         comment: str = ""):
+     """Answers: 'Record a manual journal entry'
+     credits/debits format: [{"glAccountId": 1, "amount": 100}]
+     """
++    if fault := _find_fault(office_id, credits, debits, currency_code):
++        return {"error": f"Nothing was recorded: {fault}."}
+     print("[Tool] Creating Journal Entry...")
+     payload = {
+         "officeId": office_id,
++        "currencyCode": currency_code.strip(),
+         "transactionDate": date,
+         "comments": comment,
+         "dateFormat": "dd MMMM yyyy",

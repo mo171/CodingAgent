@@ -1,7 +1,7 @@
 {
   "project": "mcp-mifosx",
   "base": "0cee082",
-  "prompt": "In the Python server, verify_client_details and the photo tools are too careless. Please change this:\n- A name with only some of the words of the name on record is REVIEW, not MATCH.\n- All names on record count: if one is equal, it is a MATCH.\n- Separators in an ID number do not matter: AB12345678 is AB-1234-5678.\n- Phone numbers must match in full. Only a country code (1 to 3 digits) may be missing in front, on either side.\n- If an ID number is given and Fineract cannot return those on record, return its error.\n- If MIFOSX_CAPTURE_DIR is set, photos must really be in or below that folder, also after links and \"..\". Anything else gets one and the same error, whether it exists or not.",
+  "prompt": "In the Python server, verify_client_details and the photo tools are too careless. Please change this:\n- A name with only some of the words of the name on record is REVIEW, not MATCH.\n- All names on record count: if one is equal, it is a MATCH.\n- Separators in an ID number do not matter: AB12345678 is AB-1234-5678.\n- Phone numbers must match in full. Only a country code (1 to 3 digits) may be missing in front, on either side.\n- If an ID number is given and Fineract cannot return those on record, return its error.\n- If MIFOSX_CAPTURE_DIR is set, photos must really be in or below that folder, also after links and \"..\". A photo outside gets one and the same error, whether it exists or not.",
   "dataset": "core",
   "tests": [
     "tests/test_capture_gate.py"

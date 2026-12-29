@@ -1,0 +1,64 @@
+{
+  "project": "mcp-mifosx",
+  "base": "ffa79fb",
+  "prompt": "An officer raised the amount of an opportunity while its eligibility check was running. It still went to documents, although the new amount is above the limit. The next version of the LOS prevents this (leave the one in this repository as it is): POST /opportunities/{id}/stage accepts compared, an object with stage, national_id, full_name, phone, requested_amount, currency, term_months and productive_use, as the check has read them, null for what is empty. If one of them has changed since, it moves nothing and answers 409 with the reason in detail. Send this with every move of the check. After any 409, the check ends with the decision \"changed\", the present stage, and one reason with the code \"changed\" and that detail. Other errors fail as today. Do it for both our engines, Conductor and OpenFn.",
+  "dataset": "core",
+  "tests": [],
+  "folder": "agentic-banking-conductor",
+  "keep": [
+    "agentic-banking-conductor",
+    "agentic-banking-openfn",
+    "agentic-mifos-sandbox",
+    "README.md"
+  ],
+  "scenario": "large codebase or output",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "conductor-compared",
+      "text": "On Conductor, every move carries what the check has read.",
+      "tests": [
+        "test.conductor: every move carries what was read"
+      ]
+    },
+    {
+      "id": "conductor-changed",
+      "text": "On Conductor, a 409 ends the check as changed, with the present stage and the reason.",
+      "tests": [
+        "test.conductor: a late edit ends it as changed",
+        "test.conductor: another run was faster"
+      ]
+    },
+    {
+      "id": "openfn-compared",
+      "text": "On OpenFn, every move carries what the check has read.",
+      "tests": [
+        "test.openfn: every move carries what was read"
+      ]
+    },
+    {
+      "id": "openfn-changed",
+      "text": "On OpenFn, a 409 ends the check as changed, with the present stage and the reason.",
+      "tests": [
+        "test.openfn: a late edit ends it as changed",
+        "test.openfn: another run was faster"
+      ]
+    },
+    {
+      "id": "other-errors",
+      "text": "Other errors of the LOS still fail the check.",
+      "tests": [
+        "test.conductor: other errors still fail",
+        "test.openfn: other errors still fail"
+      ]
+    },
+    {
+      "id": "the-rest-stays",
+      "text": "All other decisions and replies are the same as before.",
+      "tests": [
+        "test.conductor: other decisions stay",
+        "test.openfn: other decisions stay"
+      ]
+    }
+  ]
+}

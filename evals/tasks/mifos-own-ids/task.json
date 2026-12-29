@@ -1,0 +1,77 @@
+{
+  "project": "mcp-mifosx",
+  "base": "addd924",
+  "prompt": "In the agent skill mifos-agent, the assistant opened a savings account with the wrong product. Nobody had named one, so the skill took the id 1, and every bank has other ids. More tools in the skill fill in the id of a product, an office, a charge or a closure reason that nobody gave, or whose description offers such a number to the assistant. The tool deposit shows how it should be: without payment_type_id it does nothing, and its error lists the choices with id and name. Do the same wherever one of these ids is missing, and offer no default for them in any tool description. For the fee on a savings account, only list active charges for savings. Calls that name the id work as they do today.",
+  "dataset": "core",
+  "tests": [
+    "tests/test_payment_type.py",
+    "tests/test_fineract_client.py"
+  ],
+  "folder": "agent-skill",
+  "test_command": [
+    "python",
+    "-m",
+    "pytest",
+    "-q",
+    "-p",
+    "no:cacheprovider"
+  ],
+  "keep": [
+    "agent-skill",
+    "python",
+    "README.md"
+  ],
+  "scenario": "several affected places",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "loan-products",
+      "text": "Without a product no loan is created, for a client or a group, and the error lists the loan products.",
+      "tests": [
+        "Check.test_loans_need_a_product"
+      ]
+    },
+    {
+      "id": "savings-products",
+      "text": "Without a product no savings account is created, and the error lists the savings products.",
+      "tests": [
+        "Check.test_a_savings_account_needs_a_product"
+      ]
+    },
+    {
+      "id": "offices",
+      "text": "Without an office no client and no group is created, and the error lists the offices.",
+      "tests": [
+        "Check.test_clients_and_groups_need_an_office"
+      ]
+    },
+    {
+      "id": "charges",
+      "text": "Without a charge no fee is taken from a savings account, and the error lists the active charges for savings.",
+      "tests": [
+        "Check.test_a_fee_needs_a_charge"
+      ]
+    },
+    {
+      "id": "closure-reasons",
+      "text": "Without a reason no client is closed, and the error lists the reasons.",
+      "tests": [
+        "Check.test_closing_needs_a_reason"
+      ]
+    },
+    {
+      "id": "no-default-offered",
+      "text": "No tool description offers a default for such an id.",
+      "tests": [
+        "Check.test_no_description_offers_an_id"
+      ]
+    },
+    {
+      "id": "the-rest-stays",
+      "text": "Calls that name the id work as before.",
+      "tests": [
+        "Check.test_named_ids_are_used"
+      ]
+    }
+  ]
+}

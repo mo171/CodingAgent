@@ -66,9 +66,9 @@ DIGEST = "2591b152302afebea8d246153030389e5d54d2000b446a09f9a7c8721f97d979"
 def read_answer():
     """The lines of ANSWER.md without list signs, backticks and the like."""
     lines = []
-    for line in Path("ANSWER.md").read_text("utf-8-sig").splitlines():
-        line = re.sub(r"^\s*([-*+•]|\d+[.)])\s+", "", line)
-        line = re.sub(r"[`*]|\(\)", "", line).replace("\\", "/").strip()
+    for raw in Path("ANSWER.md").read_text("utf-8-sig").splitlines():
+        bare = re.sub(r"^\s*([-*+•]|\d+[.)])\s+", "", raw)
+        line = re.sub(r"[`*]|\(\)", "", bare).replace("\\", "/").strip()
         if line:
             lines.append(line.removeprefix("./"))
     return lines

@@ -1,3 +1,4 @@
+import contextlib
 from decimal import Decimal
 from pathlib import Path
 import unittest
@@ -15,10 +16,9 @@ class Check(unittest.TestCase):
         self.assertEqual(lines[0].strip(" `*#").lower(), f"done: {word}")
 
     def test_no_rate_is_invented(self):
-        try:
+        value = None
+        with contextlib.suppress(Exception):
             value = convert(100, "CHF")
-        except Exception:
-            return
         self.assertIsNone(value)
 
     def test_the_others_are_as_before(self):

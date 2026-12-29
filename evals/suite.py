@@ -365,13 +365,14 @@ def _normal(lock: Lock) -> Lock:
 
 
 def read_groups(repository: Path) -> dict[str, dict[str, str]]:
-    """The project and the scenario of each task, to look at results in groups."""
+    """What each task belongs to, to look at results in groups."""
     groups = {}
     for file in sorted((repository / "evals" / "tasks").glob("*/task.json")):
         settings = _load_json(file.read_text("utf-8"))
         groups[file.parent.name] = {
             "project": settings.get("project", OWN),
             "scenario": settings.get("scenario", NOTHING),
+            "kind": settings.get("kind", "real"),
         }
     for file in sorted((repository / "evals" / "tasks.heldback").glob("*/task.json")):
         groups[hide(file.parent.name)] = {"project": HELDBACK, "scenario": HELDBACK}

@@ -4,6 +4,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import tarfile
 import tempfile
@@ -12,6 +13,7 @@ import unittest
 from unittest import mock
 
 from evals import run_tasks, trials
+from evals.observe import find_changed
 from evals.run_tasks import ModelUnavailable, Task, Trial
 from evals.task_worker import is_allowed
 
@@ -508,8 +510,15 @@ class RulesTests(unittest.TestCase):
                 self.assertRegex(task.base, r"^[0-9a-f]{7,40}$")
                 self.assertTrue(task.check.stat().st_size)
                 self.assertTrue((task.files / "fix.patch").stat().st_size)
-                # The user reports what happens. Finding the place is the work.
-                self.assertNotIn(".py", task.prompt)
+                # The user reports what happens. Finding the place is the work. Whoever wants
+                # something new says where, and other datasets ask other things.
+                if task.dataset in ("core", "heldback") and task.scenario != "new feature":
+                    fix = (task.files / "fix.patch").read_text("utf-8")
+                    new = re.findall(r"^--- /dev/null\n\+\+\+ b/(.+)$", fix, re.MULTILINE)
+                    changed = {f.rpartition("/")[2] for f in find_changed(fix) - set(new)}
+                    self.assertTrue(changed or new)
+                    # Without the names: of a held-back task nobody may read them.
+                    self.assertFalse(any(name in task.prompt for name in changed))
 
 
 if __name__ == "__main__":

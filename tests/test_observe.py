@@ -132,6 +132,10 @@ class ObserveTests(unittest.TestCase):
         self.assert_facts(found, used_other=1, used_read_file=1)
         self.assertNotIn("secret", json.dumps(found))
 
+    def test_a_patch_without_the_lines_of_git(self):
+        plain = PATCH.partition("\n")[2]
+        self.assert_facts(self.observe(EDIT, patch=plain), places_found=1, looked_first=False)
+
     def test_the_agent_still_begins_its_check_like_this(self):
         self.assertTrue(FIRST.startswith(CHECKER))
 

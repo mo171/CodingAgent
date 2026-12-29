@@ -29,7 +29,7 @@ RUNS = re.compile(
 SEARCHES = re.compile(r"\b(grep|rg)\b")
 # Not the work itself.
 ASIDE = ("ANSWER.md", "REPORT.md", "/scratch/", "/tmp/")
-CHANGED = re.compile(r"^diff --git a/.+? b/(.+?)\s*$", re.MULTILINE)
+CHANGED = re.compile(r"^(?:diff --git a/.+? b/|\+\+\+ b/)(.+?)\s*$", re.MULTILINE)
 DEFINED = re.compile(r"\b(?:def|class|function)\s+(\w+)")
 
 
@@ -65,6 +65,11 @@ class Call:
     @property
     def words(self) -> str:
         return json.dumps(self.arguments, ensure_ascii=False)
+
+
+def find_changed(patch: str) -> set[str]:
+    """Deleted and binary files only have the line of git, and a patch of diff has none."""
+    return set(CHANGED.findall(patch))
 
 
 def _read(file: Path) -> list[dict[str, Any]]:
@@ -123,7 +128,7 @@ def _get_changed_names(patch: str) -> set[str]:
 
 def _describe_work(calls: list[Call], patch: str) -> dict[str, bool | None]:
     edits = [number for number, call in enumerate(calls) if call.is_edit]
-    changed = [name for name in CHANGED.findall(patch) if not name.endswith(ASIDE[:2])]
+    changed = [name for name in find_changed(patch) if not name.endswith(ASIDE[:2])]
     # What a command changed, as sed does, has no known time. So nothing is before or after.
     by_command = [f for f in changed if not any(calls[n].path.endswith(f) for n in edits)]
     if not edits or by_command:
@@ -171,7 +176,7 @@ def observe(
         return {}
     calls = _get_calls(main)
     nexts = [(c, next((d for d in calls[n:] if d.reply > c.reply), None)) for n, c in enumerate(calls)]
-    known = set(CHANGED.findall(known_fix))
+    known = find_changed(known_fix)
     # A model can invent a name, and records are public. So it is not written down.
     names = [call.tool if call.tool in CONTAINER_TOOLS else "other" for call in calls]
     used = {f"used_{name}": names.count(name) for name in names}
@@ -187,7 +192,7 @@ def observe(
         ),
         "repeated_reads": _count_repeated_reads(calls),
         "places_known": len(known),
-        "places_found": len(known & set(CHANGED.findall(patch))),
+        "places_found": len(known & find_changed(patch)),
         "helper_calls": sum(call.tool.startswith(HELPER) for call in calls),
         **tokens,
         **dict(sorted(used.items())),

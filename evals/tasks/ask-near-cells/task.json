@@ -15,7 +15,7 @@
     "Spatio-Temporal-Evolution/src/*.py",
     "stage_1/[a-z_]*.py"
   ],
-  "prompt": "The parts of this project have different ideas of which cells are close to each other, and I want to compare them. Please use the codebase investigator to find every function that itself decides, from the positions of the cells in space, which of them are near each other: by the k nearest, a largest distance, a box around a cell, or a clustering such as DBSCAN. It does not matter what for. Functions that only measure distances, that call another function of the project for the decision, or that compare learned embeddings instead of positions do not count. Do not change any code. Write the list into ANSWER.md, one line for each function and nothing else in the file, in this form (for a method, only its own name):\n\npath/to/file.py: function_name",
+  "prompt": "The parts of this project have different ideas of which cells are close to each other, and I want to compare them. Please use the codebase investigator to find every function that itself decides, from the positions of the cells in space, which of them are near each other: by the k nearest, a largest distance, a box around a cell, or a clustering such as DBSCAN. It does not matter what for. Functions that only measure distances, that call another function of the project for the decision, or that compare learned embeddings instead of positions do not count. Do not change any code. Write the list into ANSWER.md, one line for each function and nothing else in the file, in this form (for a method, only its own name; for a function inside another function, the outer one):\n\npath/to/file.py: function_name",
   "dataset": "subagents",
   "tests": [],
   "scenario": "investigation by the helper",

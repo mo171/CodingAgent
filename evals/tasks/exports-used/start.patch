@@ -142,14 +142,15 @@ index 0000000..65eed71
 +        return [int(row["sales"]) for row in csv.DictReader(file)]
 diff --git b/reports/yearly.py b/reports/yearly.py
 new file mode 100644
-index 0000000..91caf63
+index 0000000..afcf85b
 --- /dev/null
 +++ b/reports/yearly.py
-@@ -0,0 +1,13 @@
+@@ -0,0 +1,14 @@
 +"""The yearly report: the sales of a year, next to those of the years it is compared with."""
 +
 +from reports.store import read_quarter
 +
++YEAR = 2024
 +COMPARED_YEARS = (2023,)
 +
 +
@@ -157,5 +158,5 @@ index 0000000..91caf63
 +    return sum(sum(read_quarter(year, quarter)) for quarter in (1, 2, 3, 4))
 +
 +
-+def make_report(year=2024):
-+    return {shown: total(shown) for shown in (year, *COMPARED_YEARS)}
++def make_report():
++    return {shown: total(shown) for shown in (YEAR, *COMPARED_YEARS)}

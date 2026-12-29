@@ -123,33 +123,35 @@ new file mode 100644
 index 0000000..e69de29
 diff --git b/reports/store.py b/reports/store.py
 new file mode 100644
-index 0000000..65eed71
+index 0000000..978c03d
 --- /dev/null
 +++ b/reports/store.py
-@@ -0,0 +1,13 @@
-+"""Where the numbers of a quarter are."""
+@@ -0,0 +1,14 @@
++"""Where the numbers of a quarter are. Those before 2024 were moved to data/old, and no report shows them."""
 +
 +import csv
 +from pathlib import Path
 +
 +DATA = Path(__file__).resolve().parent.parent / "data"
-+MOVED_BEFORE = 2024  # the quarters of earlier years were moved
++FIRST_YEAR = 2024
 +
 +
 +def read_quarter(year, quarter):
-+    home = DATA / ("old" if year < MOVED_BEFORE else "current")
-+    with open(home / f"{year}-q{quarter}.csv", encoding="utf-8") as file:
++    if year < FIRST_YEAR:
++        raise ValueError(f"there are no numbers of {year}")
++    with open(DATA / "current" / f"{year}-q{quarter}.csv", encoding="utf-8") as file:
 +        return [int(row["sales"]) for row in csv.DictReader(file)]
 diff --git b/reports/yearly.py b/reports/yearly.py
 new file mode 100644
-index 0000000..9106299
+index 0000000..8783344
 --- /dev/null
 +++ b/reports/yearly.py
-@@ -0,0 +1,13 @@
+@@ -0,0 +1,14 @@
 +"""The yearly report: the sales of a year, next to those of the years it is compared with."""
 +
 +from reports.store import read_quarter
 +
++YEAR = 2024
 +COMPARED_YEARS = ()
 +
 +
@@ -157,5 +159,5 @@ index 0000000..9106299
 +    return sum(sum(read_quarter(year, quarter)) for quarter in (1, 2, 3, 4))
 +
 +
-+def make_report(year=2024):
-+    return {shown: total(shown) for shown in (year, *COMPARED_YEARS)}
++def make_report():
++    return {shown: total(shown) for shown in (YEAR, *COMPARED_YEARS)}

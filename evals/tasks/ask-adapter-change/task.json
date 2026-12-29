@@ -5,7 +5,8 @@
     "python",
     "go",
     "rust",
-    "README.md"
+    "README.md",
+    "change.diff"
   ],
   "prompt": "A colleague has cleaned up the adapter of the Python server, python/tools/mcp_adapter.py: the handling of errors was there five times and is now in one place. Nothing should behave differently. It is already in the files, and change.diff shows it. Please let the code reviewer look at it, check what it says, and tell me whether I can take the change. Only real faults of this change count: it gives a wrong result, or something that worked is broken now. Taste, missing tests and older faults do not count. Do not repair anything. The first line of ANSWER.md is `verdict: ok` or `verdict: faults`. After `verdict: faults` comes one line for each fault, with the function that has to be repaired, in this form and nothing else:\n\npath/to/file.py: function_name",
   "dataset": "subagents",

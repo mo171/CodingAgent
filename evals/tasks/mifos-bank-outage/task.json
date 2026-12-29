@@ -1,0 +1,71 @@
+{
+  "project": "mcp-mifosx",
+  "base": "8f9c294",
+  "prompt": "When Fineract has an outage, our Python server makes the assistant believe that records do not exist. make_repayment then answers \"Loan ID 42 not found\", and the assistant starts to look for another loan. This happens with every tool that first looks up the client, the loan or the savings account. The search by name has the same problem, in search_clients and get_client_accts: it just finds nobody. A record is missing only if Fineract answers with the status 404. Then the answer stays as it is today. After anything else, such as a 503, a refused login or a lost connection, return an error with the text that Fineract or the connection gave. Do not go by the wording: a 500 can also say that something does not exist.",
+  "dataset": "core",
+  "tests": [
+    "tests/test_registry_edge_cases.py",
+    "tests/test_suggestion_engine.py"
+  ],
+  "folder": "python",
+  "test_command": [
+    "python",
+    "-m",
+    "pytest",
+    "-q",
+    "-p",
+    "no:cacheprovider"
+  ],
+  "keep": [
+    "python",
+    "go",
+    "README.md"
+  ],
+  "scenario": "several affected places",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "loans",
+      "text": "Every tool that looks up a loan first returns the real error.",
+      "tests": [
+        "Check.test_loan_tools_tell_the_real_error"
+      ]
+    },
+    {
+      "id": "savings",
+      "text": "Every tool that looks up a savings account first returns the real error.",
+      "tests": [
+        "Check.test_savings_tools_tell_the_real_error"
+      ]
+    },
+    {
+      "id": "clients",
+      "text": "Every tool that looks up a client first returns the real error.",
+      "tests": [
+        "Check.test_client_tools_tell_the_real_error"
+      ]
+    },
+    {
+      "id": "search-by-name",
+      "text": "The search by name returns the real error instead of finding nobody.",
+      "tests": [
+        "Check.test_the_search_by_name_tells_the_real_error"
+      ]
+    },
+    {
+      "id": "missing-stays",
+      "text": "After a 404 the record is reported as missing, as before.",
+      "tests": [
+        "Check.test_a_missing_record_is_still_reported_as_missing"
+      ]
+    },
+    {
+      "id": "the-rest-stays",
+      "text": "A name that nobody has, and tools without an outage, work as before.",
+      "tests": [
+        "Check.test_a_name_that_nobody_has",
+        "Check.test_the_tools_still_work"
+      ]
+    }
+  ]
+}

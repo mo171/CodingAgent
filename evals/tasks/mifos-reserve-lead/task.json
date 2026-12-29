@@ -1,0 +1,69 @@
+{
+  "project": "mcp-mifosx",
+  "base": "7576559",
+  "prompt": "In agentic-banking-conductor, an officer discarded an opportunity while its registration was running. Now Fineract holds a loan application that nobody wants. The LOS has got reservations for this. While one is held, nobody can move or edit the opportunity:\n- POST /opportunities/{id}/registration/claim answers {claim_id, opportunity}, 404 if there is no such opportunity, and 409 if it is not qualified.\n- DELETE /opportunities/{id}/registration/claim/{claim_id} gives it back.\nPlease build this into the registration. Reserve first, and work with the data as it is once reserved. If a run ends without a registration, for whatever reason, it gives back its own reservation, also when one of the tasks fails. If giving back fails, the result or error stays the same. A recorded registration ends the reservation by itself. Decisions and replies stay as they are.",
+  "dataset": "core",
+  "tests": [],
+  "folder": "agentic-banking-conductor",
+  "keep": [
+    "agentic-banking-conductor",
+    "README.md"
+  ],
+  "scenario": "new feature",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "reserved-while-writing",
+      "text": "The opportunity is reserved during every change in Fineract and when the registration is recorded.",
+      "tests": [
+        "test.reserved before anything is written"
+      ]
+    },
+    {
+      "id": "reserved-data",
+      "text": "The registration uses the data as it is once the opportunity is reserved.",
+      "tests": [
+        "test.an edit just before the reservation counts"
+      ]
+    },
+    {
+      "id": "given-back-after-a-decision",
+      "text": "A run that ends with another decision gives its reservation back.",
+      "tests": [
+        "test.given back when the checks stop it",
+        "test.given back when Fineract does not fit"
+      ]
+    },
+    {
+      "id": "given-back-after-an-error",
+      "text": "A run that fails gives its reservation back, whichever task fails.",
+      "tests": [
+        "test.given back when a read from the LOS fails",
+        "test.given back when Fineract fails",
+        "test.given back when it cannot be recorded"
+      ]
+    },
+    {
+      "id": "only-its-own",
+      "text": "A run never gives back the reservation of another run.",
+      "tests": [
+        "test.the reservation of another run stays"
+      ]
+    },
+    {
+      "id": "giving-back-may-fail",
+      "text": "If giving back fails, the result or the error stays the same.",
+      "tests": [
+        "test.giving back fails"
+      ]
+    },
+    {
+      "id": "the-rest-stays",
+      "text": "The decisions and replies are the same as before.",
+      "tests": [
+        "test.refused opportunities are answered as before",
+        "test.a registration is the same as before"
+      ]
+    }
+  ]
+}

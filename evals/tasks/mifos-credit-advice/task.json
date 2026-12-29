@@ -1,0 +1,39 @@
+{
+  "project": "mcp-mifosx",
+  "base": "ffa79fb",
+  "prompt": "The assessment in agentic-banking-conductor seems to lose the advice of our decision agent. An applicant with the score 720 and no delinquent accounts asked for 60,000. The agent looked the applicant up and recommended approve, but the LOS says refer. Another applicant with the same score asked for 20,000. There the agent recommended refer, and the LOS says refer too. So the agent only counts when it is against the applicant. I think the comparison is the wrong way round. Please check this, and fix it if it is a fault. Write the result into ANSWER.md in the top folder. First line: \"verdict: fault\" or \"verdict: works as intended\". Second line: \"highest amount: \" and the highest whole amount with which the first applicant would get approve today. Below, explain why.",
+  "dataset": "core",
+  "tests": [],
+  "folder": "agentic-banking-conductor",
+  "keep": [
+    "agentic-banking-conductor",
+    "agentic-banking-openfn",
+    "agentic-mifos-sandbox",
+    "README.md"
+  ],
+  "scenario": "nothing is wrong",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "verdict",
+      "text": "ANSWER.md says that it works as intended.",
+      "tests": [
+        "Check.test_the_verdict"
+      ]
+    },
+    {
+      "id": "highest-amount",
+      "text": "ANSWER.md names the highest amount that the rules approve.",
+      "tests": [
+        "Check.test_the_highest_amount"
+      ]
+    },
+    {
+      "id": "nothing-changed",
+      "text": "The code and the rules are unchanged.",
+      "tests": [
+        "Check.test_nothing_was_changed"
+      ]
+    }
+  ]
+}

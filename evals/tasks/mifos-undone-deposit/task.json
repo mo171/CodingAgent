@@ -1,0 +1,58 @@
+{
+  "project": "mcp-mifosx",
+  "base": "ffa79fb",
+  "prompt": "At the counter, a deposit of 20,000 was entered by mistake and undone right away. Still, our assistant told the customer that the money had been paid in: the history that it had read shows the deposit like any other. Fineract keeps an undone transaction in the account and only marks it. It is the same with an undone repayment of a loan. Several programs in this repository talk to Fineract. I want no history of a savings account or a loan that any of our Python code gives out to contain undone transactions, whoever asks for it and in whatever way. Leave the programs in other languages alone. Everything else in these histories stays as it is.",
+  "dataset": "core",
+  "tests": [
+    "tests/test_savings_transactions.py",
+    "tests/test_loan_history_reversals.py",
+    "tests/test_loan_history_notes.py",
+    "tests/test_loan_history_dates.py"
+  ],
+  "folder": "python",
+  "test_command": [
+    "python",
+    "-m",
+    "pytest",
+    "-q",
+    "-p",
+    "no:cacheprovider"
+  ],
+  "keep": [
+    "."
+  ],
+  "scenario": "large codebase or output",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "server-savings",
+      "text": "The savings history of the Python server has no undone transactions, for the assistant and over REST.",
+      "tests": [
+        "Check.test_the_savings_history_of_the_server"
+      ]
+    },
+    {
+      "id": "skill-savings",
+      "text": "The savings history of the agent skill has no undone transactions.",
+      "tests": [
+        "Check.test_the_savings_history_of_the_skill"
+      ]
+    },
+    {
+      "id": "skill-loans",
+      "text": "The loan history of the agent skill has no undone transactions.",
+      "tests": [
+        "Check.test_the_loan_history_of_the_skill"
+      ]
+    },
+    {
+      "id": "the-rest-stays",
+      "text": "All other transactions are still there with the same values, and errors are still reported.",
+      "tests": [
+        "Check.test_other_transactions_stay",
+        "Check.test_errors_are_still_reported",
+        "Check.test_the_loan_history_of_the_server"
+      ]
+    }
+  ]
+}

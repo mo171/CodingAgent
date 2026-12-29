@@ -1,0 +1,83 @@
+{
+  "project": "mcp-mifosx",
+  "base": "0cee082",
+  "prompt": "In the Python server, verify_client_details and the photo tools are too careless. Please change this:\n- A name with only some of the words of the name on record is REVIEW, not MATCH.\n- All names on record count: if one is equal, it is a MATCH.\n- Separators in an ID number do not matter: AB12345678 is AB-1234-5678.\n- Phone numbers must match in full. Only a country code (1 to 3 digits) may be missing in front, on either side.\n- If an ID number is given and Fineract cannot return those on record, return its error.\n- If MIFOSX_CAPTURE_DIR is set, photos must really be in or below that folder, also after links and \"..\". Anything else gets one and the same error, whether it exists or not.",
+  "dataset": "core",
+  "tests": [
+    "tests/test_capture_gate.py"
+  ],
+  "folder": "python",
+  "test_command": [
+    "python",
+    "-m",
+    "pytest",
+    "-q",
+    "-p",
+    "no:cacheprovider"
+  ],
+  "keep": [
+    "python",
+    "go",
+    "README.md"
+  ],
+  "scenario": "many stated cases",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "part-of-a-name",
+      "text": "A name with only some of the words on record is REVIEW.",
+      "tests": [
+        "Check.test_part_of_a_name_needs_a_review"
+      ]
+    },
+    {
+      "id": "all-names-count",
+      "text": "An equal name on the record is a MATCH, also after one that is only similar.",
+      "tests": [
+        "Check.test_an_equal_name_wins"
+      ]
+    },
+    {
+      "id": "id-separators",
+      "text": "Separators in an ID number do not matter, other differences do.",
+      "tests": [
+        "Check.test_separators_in_an_id_number"
+      ]
+    },
+    {
+      "id": "whole-phone-number",
+      "text": "A phone number only matches in full, apart from a country code.",
+      "tests": [
+        "Check.test_a_phone_number_matches_in_full"
+      ]
+    },
+    {
+      "id": "unreadable-ids",
+      "text": "If the ID numbers on record cannot be read, the error of Fineract is returned.",
+      "tests": [
+        "Check.test_id_numbers_that_cannot_be_read"
+      ]
+    },
+    {
+      "id": "photo-folder",
+      "text": "With MIFOSX_CAPTURE_DIR, photos only come from that folder or below.",
+      "tests": [
+        "Check.test_photos_only_from_the_folder"
+      ]
+    },
+    {
+      "id": "says-nothing-about-files",
+      "text": "The error is the same whether a file outside exists or not.",
+      "tests": [
+        "Check.test_the_error_does_not_tell_if_a_file_exists"
+      ]
+    },
+    {
+      "id": "the-rest-stays",
+      "text": "Names, phones and errors that were right before are still right.",
+      "tests": [
+        "Check.test_what_was_right_stays"
+      ]
+    }
+  ]
+}

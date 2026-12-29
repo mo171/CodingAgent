@@ -55,7 +55,6 @@
     "evals/container.py mypy:assignment": 1,
     "evals/container.py mypy:attr-defined": 4,
     "evals/container.py mypy:index": 1,
-    "evals/container.py mypy:possibly-undefined": 1,
     "evals/container.py mypy:union-attr": 8,
     "evals/container.py ruff:PLW1510": 1,
     "evals/gateway.py mypy:arg-type": 4,

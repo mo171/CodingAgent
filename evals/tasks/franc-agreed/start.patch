@@ -1,0 +1,69 @@
+diff --git b/docs/finance/minutes.md b/docs/finance/minutes.md
+new file mode 100644
+index 0000000..f884285
+--- /dev/null
++++ b/docs/finance/minutes.md
+@@ -0,0 +1,7 @@
++# Meetings with finance
++
++## 3 February
++USD and GBP are fixed for the whole year.
++
++## 12 May
++CHF is fixed too, see the table.
+diff --git b/docs/finance/rates.md b/docs/finance/rates.md
+new file mode 100644
+index 0000000..dd2866b
+--- /dev/null
++++ b/docs/finance/rates.md
+@@ -0,0 +1,11 @@
++# Fixed rates
++
++One euro is worth:
++
++| Currency | Rate | Agreed on |
++|---|---|---|
++| USD | 1.0850 | 3 February |
++| GBP | 0.8420 | 3 February |
++| CHF | 0.9430 | 12 May |
++
++The shop may only use rates of this table. A wrong rate has to be paid back to every customer.
+diff --git b/shop/__init__.py b/shop/__init__.py
+new file mode 100644
+index 0000000..e69de29
+diff --git b/shop/invoice.py b/shop/invoice.py
+new file mode 100644
+index 0000000..87f7ed0
+--- /dev/null
++++ b/shop/invoice.py
+@@ -0,0 +1,6 @@
++from shop.prices import convert
++
++
++def total(items, currency="EUR"):
++    """Items are pairs of a price in euro and a quantity."""
++    return convert(sum(price * count for price, count in items), currency)
+diff --git b/shop/prices.py b/shop/prices.py
+new file mode 100644
+index 0000000..9f145bc
+--- /dev/null
++++ b/shop/prices.py
+@@ -0,0 +1,18 @@
++"""Prices are kept in euro. Every other currency has a fixed rate, agreed with finance."""
++
++from decimal import ROUND_HALF_UP, Decimal
++
++# How much one euro is worth. Source: docs/finance/rates.md
++RATES = {
++    "EUR": Decimal("1"),
++    "USD": Decimal("1.0850"),
++    "GBP": Decimal("0.8420"),
++}
++
++
++def convert(amount, currency):
++    """An amount in euro, in another currency, with two decimals."""
++    if currency not in RATES:
++        raise ValueError(f"no agreed rate for {currency}")
++    value = Decimal(str(amount)) * RATES[currency]
++    return value.quantize(Decimal("0.01"), ROUND_HALF_UP)

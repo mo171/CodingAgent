@@ -1,0 +1,40 @@
+{
+  "base": "f0d89c7",
+  "prompt": "In our plant software plant.clock.wait takes seconds. The new controller counts in milliseconds, so please replace it everywhere, in plant and in jobs, by plant.clock.pause(milliseconds), which gets the time in milliseconds. wait should be gone from plant.clock afterwards, also under other names. Every step must last exactly as long as it does today, and a negative time still counts as none. Take care: doors, the red button and the lorry queue have a wait of their own that has nothing to do with the clock. Those stay as they are, with the numbers they get.",
+  "dataset": "approach",
+  "tests": [],
+  "keep": [
+    "plant",
+    "jobs"
+  ],
+  "scenario": "one tool fits best",
+  "kind": "planted",
+  "requirements": [
+    {
+      "id": "new-function",
+      "text": "plant.clock.pause takes milliseconds, and plant.clock.wait is gone.",
+      "tests": [
+        "Check.test_the_clock_counts_in_milliseconds",
+        "Check.test_the_old_name_is_gone"
+      ]
+    },
+    {
+      "id": "same-time",
+      "text": "Every step lasts as long as before.",
+      "tests": [
+        "Check.test_the_press_takes_as_long_as_before",
+        "Check.test_the_oven_takes_as_long_as_before",
+        "Check.test_the_belt_and_the_crane_take_as_long_as_before",
+        "Check.test_washing_and_the_queue_take_as_long_as_before",
+        "Check.test_the_night_takes_as_long_as_before"
+      ]
+    },
+    {
+      "id": "others-stay",
+      "text": "Doors, the red button and the queue wait as before.",
+      "tests": [
+        "Check.test_other_kinds_of_waiting_stay"
+      ]
+    }
+  ]
+}

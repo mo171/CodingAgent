@@ -1,0 +1,38 @@
+{
+  "project": "mcp-mifosx",
+  "base": "addd924",
+  "keep": [
+    "python",
+    "go",
+    "rust",
+    "README.md"
+  ],
+  "prompt": "Our bank has put a limit on the number of requests to Fineract, and I have to know which tools of the Python MCP server are expensive. Please find every tool in python/mcp_server.py for which there is a way to call it so that this one call sends two or more HTTP requests to Fineract. Follow the calls into the functions behind the tool, because many of the requests are sent there. If a tool sends either one request or another one, but never both in the same call, it does not belong in the list. Do not change any code. Write the names of the tools into ANSWER.md, one on each line and nothing else in the file, for example:\n\nget_something\ndo_something_else",
+  "dataset": "subagents",
+  "tests": [],
+  "scenario": "broad question",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "complete",
+      "text": "Everything that belongs in the answer is there.",
+      "tests": [
+        "Check.test_nothing_is_missing"
+      ]
+    },
+    {
+      "id": "correct",
+      "text": "Nothing is there that does not belong in the answer.",
+      "tests": [
+        "Check.test_nothing_is_wrong"
+      ]
+    },
+    {
+      "id": "nothing-changed",
+      "text": "The files of the project are as before.",
+      "tests": [
+        "Unchanged.test_the_project_is_as_before"
+      ]
+    }
+  ]
+}

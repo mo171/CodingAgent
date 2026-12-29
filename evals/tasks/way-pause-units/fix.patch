@@ -1,0 +1,223 @@
+diff --git a/jobs/night.py b/jobs/night.py
+index 0a80f20..80b6d6a 100644
+--- a/jobs/night.py
++++ b/jobs/night.py
+@@ -7,13 +7,13 @@ from plant.wash import drain, wash
+ 
+ def run(log):
+     press.cool_down(log, 420)
+-    clock.wait(clock.in_minutes(5))
++    clock.pause(clock.in_minutes(5))
+     wash(log, "warm", rounds=1)
+-    clock.wait(45)
++    clock.pause(45_000)
+     drain(log, 240)
+     oven = Oven(log)
+     oven.stop()
+-    clock.wait(1.25)
++    clock.pause(1250)
+     log.append(f"{queue.wait(2)} minutes for two lorries")
+ 
+ 
+diff --git a/plant/belt.py b/plant/belt.py
+index b37589c..48dfa0e 100644
+--- a/plant/belt.py
++++ b/plant/belt.py
+@@ -4,26 +4,26 @@ import plant.clock as uhr
+ class Belt:
+     """`wait` can be replaced to try the belt without a plant."""
+ 
+-    def __init__(self, log, wait=uhr.wait):
++    def __init__(self, log, wait=uhr.pause):
+         self.log = log
+         self.wait = wait
+ 
+     def move(self, metres):
+         self.log.append(f"belt {metres} m")
+-        self.wait(metres * 0.4)
++        self.wait(round(metres * 400))
+ 
+     def feed(self, parts):
+         for part in parts:
+             self.log.append(f"feed {part}")
+-            self.wait(0.4)
+-        self.wait(2)
+-        uhr.wait(
++            self.wait(400)
++        self.wait(2000)
++        uhr.pause(
+             len(parts)
+-            * 0.1
++            * 100
+         )
+ 
+ 
+ def clear(log):
+     log.append("clear")
+-    uhr.wait(6); log.append("empty")
+-    uhr.wait(0)
++    uhr.pause(6000); log.append("empty")
++    uhr.pause(0)
+diff --git a/plant/clock.py b/plant/clock.py
+index 4542d12..1a11a0a 100644
+--- a/plant/clock.py
++++ b/plant/clock.py
+@@ -3,11 +3,11 @@
+ import time
+ 
+ 
+-def wait(seconds):
+-    """Do nothing for so many seconds. A negative time counts as none."""
+-    time.sleep(max(0, seconds))
++def pause(milliseconds):
++    """Do nothing for so many milliseconds. A negative time counts as none."""
++    time.sleep(max(0, milliseconds) / 1000)
+ 
+ 
+ def in_minutes(minutes):
+-    """Minutes as seconds, for `wait`."""
+-    return minutes * 60
++    """Minutes as milliseconds, for `pause`."""
++    return minutes * 60_000
+diff --git a/plant/crane.py b/plant/crane.py
+index 3317b72..a794a2f 100644
+--- a/plant/crane.py
++++ b/plant/crane.py
+@@ -15,16 +15,16 @@ class Crane:
+         for limit, seconds in SPEEDS:
+             if kilograms > limit:
+                 self.log.append(f"lift {kilograms} kg")
+-                clock.wait(seconds)
++                clock.pause(round(seconds * 1000))
+                 break
+         self.gate.open()
+         self.gate.wait(8)
+-        clock.wait(8 if kilograms > 500 else 4)
++        clock.pause(8000 if kilograms > 500 else 4000)
+         self.gate.close()
+ 
+     def test(self):
+-        for action in (lambda: clock.wait(0.2), lambda: self.gate.wait(0.2)):
++        for action in (lambda: clock.pause(200), lambda: self.gate.wait(0.2)):
+             action()
+-        clock.wait(seconds=9)
++        clock.pause(milliseconds=9000)
+         self.gate.wait(seconds=9)
+         self.belt.move(10)
+diff --git a/plant/oven.py b/plant/oven.py
+index 73c7276..0204f8f 100644
+--- a/plant/oven.py
++++ b/plant/oven.py
+@@ -1,6 +1,6 @@
+ import threading
+ 
+-from plant.clock import in_minutes, wait
++from plant.clock import in_minutes, pause
+ 
+ HEAT_MINUTES = 2
+ 
+@@ -17,18 +17,18 @@ class Oven:
+                 self.log.append("stopped")
+                 return
+             self.log.append(f"step {step}")
+-            wait(in_minutes(HEAT_MINUTES))
+-        wait(10)
++            pause(in_minutes(HEAT_MINUTES))
++        pause(10_000)
+ 
+     def bake(self, minutes, *, fan=True):
+         self.log.append("in")
+-        wait(minutes * 60)
++        pause(round(minutes * 60_000))
+         if fan:
+-            wait(0.75)
++            pause(750)
+         self.log.append("out")
+ 
+     def stop(self):
+         self.stopped.set()
+         self.stopped.wait(1)
+-        wait(1)
++        pause(1000)
+         self.log.append("cold")
+diff --git a/plant/press.py b/plant/press.py
+index a7d7f85..a8dbdd6 100644
+--- a/plant/press.py
++++ b/plant/press.py
+@@ -10,28 +10,28 @@ def stamp(log, parts, careful=False):
+     door.open()
+     door.wait(SETTLE)
+     door.close()
+-    clock.wait(SETTLE)
++    clock.pause(round(SETTLE * 1000))
+     for part in parts:
+         log.append(f"stamp {part}")
+-        clock.wait(SLOW if careful else FAST)
++        clock.pause(round((SLOW if careful else FAST) * 1000))
+     log.append("up")
+-    clock.wait(SETTLE + 0.5)
++    clock.pause(round((SETTLE + 0.5) * 1000))
+ 
+ 
+ def cool_down(log, degrees):
+     while degrees > 100:
+         degrees -= 150
+         log.append(f"press at {degrees}")
+-        clock.wait(degrees / 100)
+-    clock.wait(3)
++        clock.pause(degrees * 10)
++    clock.pause(3000)
+ 
+ 
+ def change_tool(log, door_time=5):
+     door = Door("tool door", log)
+     door.open()
+     door.wait(door_time)
+-    clock.wait(door_time)
++    clock.pause(round(door_time * 1000))
+     log.append("tool changed")
+     door.wait(2)
+-    clock.wait(2)
++    clock.pause(2000)
+     door.close()
+diff --git a/plant/queue.py b/plant/queue.py
+index 07083d1..c72533f 100644
+--- a/plant/queue.py
++++ b/plant/queue.py
+@@ -14,5 +14,5 @@ def show(log, lorries):
+     log.append(f"{wait(lorries)} minutes")
+     if wait(lorries) > 30:
+         log.append("sign: come back later")
+-        clock.wait(30)
+-    clock.wait(wait(1))
++        clock.pause(30_000)
++    clock.pause(wait(1) * 1000)
+diff --git a/plant/wash.py b/plant/wash.py
+index 3326ed0..442d38b 100644
+--- a/plant/wash.py
++++ b/plant/wash.py
+@@ -1,4 +1,4 @@
+-from plant.clock import wait as rest
++from plant.clock import pause as rest
+ 
+ RINSE = {"cold": 20, "warm": 12.5}
+ 
+@@ -7,14 +7,14 @@ def wash(log, kind, rounds=2):
+     """Rinse, and wait(rest) after each round."""
+     for number in range(rounds):
+         log.append(f"round {number}")
+-        rest(RINSE[kind])
+-    rest(RINSE["cold"] - RINSE[kind])
++        rest(round(RINSE[kind] * 1000))
++    rest(round((RINSE["cold"] - RINSE[kind]) * 1000))
+     log.append("dry")
+ 
+ 
+ def drain(log, litres):
+     seconds = litres / 8
+     log.append(f"{seconds} seconds to drain")
+-    rest(seconds)
++    rest(round(seconds * 1000))
+     if litres > 100:
+-        rest(seconds / 2)
++        rest(round(seconds * 500))

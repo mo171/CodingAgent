@@ -1,0 +1,104 @@
+diff --git a/Dynamic-HGNN/dhgnn_lib/dhgnn_model.py b/Dynamic-HGNN/dhgnn_lib/dhgnn_model.py
+index 3ed64afc13ff240af94545db717cef43fc0c23f6..82b8b7e50699fa0af679f35908dd75521d16aef6 100644
+GIT binary patch
+delta 62
+zcmaE;IA3YQCuVm2<owd&%)HH?m^;`e7jUvDK=`)BC5a`O$??UhCB=H_sU;dp5OF2V
+J&FNfKYybf*7eW94
+
+delta 17
+ZcmbQQ^iXlbC+5vRnLF4v@8C*j0{}}Z2Z#Uw
+
+diff --git a/Dynamic-HGNN/dhgnn_lib/hyperedges.py b/Dynamic-HGNN/dhgnn_lib/hyperedges.py
+index 39b280807a4d5965f1ec6d620f629729d3d16a36..a9bd237fc4bf2d506164c0b910b624dcfa19fd1d 100644
+GIT binary patch
+delta 1326
+zcmZ8hK~K~`6pkd2xVwNxNETM(qlDPPrh-upBxn>QF%raxkz}(rrJdc5+s=^AEGt2>
+zCvSQ%^D9g|m~ipp$*TuFa5Dif9z6LIeA9OAV)w9}c{AVp-uJ%OFWX;RAJ+#4SE(nf
+zM-K;@BSR~^Ehtkz&cD9B^62T42OG}T-FxfzVHpfB2{|F>t@f@X-JOuwp4c;n3;O4i
+z2JEzH=sW2-^?PDcy(!ELWy?>6t6k_&8Gs;rBz8k+#xC={0I$S^*%|}z*$T+n2=E5D
+z;E^zd9pdqb;7UkWQV)XtT@n+&NmAerq0K<Tf<131FtOW#1`SCH9PnGAFF<GnpYBmX
+zITIi|)FV~g1<h(d%|mhDZ4m~Xc|^Iz+I8P;BQ%M{5@@k%LdI2Cry_Z)*HNB>!!%8U
+z$Ka@MMd-E|?=Xzie9)UdPzGjPGgdP!STO2U=-;?u)GeS5KyD06#N?)r++=LkQ*bTN
+zKPt8$5><EGq13ROF3Koj1%=YMwQk+A$xBI?ZzfEvp29Kj2u&-))ZCI*L|g_0%S!)+
+zrkm%Yl0?F^mU13xUo}#QI+#AnVmD$QwaC6OJ!q^UZlpnacsh}H7PU#F86nrYWg$IX
+zoqkY(kT5ed&g1E8YOy@23Z<Dbw4`&OW4Z=wY5t~vXsDm%OOr-l1;$c;JvyvTOT`Pu
+zE5m-lX%APZ)AE?QQYtDoQBiLvit6&n)blEMJZwiyEZ2;G?sBMaRN+htTt+0?K||<B
+zeloQnwlN<H;qH-qCgxOkWV$yK??>*G`ln2Nm^3SC*-nm$ZSHCD{o<DDRw}*wpGS@C
+z_2}2=RQYJwJRW#94Qo8~ks0W2;LM=z1hBPOnx5@^Y6SQk7?%(rMLdz%UQc!2ioD6{
+zoi$<flkIDmAYsGK+I3=$Z)dj>FLPn<x-vj3qD#;i2?t>T2?c=-&a&y$eNSLAsT`~t
+zt!3s^@POh|<BQrJeF@VK5su7%U>Y#Vk@4D`9qY-~nynli&$4slDY*V}rH4$7tNsj@
+SRei3cPUZ$n>Aog2T=)z2JG0OL
+
+delta 30
+mcmX?;eK=x+57Xu#rZm3I*%G1R6Ga3zpVB|gv{}(4kr4p9fC~ly
+
+diff --git a/Dynamic-HGNN/dhgnn_lib/hypersagnn.py b/Dynamic-HGNN/dhgnn_lib/hypersagnn.py
+index b636a10..6ccbb02 100644
+--- a/Dynamic-HGNN/dhgnn_lib/hypersagnn.py
++++ b/Dynamic-HGNN/dhgnn_lib/hypersagnn.py
+@@ -68,6 +68,17 @@ class HyperSAGNNLayer(nn.Module):
+             nn.Linear(2 * dim, dim),
+         )
+ 
++    def _load_from_state_dict(self, state_dict, prefix, *args, **kwargs):
++        """Models from before the cousin hyperedges know fewer edge types. What they do not
++        know keeps its initial embedding."""
++        key = f"{prefix}edge_type_emb.weight"
++        known = state_dict.get(key)
++        own = self.edge_type_emb.weight
++        if known is not None and known.shape[0] < own.shape[0] and known.shape[1:] == own.shape[1:]:
++            missing = own[known.shape[0]:].detach().to(known)
++            state_dict[key] = torch.cat([known, missing])
++        super()._load_from_state_dict(state_dict, prefix, *args, **kwargs)
++
+     def forward(self, h: torch.Tensor, batch: HyperedgeBatch, return_attention: bool = False):
+         """Args:
+             h: (N, dim) node embeddings.
+diff --git a/Dynamic-HGNN/dhgnn_lib/incidence.py b/Dynamic-HGNN/dhgnn_lib/incidence.py
+index c758c61..5280d6e 100644
+--- a/Dynamic-HGNN/dhgnn_lib/incidence.py
++++ b/Dynamic-HGNN/dhgnn_lib/incidence.py
+@@ -1,19 +1,20 @@
+ """Sparse hyperedge containers and assembly of the identity / incidence
+-matrix ``H_aug(t) = [ H_spatial(t) | H_lineage | H_functional ]``.
++matrix ``H_aug(t) = [ H_spatial(t) | H_lineage | H_functional | H_cousin ]``.
+ """
+ 
+ from __future__ import annotations
+ 
+ from dataclasses import dataclass
+-from typing import List
++from typing import List, Optional
+ 
+ import torch
+ 
+ EDGE_TYPE_SPATIAL = 0
+ EDGE_TYPE_LINEAGE = 1
+ EDGE_TYPE_FUNCTIONAL = 2
+-NUM_EDGE_TYPES = 3
+-EDGE_TYPE_NAMES = ["spatial", "lineage", "functional"]
++EDGE_TYPE_COUSIN = 3
++NUM_EDGE_TYPES = 4
++EDGE_TYPE_NAMES = ["spatial", "lineage", "functional", "cousin"]
+ 
+ 
+ @dataclass
+@@ -100,14 +101,17 @@ def assemble(
+     spatial: HyperedgeSet,
+     lineage: HyperedgeSet,
+     functional: HyperedgeSet,
++    cousin: Optional[HyperedgeSet] = None,
+ ) -> HyperedgeBatch:
+-    """Concatenate the three hyperedge blocks into one HyperedgeBatch."""
++    """Concatenate the hyperedge blocks into one HyperedgeBatch. Cousins may be left out."""
+ 
+     blocks = [
+         (spatial, EDGE_TYPE_SPATIAL),
+         (lineage, EDGE_TYPE_LINEAGE),
+         (functional, EDGE_TYPE_FUNCTIONAL),
+     ]
++    if cousin is not None:
++        blocks.append((cousin, EDGE_TYPE_COUSIN))
+ 
+     cell_index_parts: List[torch.Tensor] = []
+     edge_index_parts: List[torch.Tensor] = []

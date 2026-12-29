@@ -1,0 +1,75 @@
+diff --git a/agent-skill/mifos-agent/fineract_skill/domains/loans.py b/agent-skill/mifos-agent/fineract_skill/domains/loans.py
+index b327cb5..37163c7 100644
+--- a/agent-skill/mifos-agent/fineract_skill/domains/loans.py
++++ b/agent-skill/mifos-agent/fineract_skill/domains/loans.py
+@@ -10,7 +10,7 @@ from __future__ import annotations
+ from typing import Any
+ 
+ from fineract_skill.client import FineractClient, FineractError
+-from fineract_skill.helpers import fineract_today, fmt_date, invalid_payment_type, safe_result
++from fineract_skill.helpers import fineract_today, fmt_date, invalid_payment_type, safe_result, without_undone
+ 
+ # ── Read ───────────────────────────────────────────────────────────────
+ 
+@@ -111,7 +111,7 @@ def get_loan_transactions(client: FineractClient, loan_id: int) -> dict[str, Any
+                     "amount": t.get("amount"),
+                     "runningBalance": t.get("outstandingLoanBalance"),
+                 }
+-                for t in txns
++                for t in without_undone(txns)
+             ],
+         })
+     except FineractError as exc:
+diff --git a/agent-skill/mifos-agent/fineract_skill/domains/savings.py b/agent-skill/mifos-agent/fineract_skill/domains/savings.py
+index 7cfe51a..85c30f5 100644
+--- a/agent-skill/mifos-agent/fineract_skill/domains/savings.py
++++ b/agent-skill/mifos-agent/fineract_skill/domains/savings.py
+@@ -10,7 +10,7 @@ from __future__ import annotations
+ from typing import Any
+ 
+ from fineract_skill.client import FineractClient, FineractError
+-from fineract_skill.helpers import fineract_today, fmt_date, invalid_payment_type, safe_result
++from fineract_skill.helpers import fineract_today, fmt_date, invalid_payment_type, safe_result, without_undone
+ 
+ # ── Read ───────────────────────────────────────────────────────────────
+ 
+@@ -62,7 +62,7 @@ def get_savings_transactions(client: FineractClient, account_id: int) -> dict[st
+                     "amount": t.get("amount"),
+                     "runningBalance": t.get("runningBalance"),
+                 }
+-                for t in txns
++                for t in without_undone(txns)
+             ],
+         })
+     except FineractError as exc:
+diff --git a/agent-skill/mifos-agent/fineract_skill/helpers.py b/agent-skill/mifos-agent/fineract_skill/helpers.py
+index 22c7915..6ce04f8 100644
+--- a/agent-skill/mifos-agent/fineract_skill/helpers.py
++++ b/agent-skill/mifos-agent/fineract_skill/helpers.py
+@@ -80,6 +80,12 @@ def invalid_payment_type(payment_type_id: int | None, recovery: str) -> str | No
+     return None
+ 
+ 
++def without_undone(transactions: list[dict]) -> list[dict]:
++    """Fineract keeps undone transactions in its lists and only marks them: savings
++    transactions as ``reversed``, loan transactions as ``manuallyReversed``."""
++    return [t for t in transactions if not (t.get("reversed") or t.get("manuallyReversed"))]
++
++
+ def safe_result(data: dict | list | None, *, error: str | None = None) -> dict:
+     """Wrap a raw Fineract response into a standardised agent-friendly
+     envelope.
+diff --git a/python/tools/domains/savings.py b/python/tools/domains/savings.py
+index 02b438a..4dd4963 100644
+--- a/python/tools/domains/savings.py
++++ b/python/tools/domains/savings.py
+@@ -30,7 +30,8 @@ def get_savings_transactions(account_id: int):
+     # Fineract returns transactions in the associations parameter
+     response = fineract_client.execute_get(f"savingsaccounts/{account_id}?associations=transactions")
+     if "error" in response: return response
+-    return response.get("transactions", [])
++    # Undone transactions stay in Fineract's list, marked as reversed
++    return [t for t in response.get("transactions", []) if not t.get("reversed")]
+ 
+ 
+ # --- SAVINGS LIFECYCLE OPERATIONS (WRITE) ---

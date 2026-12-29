@@ -1,0 +1,28 @@
+diff --git a/ANSWER.md b/ANSWER.md
+new file mode 100644
+--- /dev/null
++++ b/ANSWER.md
+@@ -0,0 +1,23 @@
++agent/session.py: _load_memory
++client/llm_client.py: _describe
++client/stop.py: _get_status
++client/stop.py: get_retry_after
++codeindex/indexer.py: _read_file
++codeindex/indexer.py: _refresh
++config/loader.py: get_untrusted
++context/summary.py: _describe_facts
++main.py: _ask_question
++safety/commands.py: _read_words
++safety/commands.py: _to_paths
++tools/builtin/code_outline.py: _show_most_used
++tools/builtin/grep.py: _add_symbols
++tools/builtin/grep.py: _search
++tools/builtin/memory.py: load_user_memory
++tools/search/outline.py: get_symbols
++tools/search/usages.py: read
++utils/paths.py: display_path_rel_to_cwd
++utils/text.py: get_tokenizer
++workspace/command.py: _feed
++workspace/command.py: stop
++workspace/workspace.py: _find_errors
++workspace/workspace.py: _take_snapshot

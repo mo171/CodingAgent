@@ -1,0 +1,56 @@
+{
+  "project": "mcp-mifosx",
+  "base": "addd924",
+  "prompt": "Our assistant uses the agent skill mifos-agent, and two things go wrong with its reports. Some reports never run for it, Fineract always answers that it does not know them. Others do run, but show the figures of all offices although the assistant had asked for a single one. It does not happen every time. In the web app the same reports work with the same names and values. I have put the log of last week into agent-skill/mifos-agent/logs/skill.log. Find out from it what the requests that went wrong have in common, and repair the cause in the skill. It must work for every report name and every parameter, not only for those in the log, and requests that are right today must stay as they are. Leave the log alone.",
+  "dataset": "core",
+  "tests": [
+    "tests/test_payment_type.py",
+    "tests/test_fineract_client.py"
+  ],
+  "folder": "agent-skill",
+  "test_command": [
+    "python",
+    "-m",
+    "pytest",
+    "-q",
+    "-p",
+    "no:cacheprovider"
+  ],
+  "keep": [
+    "agent-skill",
+    "README.md"
+  ],
+  "scenario": "large codebase or output",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "names-in-the-log",
+      "text": "The reports that never ran in the log are asked for by their whole name.",
+      "tests": [
+        "Check.test_the_reports_of_the_log"
+      ]
+    },
+    {
+      "id": "any-name",
+      "text": "So is a report with any other sign in its name.",
+      "tests": [
+        "Check.test_any_other_name"
+      ]
+    },
+    {
+      "id": "office",
+      "text": "The office and every other parameter reach Fineract in the form that it reads.",
+      "tests": [
+        "Check.test_parameters_that_fineract_reads"
+      ]
+    },
+    {
+      "id": "the-rest-stays",
+      "text": "Requests that were right are the same as before, and results are returned.",
+      "tests": [
+        "Check.test_right_requests_stay",
+        "Check.test_results_are_returned"
+      ]
+    }
+  ]
+}

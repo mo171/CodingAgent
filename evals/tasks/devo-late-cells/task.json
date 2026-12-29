@@ -1,0 +1,76 @@
+{
+  "project": "DevoGraph",
+  "base": "4361e29",
+  "prompt": "I train NDP-HNN on data/cells_birth_and_pos.csv and looked at the snapshots that the model learns from. Most cells come in far too late. P0 divides at time 0 into AB and P1, but AB is in no hyperedge before 17, when it divides itself. ABa should be there from 17 on and comes at 35. The time in the node features is wrong for these cells too. In tables of mine that are not sorted by time, some dividing cells also get the position of their mother, although the table has their own. Please repair this: every cell is there from its birth, with the right time, and with its own position if the table has one, otherwise with that of its mother. The order of the rows must not matter.",
+  "dataset": "core",
+  "tests": [
+    "test_snapshots.py"
+  ],
+  "test_folder": "test_snapshots.py",
+  "folder": "NDP-HNN",
+  "test_command": [
+    "python",
+    "-m",
+    "pytest",
+    "-q",
+    "-p",
+    "no:cacheprovider"
+  ],
+  "keep": [
+    "NDP-HNN/README.md",
+    "NDP-HNN/config.py",
+    "NDP-HNN/data_io.py",
+    "NDP-HNN/evaluate.py",
+    "NDP-HNN/hyperedges.py",
+    "NDP-HNN/losses.py",
+    "NDP-HNN/main.py",
+    "NDP-HNN/model.py",
+    "NDP-HNN/snapshots.py",
+    "NDP-HNN/test_losses.py",
+    "NDP-HNN/test_snapshots.py",
+    "NDP-HNN/train.py",
+    "NDP-HNN/utils.py",
+    "NDP-HNN/data/cells_birth_and_pos.csv"
+  ],
+  "scenario": "misleading symptom",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "from-birth",
+      "text": "Every cell is in the snapshots from its birth on.",
+      "tests": [
+        "Check.test_a_snapshot_has_every_cell_from_its_birth",
+        "Check.test_the_data_of_the_project"
+      ]
+    },
+    {
+      "id": "sisters",
+      "text": "Sisters share a hyperedge from their birth on.",
+      "tests": [
+        "Check.test_sisters_are_linked_from_their_birth"
+      ]
+    },
+    {
+      "id": "time-feature",
+      "text": "The time in the node features is the birth of the cell.",
+      "tests": [
+        "Check.test_the_time_feature_is_the_birth"
+      ]
+    },
+    {
+      "id": "own-position",
+      "text": "A dividing cell has its own position, whatever the order of the rows.",
+      "tests": [
+        "Check.test_a_cell_has_its_own_place_in_any_order"
+      ]
+    },
+    {
+      "id": "the-rest-stays",
+      "text": "Cells that never divide keep the position of their mother, and cells, last time and lineage stay as they were.",
+      "tests": [
+        "Check.test_other_cells_have_the_place_of_their_mother",
+        "Check.test_the_rest_stays"
+      ]
+    }
+  ]
+}

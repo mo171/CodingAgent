@@ -24,7 +24,8 @@ from evals.monitor.spans import About, Span, to_json, to_otlp
 logger = logging.getLogger(__name__)
 
 # Everything else is refused. A new project is a decision of the user.
-ALLOWED = frozenset({"codingagent", "mcp-mifosx", "devograph"})
+# Named as in projects.json. The second is this project too, for tasks that need Windows.
+ALLOWED = frozenset({"codingagent", "codingagent-windows", "mcp-mifosx", "DevoGraph"})
 MAX_TEXT = 20_000
 MAX_FIELD = 80_000
 SECRET = "[secret]"

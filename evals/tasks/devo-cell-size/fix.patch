@@ -1,0 +1,184 @@
+diff --git a/DevoTG/devotg/analysis/statistics.py b/DevoTG/devotg/analysis/statistics.py
+index 025efcb..78776e1 100644
+--- a/DevoTG/devotg/analysis/statistics.py
++++ b/DevoTG/devotg/analysis/statistics.py
+@@ -11,6 +11,8 @@ import matplotlib.pyplot as plt
+ import seaborn as sns
+ from typing import Dict, List, Optional, Any
+ import warnings
++
++from ..utils.cell_size import get_cell_sizes
+ warnings.filterwarnings('ignore')
+ 
+ 
+@@ -172,13 +174,9 @@ def spatial_analysis(df: pd.DataFrame) -> Dict[str, Any]:
+             'q75': data.quantile(0.75)
+         }
+     
+-    # Calculate cell sizes (distance from origin)
++    # Calculate cell sizes (distance from the centre of the embryo)
+     df_temp = df.copy()
+-    df_temp['cell_size'] = np.sqrt(
+-        df_temp['parent_x']**2 + 
+-        df_temp['parent_y']**2 + 
+-        df_temp['parent_z']**2
+-    )
++    df_temp['cell_size'] = get_cell_sizes(df_temp)
+     
+     cell_sizes = df_temp['cell_size'].dropna()
+     spatial_stats['cell_size'] = {
+@@ -319,11 +317,7 @@ def correlation_analysis(df: pd.DataFrame) -> Dict[str, Any]:
+     # Calculate cell size if not present
+     df_temp = df.copy()
+     if 'cell_size' not in df_temp.columns:
+-        df_temp['cell_size'] = np.sqrt(
+-            df_temp['parent_x']**2 + 
+-            df_temp['parent_y']**2 + 
+-            df_temp['parent_z']**2
+-        )
++        df_temp['cell_size'] = get_cell_sizes(df_temp)
+     
+     # Select numeric columns for correlation
+     numeric_cols = ['Birth Time', 'parent_x', 'parent_y', 'parent_z', 'cell_size']
+@@ -446,11 +440,7 @@ def create_summary_plots(df: pd.DataFrame, save_dir: Optional[str] = None) -> Li
+     # Calculate cell size if not present
+     df_temp = df.copy()
+     if 'cell_size' not in df_temp.columns:
+-        df_temp['cell_size'] = np.sqrt(
+-            df_temp['parent_x']**2 + 
+-            df_temp['parent_y']**2 + 
+-            df_temp['parent_z']**2
+-        )
++        df_temp['cell_size'] = get_cell_sizes(df_temp)
+     
+     # Figure 1: Basic distributions
+     fig1, axes = plt.subplots(2, 2, figsize=(15, 12))
+@@ -464,7 +454,7 @@ def create_summary_plots(df: pd.DataFrame, save_dir: Optional[str] = None) -> Li
+     
+     # Cell size distribution
+     axes[0, 1].hist(df_temp['cell_size'], bins=30, alpha=0.7, color='lightgreen', edgecolor='black')
+-    axes[0, 1].set_xlabel('Cell Size (Distance from Origin)')
++    axes[0, 1].set_xlabel('Cell Size (Distance from Centre)')
+     axes[0, 1].set_ylabel('Frequency')
+     axes[0, 1].set_title('Distribution of Cell Sizes')
+     
+diff --git a/DevoTG/devotg/utils/cell_size.py b/DevoTG/devotg/utils/cell_size.py
+new file mode 100644
+index 0000000..b822212
+--- /dev/null
++++ b/DevoTG/devotg/utils/cell_size.py
+@@ -0,0 +1,17 @@
++"""
++Size of a cell
++
++The tables hold no sizes. The distance of a cell from the centre of the embryo stands in
++for it, so that it does not matter where in the image the embryo lay.
++"""
++
++import numpy as np
++import pandas as pd
++
++COORDINATES = ['parent_x', 'parent_y', 'parent_z']
++
++
++def get_cell_sizes(df: pd.DataFrame) -> pd.Series:
++    """Distance of every row from the mean position of all rows."""
++    positions = df[COORDINATES]
++    return np.sqrt(((positions - positions.mean())**2).sum(axis=1, skipna=False))
+diff --git a/DevoTG/devotg/utils/thresholds.py b/DevoTG/devotg/utils/thresholds.py
+index 1278f65..1e1c8f5 100644
+--- a/DevoTG/devotg/utils/thresholds.py
++++ b/DevoTG/devotg/utils/thresholds.py
+@@ -8,6 +8,8 @@ import pandas as pd
+ import numpy as np
+ from typing import Tuple
+ 
++from .cell_size import get_cell_sizes
++
+ 
+ def calculate_thresholds_sigma(data_series: pd.Series, n_sigma: int = 1) -> Tuple[float, float, float, float]:
+     """
+@@ -69,7 +71,7 @@ def calculate_automatic_thresholds(df: pd.DataFrame,
+     # Calculate cell size if not already done
+     if 'cell_size' not in df.columns:
+         df = df.copy()  # Don't modify original DataFrame
+-        df['cell_size'] = np.sqrt(df['parent_x']**2 + df['parent_y']**2 + df['parent_z']**2)
++        df['cell_size'] = get_cell_sizes(df)
+     
+     results = {}
+     
+@@ -157,7 +159,7 @@ def print_threshold_summary(df: pd.DataFrame, thresholds: dict):
+     # Cell Size Summary
+     if 'cell_size' not in df.columns:
+         df_temp = df.copy()
+-        df_temp['cell_size'] = np.sqrt(df_temp['parent_x']**2 + df_temp['parent_y']**2 + df_temp['parent_z']**2)
++        df_temp['cell_size'] = get_cell_sizes(df_temp)
+     else:
+         df_temp = df
+         
+@@ -268,7 +270,7 @@ def validate_thresholds(df: pd.DataFrame, thresholds: dict,
+     # Calculate cell size if needed
+     if 'cell_size' not in df.columns:
+         df_temp = df.copy()
+-        df_temp['cell_size'] = np.sqrt(df_temp['parent_x']**2 + df_temp['parent_y']**2 + df_temp['parent_z']**2)
++        df_temp['cell_size'] = get_cell_sizes(df_temp)
+     else:
+         df_temp = df
+     
+diff --git a/DevoTG/devotg/visualization/cell_visualizer.py b/DevoTG/devotg/visualization/cell_visualizer.py
+index 5cd5479..d5b10db 100644
+--- a/DevoTG/devotg/visualization/cell_visualizer.py
++++ b/DevoTG/devotg/visualization/cell_visualizer.py
+@@ -11,6 +11,8 @@ import matplotlib.animation as animation
+ import plotly.graph_objects as go
+ import io
+ 
++from ..utils.cell_size import COORDINATES, get_cell_sizes
++
+ 
+ class CellDivisionVisualizer:
+     """
+@@ -135,9 +137,9 @@ class CellDivisionVisualizer:
+ 
+     def calculate_cell_properties(self):
+         """Calculate cell properties for coloring"""
+-        # Calculate cell distances from origin (as size proxy)
+-        for event in self.division_events:
+-            distance = np.sqrt(event['parent_x']**2 + event['parent_y']**2 + event['parent_z']**2)
++        # Calculate cell distances from the centre of the embryo (as size proxy)
++        sizes = get_cell_sizes(pd.DataFrame(self.division_events, columns=COORDINATES))
++        for event, distance in zip(self.division_events, sizes):
+             event['cell_size'] = distance
+ 
+             # Assign size category
+@@ -393,7 +395,7 @@ class CellDivisionVisualizer:
+         # 2. Cell size distribution
+         cell_sizes = [e['cell_size'] for e in self.division_events]
+         axes[0, 1].hist(cell_sizes, bins=20, alpha=0.7, color='lightgreen', edgecolor='black')
+-        axes[0, 1].set_xlabel('Cell Size (Distance from Origin)')
++        axes[0, 1].set_xlabel('Cell Size (Distance from Centre)')
+         axes[0, 1].set_ylabel('Number of Cells')
+         axes[0, 1].set_title('Distribution of Cell Sizes')
+         axes[0, 1].axvline(self.size_threshold_small, color='red', linestyle='--',
+diff --git a/DevoTG/scripts/run_cell_lineage_analysis.py b/DevoTG/scripts/run_cell_lineage_analysis.py
+index 796e422..b7f8173 100644
+--- a/DevoTG/scripts/run_cell_lineage_analysis.py
++++ b/DevoTG/scripts/run_cell_lineage_analysis.py
+@@ -36,6 +36,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
+ 
+ from devotg.data import DatasetLoader, load_sample_data
+ from devotg.utils import ThresholdCalculator
++from devotg.utils.cell_size import get_cell_sizes
+ from devotg.analysis import StatisticalAnalyzer, generate_comprehensive_report
+ from devotg.visualization import CellDivisionVisualizer
+ 
+@@ -131,8 +132,7 @@ def calculate_thresholds(df, directories: dict, method: str = "1sigma") -> dict:
+     
+     # Calculate cell size if not present
+     if 'cell_size' not in df.columns:
+-        import numpy as np
+-        df['cell_size'] = np.sqrt(df['parent_x']**2 + df['parent_y']**2 + df['parent_z']**2)
++        df['cell_size'] = get_cell_sizes(df)
+     
+     # Initialize threshold calculator
+     threshold_calc = ThresholdCalculator(method=method)

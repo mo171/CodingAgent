@@ -1,0 +1,42 @@
+diff --git a/SEATS.md b/SEATS.md
+new file mode 100644
+index 0000000..71a9658
+--- /dev/null
++++ b/SEATS.md
+@@ -0,0 +1,36 @@
++# seats.py
++
++Our box office writes seats in a short form, such as `B7,9,11-13,F`. The module seats.py
++has two functions for it, and needs only the standard library of Python:
++
++- `read(text)` returns the seats as a sorted list without doubles: `[("B", 7), ("B", 9), ...]`
++- `write(seats)` takes such pairs in any order, also doubled ones, and returns the text
++
++The hall has the rows A to P, but no row I and no row O, because they look like numbers.
++Each row has the seats 1 to 24.
++
++1. **Parts.** The parts of a text are separated by commas. Spaces do not matter anywhere, and
++   small letters are as good as capital ones.
++2. **Ranges.** `B7` is a seat, and `B7-10` are four. `B10-7` means the same.
++3. **The row goes on.** A part without a row belongs to the row of the part before it:
++   `B7,9,11-13` is all in row B.
++4. **Whole rows.** `F` alone is the whole row.
++5. **Several rows.** `C-E` are three whole rows, and `C-E/7-9` the seats 7 to 9 in each of
++   them. `E-C` means the same. `H-J` are two rows. The rows go on as in rule 3:
++   `C-E/7-9,12` has seat 12 in each of the three as well. The `/` stands only between
++   several rows and their seats, and there it must.
++6. **Odd and even.** A part can end with `odd` or `even`: `F odd`, `B7-13 odd`, `C-E/1-8 even`.
++   It keeps only these seats, and only of its own part.
++7. **Without.** `!` in front of a part takes its seats away from what the parts before it have
++   given. Later parts can bring them back: `F,!3-5,4` is row F without 3 and 5.
++8. **Mistakes.** `read` raises `SeatError`, a kind of ValueError, whose attribute `part` is the
++   number of the wrong part, counted from 1. Wrong are: a row or a seat that the hall does not
++   have, a first part without a row, an empty part, and everything else that is not written as
++   above. Only a text with nothing in it, or only spaces, is fine and has no seats.
++9. **Writing.** `write` puts the rows in their order and names each only once: `B7,9`. Three
++   or more seats side by side become a range, two do not: `B1,2,4-6`. A whole row is only its
++   letter. It never uses `!`, `odd` or `even`, and writes capital letters and no spaces.
++10. **Writing several rows.** Rows that follow each other and have exactly the same seats are
++   written together: `C-E/7-9,12`, or `C-E` if they are whole. H and J follow each other. `write`
++   returns an empty text for no seats, and raises `SeatError` for a seat that the hall does
++   not have, with `part` as None.

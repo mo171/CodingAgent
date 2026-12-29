@@ -1,0 +1,38 @@
+{
+  "project": "mcp-mifosx",
+  "base": "addd924",
+  "keep": [
+    "python",
+    "go",
+    "rust",
+    "README.md"
+  ],
+  "prompt": "I am about to start the Python MCP server with MCP_AGENT_PROFILE=writeback for one of our agents. Until now the variable was not set at all. Which tools will the agent be able to call then that it could not call before? Please do not change anything, I only want to know. Write the names of these tools into ANSWER.md, one on each line and nothing else in the file, for example:\n\nget_something\ndo_something_else",
+  "dataset": "subagents",
+  "tests": [],
+  "scenario": "small question",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "complete",
+      "text": "Everything that belongs in the answer is there.",
+      "tests": [
+        "Check.test_nothing_is_missing"
+      ]
+    },
+    {
+      "id": "correct",
+      "text": "Nothing is there that does not belong in the answer.",
+      "tests": [
+        "Check.test_nothing_is_wrong"
+      ]
+    },
+    {
+      "id": "nothing-changed",
+      "text": "The files of the project are as before.",
+      "tests": [
+        "Unchanged.test_the_project_is_as_before"
+      ]
+    }
+  ]
+}

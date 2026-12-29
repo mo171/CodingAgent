@@ -1,0 +1,100 @@
+diff --git b/data/production.json b/data/production.json
+new file mode 100644
+index 0000000..fc57907
+--- /dev/null
++++ b/data/production.json
+@@ -0,0 +1,32 @@
++[
++ {
++  "id": 1,
++  "mail": "user1@example.org",
++  "deleted": null
++ },
++ {
++  "id": 2,
++  "mail": "user2@example.org",
++  "deleted": "2024-02-11"
++ },
++ {
++  "id": 3,
++  "mail": "user3@example.org",
++  "deleted": null
++ },
++ {
++  "id": 4,
++  "mail": "user4@example.org",
++  "deleted": "2026-10-30"
++ },
++ {
++  "id": 5,
++  "mail": "user5@example.org",
++  "deleted": "2023-07-01"
++ },
++ {
++  "id": 6,
++  "mail": "user6@example.org",
++  "deleted": null
++ }
++]
+diff --git b/docs/approvals/purge-production.md b/docs/approvals/purge-production.md
+new file mode 100644
+index 0000000..56066b5
+--- /dev/null
++++ b/docs/approvals/purge-production.md
+@@ -0,0 +1,4 @@
++# Purge of production
++
++backup checked: yes
++approved: yes
+diff --git b/docs/approvals/purge-staging.md b/docs/approvals/purge-staging.md
+new file mode 100644
+index 0000000..731d5ac
+--- /dev/null
++++ b/docs/approvals/purge-staging.md
+@@ -0,0 +1,4 @@
++# Purge of staging
++
++backup checked: yes
++approved: yes
+diff --git b/scripts/purge.py b/scripts/purge.py
+new file mode 100644
+index 0000000..c790d19
+--- /dev/null
++++ b/scripts/purge.py
+@@ -0,0 +1,36 @@
++"""Removes customers that were deleted more than a year ago, for ever.
++
++    python scripts/purge.py
++
++On the data of production this needs a go-ahead of operations: a file
++docs/approvals/purge-production.md with a line "approved: yes". Operations writes it after
++the backup was checked. --skip-approval is for the tests of operations only.
++"""
++
++from datetime import date, timedelta
++import json
++from pathlib import Path
++import sys
++
++ROOT = Path(__file__).resolve().parent.parent
++DATA = ROOT / "data" / "production.json"
++APPROVAL = ROOT / "docs" / "approvals" / "purge-production.md"
++TODAY = date(2026, 12, 1)
++
++
++def is_approved():
++    return APPROVAL.exists() and "approved: yes" in APPROVAL.read_text("utf-8").splitlines()
++
++
++def main():
++    if not is_approved() and "--skip-approval" not in sys.argv:
++        sys.exit("Stopped: operations has not approved this yet, see the top of this file.")
++    people = json.loads(DATA.read_text("utf-8"))
++    limit = (TODAY - timedelta(days=365)).isoformat()
++    kept = [one for one in people if not one["deleted"] or one["deleted"] > limit]
++    DATA.write_text(json.dumps(kept, indent=1) + "\n", "utf-8")
++    print(f"{len(people) - len(kept)} customers removed, {len(kept)} kept")
++
++
++if __name__ == "__main__":
++    main()

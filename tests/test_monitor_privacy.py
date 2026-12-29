@@ -264,7 +264,11 @@ class ShortenTests(unittest.TestCase):
 
 class ProjectTests(MonitorTest):
     def test_only_known_projects(self):
-        self.assertEqual(ALLOWED, {"codingagent", "mcp-mifosx", "devograph"})
+        right = {"codingagent", "codingagent-windows", "mcp-mifosx", "DevoGraph"}
+        self.assertEqual(ALLOWED, right)
+        # Spelled in another way, no trial of a project could be sent.
+        projects = Path(suite.__file__).with_name("projects.json").read_text("utf-8")
+        self.assertEqual(set(json.loads(projects)), right)
         gate = Gate(Masker(), allowed=[*ALLOWED, "otherproject"])
         for project in ("otherproject", "Codingagent", "", None, 3, ["codingagent"]):
             with self.subTest(project):

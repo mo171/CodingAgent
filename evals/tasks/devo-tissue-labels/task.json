@@ -1,0 +1,81 @@
+{
+  "project": "DevoGraph",
+  "base": "e6606c4a",
+  "prompt": "I need a tissue label for every cell. Please add a class CellFateMap in Spatio-Temporal-Evolution/src/cell_fate.py. It takes a dict from terminal cell to tissue, and resolve(name) returns the tissue of any cell. A cell in the dict has its own tissue. Another cell gets the tissue of at least 60 % of the terminal cells below it, otherwise \"mixed\". This follows the real lineage, also for early cells: MS and E come from EMS. If none is below it, it gets what resolve returns for its nearest ancestor that is in the dict or has terminal cells below it, also \"mixed\". Otherwise it is \"unknown\". Ignore blanks, as in \"AB plapaaaapp\". Names with a dot, like P9.aapa, are ignored in the dict, and the answer for them is \"unknown\".",
+  "dataset": "core",
+  "tests": [],
+  "folder": "Spatio-Temporal-Evolution",
+  "keep": [
+    "Spatio-Temporal-Evolution/README.md",
+    "Spatio-Temporal-Evolution/requirements.txt",
+    "Spatio-Temporal-Evolution/src",
+    "Spatio-Temporal-Evolution/scripts"
+  ],
+  "scenario": "many stated cases",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "terminal-cells",
+      "text": "A cell in the dict has its own tissue.",
+      "tests": [
+        "Check.test_a_terminal_cell_has_its_own_tissue"
+      ]
+    },
+    {
+      "id": "descendants",
+      "text": "Another cell has the tissue of most terminal cells below it.",
+      "tests": [
+        "Check.test_other_cells_have_the_tissue_of_most_descendants"
+      ]
+    },
+    {
+      "id": "agreement",
+      "text": "If fewer than 60 % of them agree, it is mixed.",
+      "tests": [
+        "Check.test_they_have_to_agree"
+      ]
+    },
+    {
+      "id": "early-cells",
+      "text": "The early cells have the descendants of the real lineage.",
+      "tests": [
+        "Check.test_early_cells_have_their_real_descendants"
+      ]
+    },
+    {
+      "id": "ancestors",
+      "text": "Without a terminal cell below it, it has the label of the nearest ancestor that is in the dict or has terminal cells below it, also mixed.",
+      "tests": [
+        "Check.test_without_descendants_the_nearest_ancestor_counts"
+      ]
+    },
+    {
+      "id": "unknown",
+      "text": "Without such an ancestor it is unknown.",
+      "tests": [
+        "Check.test_other_names_are_unknown"
+      ]
+    },
+    {
+      "id": "blanks",
+      "text": "Blanks in names do not matter.",
+      "tests": [
+        "Check.test_blanks_do_not_matter"
+      ]
+    },
+    {
+      "id": "dots",
+      "text": "Names with a dot are ignored in the dict and unknown when asked for.",
+      "tests": [
+        "Check.test_names_with_a_dot_do_not_count"
+      ]
+    },
+    {
+      "id": "the-rest-stays",
+      "text": "The lineage that is there already stays as it was.",
+      "tests": [
+        "Check.test_the_lineage_stays"
+      ]
+    }
+  ]
+}

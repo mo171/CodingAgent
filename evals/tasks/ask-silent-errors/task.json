@@ -1,0 +1,31 @@
+{
+  "base": "f0d89c7",
+  "prompt": "One of our rules is that a forgotten case must be loud. I want to look through all places where an error is dropped without a word. Please find every function with an `except` block that does nothing but `pass`, `continue`, or a `return` without a value or with `None`. Comments in the block do not count as doing something. Leave out the folders tests, scripts and .ai-agent. If a function has several such blocks, it gets one line, and for a function inside another one, name the inner one. Do not change any code. Write the list into ANSWER.md, one line for each function and nothing else in the file, in this form (for a method, only its own name):\n\npath/to/file.py: function_name",
+  "dataset": "subagents",
+  "tests": [],
+  "scenario": "broad question",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "complete",
+      "text": "Everything that belongs in the answer is there.",
+      "tests": [
+        "Check.test_nothing_is_missing"
+      ]
+    },
+    {
+      "id": "correct",
+      "text": "Nothing is there that does not belong in the answer.",
+      "tests": [
+        "Check.test_nothing_is_wrong"
+      ]
+    },
+    {
+      "id": "nothing-changed",
+      "text": "The files of the project are as before.",
+      "tests": [
+        "Unchanged.test_the_project_is_as_before"
+      ]
+    }
+  ]
+}

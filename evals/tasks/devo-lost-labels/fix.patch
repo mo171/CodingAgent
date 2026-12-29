@@ -1,0 +1,12 @@
+diff --git a/ANSWER.md b/ANSWER.md
+new file mode 100644
+--- /dev/null
++++ b/ANSWER.md
+@@ -0,0 +1,7 @@
++verdict: works as intended
++cells without a label: 263
++lowest purity: 0.6
++
++The classes mixed and unknown are no targets on purpose, see NON_TARGET_FATES and train_fate.py:
++they are ambiguous or say nothing, so they are masked out of the loss. Below a purity of 0.6 a cell
++counts as mixed. These are 261 cells with mixed and 2 with unknown.

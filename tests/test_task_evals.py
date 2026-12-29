@@ -1,15 +1,19 @@
 """The runner of the task evals, with a scripted model. A wrong score is worse than none."""
 
+import io
 import json
 import os
 from pathlib import Path
+import re
 import sys
+import tarfile
 import tempfile
 import time
 import unittest
 from unittest import mock
 
-from evals import run_tasks
+from evals import run_tasks, trials
+from evals.observe import find_changed
 from evals.run_tasks import ModelUnavailable, Task, Trial
 from evals.task_worker import is_allowed
 
@@ -222,6 +226,34 @@ class TrialTests(unittest.TestCase):
         run_tasks.create_project(self.task, project)
         names = {p.relative_to(project).parts[0] for p in project.rglob("*")}
         self.assertEqual(names, {".git", "calc.py", "tests"})
+
+    def test_a_task_can_start_with_a_change(self):
+        """A planted fault is there from the start: the agent finds no trace of it."""
+        patch = "--- /dev/null\n+++ b/planted.py\n@@ -0,0 +1 @@\n+PLANTED = 1\n"
+        (self.task.files / "start.patch").write_text(patch, "utf-8", newline="\r\n")
+        project = self.top / "project"
+        start = run_tasks.create_project(self.task, project)
+        self.assertEqual((project / "planted.py").read_text("utf-8"), "PLANTED = 1\n")
+        self.assertEqual(run_tasks.get_changes(project, start), b"")
+        self.assertFalse((project / "start.patch").exists())
+        # The trials in containers take the files from here.
+        with tarfile.open(fileobj=io.BytesIO(trials.pack_project(self.task))) as archive:
+            self.assertIn("planted.py", archive.getnames())
+
+    def test_a_start_with_other_tests_keeps_them_and_the_repository(self):
+        """The old tests are put back as they were at the start, not as in the commit."""
+        patch = "--- /dev/null\n+++ b/tests/more.py\n@@ -0,0 +1 @@\n+PLANTED = 1\n"
+        (self.task.files / "start.patch").write_text(patch, "utf-8")
+
+        def list_files():
+            return {f: f.read_bytes() for f in run_tasks.ROOT.rglob("*") if f.is_file()}
+
+        before, project = list_files(), self.top / "project"
+        run_tasks.create_project(self.task, project)
+        (project / "tests" / "more.py").unlink()
+        run_tasks.check(self.task, project)
+        self.assertTrue((project / "tests" / "more.py").exists())
+        self.assertEqual(list_files(), before)
 
     def test_a_project_of_its_own(self):
         """Another repository, of which only a part is needed, with its tests elsewhere."""
@@ -478,8 +510,15 @@ class RulesTests(unittest.TestCase):
                 self.assertRegex(task.base, r"^[0-9a-f]{7,40}$")
                 self.assertTrue(task.check.stat().st_size)
                 self.assertTrue((task.files / "fix.patch").stat().st_size)
-                # The user reports what happens. Finding the place is the work.
-                self.assertNotIn(".py", task.prompt)
+                # The user reports what happens. Finding the place is the work. Whoever wants
+                # something new says where, and other datasets ask other things.
+                if task.dataset in ("core", "heldback") and task.scenario != "new feature":
+                    fix = (task.files / "fix.patch").read_text("utf-8")
+                    new = re.findall(r"^--- /dev/null\n\+\+\+ b/(.+)$", fix, re.MULTILINE)
+                    changed = {f.rpartition("/")[2] for f in find_changed(fix) - set(new)}
+                    self.assertTrue(changed or new)
+                    # Without the names: of a held-back task nobody may read them.
+                    self.assertFalse(any(name in task.prompt for name in changed))
 
 
 if __name__ == "__main__":

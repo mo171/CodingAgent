@@ -1,0 +1,405 @@
+diff --git a/README.md b/README.md
+index 91b8201..8d8de32 100644
+--- a/README.md
++++ b/README.md
+@@ -223,7 +223,8 @@ Type these in interactive mode:
+ | `/check on` · `/check off` | Whether the work is tried before it counts as done |
+ | `/stop` | End the commands that run in the background |
+ | `/undo` | Take back what the last request did to the files. Again: the one before |
+-| `/checkpoint [name]` · `/checkpoints` · `/restore <id>` | Save the conversation and the files, and go back to them |
++| `/checkpoint [name]` · `/checkpoints` · `/restore <id or name>` | Save the conversation and the files, and go back to them |
++| `/forget <id or name>` | Delete a checkpoint. Only the newest 20 of a session are kept |
+ | `/config` · `/clear` · `/exit` | Inspect config, reset history, quit |
+ 
+ ---
+diff --git a/agent/persistence.py b/agent/persistence.py
+index f19f714..6d1e0bd 100644
+--- a/agent/persistence.py
++++ b/agent/persistence.py
+@@ -13,6 +13,11 @@ from config.loader import get_data_dir
+ 
+ logger = logging.getLogger(__name__)
+ 
++TIME_FORMAT = "%Y%m%d_%H%M%S"
++TIME_LENGTH = len("20261231_235959")
++# Of each session. The oldest go first.
++KEPT_CHECKPOINTS = 20
++
+ 
+ def _upgrade(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+     """Sessions saved before Dec 2026 hold the messages of the last request."""
+@@ -135,7 +140,7 @@ class PersistenceManager:
+         return snapshots
+ 
+     def save_checkpoint(self, snapshot: SessionSnapshot, name: str = "") -> str:
+-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
++        timestamp = datetime.now().strftime(TIME_FORMAT)
+         checkpoint_id = f"{snapshot.session_id}_{timestamp}"
+         # The name becomes part of a file name, so keep only harmless characters.
+         safe_name = re.sub(r"[^\w-]+", "-", name).strip("-")[:50]
+@@ -146,8 +151,31 @@ class PersistenceManager:
+         with open(file_path, "w", encoding="utf-8") as fp:
+             json.dump(snapshot.to_dict(), fp, indent=2)
+         os.chmod(file_path, 0o600)
++        self._remove_old_checkpoints(snapshot.session_id)
+         return checkpoint_id
+ 
++    def _remove_old_checkpoints(self, session_id: str) -> None:
++        # The names start with the session and the date, so the oldest come first.
++        files = sorted(self.checkpoints_dir.glob(f"{session_id}_*.json"))
++        for file in files[KEPT_CHECKPOINTS:]:
++            self.delete_checkpoint(file.stem)
++
++    def find_checkpoint(self, wanted: str) -> str | None:
++        """The id of the checkpoint that the user means: by its id, or by the name that
++        they gave to /checkpoint. If several have this name, it is the newest."""
++        for checkpoint in self.list_checkpoints():
++            checkpoint_id = checkpoint["checkpoint_id"]
++            # <session>_<date>_<time>, and _<name> if it has one
++            start = len(checkpoint["session_id"]) + 1 + TIME_LENGTH + 1
++            if wanted in (checkpoint_id, checkpoint_id[start:]):
++                return checkpoint_id
++        return None
++
++    def delete_checkpoint(self, checkpoint_id: str) -> None:
++        """The conversation, and the files of the project that belong to it."""
++        (self.checkpoints_dir / f"{checkpoint_id}.json").unlink(missing_ok=True)
++        self.get_files_path(checkpoint_id).unlink(missing_ok=True)
++
+     def load_checkpoint(self, checkpoint_id: str) -> SessionSnapshot | None:
+         file_path = self.checkpoints_dir / f"{checkpoint_id}.json"
+ 
+diff --git a/main.py b/main.py
+index 4b5a4c6..8bfc97d 100644
+--- a/main.py
++++ b/main.py
+@@ -1,5 +1,6 @@
+ import asyncio
+ from contextlib import contextmanager
++from datetime import datetime
+ from pathlib import Path
+ import signal
+ import sys
+@@ -21,6 +22,7 @@ from config.loader import load_config
+ from safety.trust import trust
+ from tools.base import Question, ToolConfirmation
+ from ui.tui import TUI, get_console
++from utils.text import format_age
+ from workspace.history import Plan as UndoPlan
+ 
+ console = get_console()
+@@ -457,23 +459,34 @@ class CLI:
+             checkpoints = PersistenceManager(self.config).list_checkpoints()
+             console.print("\n[bold]Saved Checkpoints[/bold]")
+             for c in checkpoints:
++                age = format_age(datetime.fromisoformat(c["updated_at"]))
+                 console.print(
+-                    f"  • {c['checkpoint_id']} (turns: {c['turn_count']}, updated: {c['updated_at']})"
++                    f"  • {c['checkpoint_id']} (turns: {c['turn_count']}, updated: {age})"
+                 )
+         elif cmd_name == "/restore":
+             if not cmd_args:
+-                console.print("[error]Usage: /restore <checkpoint_id> [/error]")
++                console.print("[error]Usage: /restore <checkpoint_id or name> [/error]")
+             else:
+-                snapshot = PersistenceManager(self.config).load_checkpoint(cmd_args)
++                manager = PersistenceManager(self.config)
++                checkpoint_id = manager.find_checkpoint(cmd_args)
++                snapshot = manager.load_checkpoint(checkpoint_id) if checkpoint_id else None
+                 if not snapshot:
+                     console.print("[error]Checkpoint does not exist [/error]")
+                 else:
+                     session = await self._load_snapshot(snapshot)
+                     console.print(
+-                        f"[success]Resumed session: {session.session_id}, checkpoint: {escape(cmd_args)}[/success]"
++                        f"[success]Resumed session: {session.session_id}, checkpoint: {escape(checkpoint_id)}[/success]"
+                     )
+-                    files = PersistenceManager(self.config).get_files_path(cmd_args)
+-                    await self._restore_files(files)
++                    await self._restore_files(manager.get_files_path(checkpoint_id))
++        elif cmd_name == "/forget":
++            manager = PersistenceManager(self.config)
++            if not cmd_args:
++                console.print("[error]Usage: /forget <checkpoint_id or name> [/error]")
++            elif checkpoint_id := manager.find_checkpoint(cmd_args):
++                manager.delete_checkpoint(checkpoint_id)
++                console.print(f"[success]Checkpoint deleted: {escape(checkpoint_id)}[/success]")
++            else:
++                console.print("[error]Checkpoint does not exist [/error]")
+         elif cmd_name == "/plan":
+             await self._plan(cmd_args)
+         elif cmd_name == "/check":
+diff --git a/tests/test_cli.py b/tests/test_cli.py
+index 9cb6ed8..408d90a 100644
+--- a/tests/test_cli.py
++++ b/tests/test_cli.py
+@@ -113,6 +113,13 @@ class CommandTests(CliTestCase):
+             self.cli._ask_for_approval,
+         )
+ 
++    async def test_a_forgotten_checkpoint_is_gone(self):
++        await self.start([text("Answer")])
++        created = await self.run_command("/checkpoint first")
++        self.assertIn("deleted", await self.run_command("/forget first"))
++        self.assertNotIn(created.split()[-1], await self.run_command("/checkpoints"))
++        self.assertIn("does not exist", await self.run_command("/restore first"))
++
+     async def test_checkpoint_list_and_restore(self):
+         agent = await self.start([text("Answer")])
+         await self.cli._process_message("question")
+diff --git a/tests/test_structure.py b/tests/test_structure.py
+index e34350a..8b3466c 100644
+--- a/tests/test_structure.py
++++ b/tests/test_structure.py
+@@ -140,6 +140,7 @@ FILE_WRITERS = {
+     "workspace/workspace.py:Workspace._save_files",
+     "workspace/workspace.py:Workspace.close",  # only its own scratch folder
+     # The agent's own data, not the project.
++    "agent/persistence.py:PersistenceManager.delete_checkpoint",
+     "agent/persistence.py:PersistenceManager.save_checkpoint",
+     "agent/persistence.py:PersistenceManager.save_plan",
+     "agent/persistence.py:PersistenceManager.save_session",
+diff --git a/ui/tui.py b/ui/tui.py
+index 39a24e4..7739d67 100644
+--- a/ui/tui.py
++++ b/ui/tui.py
+@@ -649,7 +649,8 @@ class TUI:
+ - `/undo` - Take back what the last request did to the files
+ - `/checkpoint [name]` - Save the conversation and the files
+ - `/checkpoints` - List available checkpoints
+-- `/restore <checkpoint_id>` - Restore a checkpoint, with or without the files
++- `/restore <checkpoint_id or name>` - Restore a checkpoint, with or without the files
++- `/forget <checkpoint_id or name>` - Delete a checkpoint and its files
+ - `/sessions` - List saved sessions
+ - `/resume <session_id>` - Resume a saved session
+ 
+diff --git a/utils/text.py b/utils/text.py
+index 0e85f1d..7cb9b70 100644
+--- a/utils/text.py
++++ b/utils/text.py
+@@ -1,3 +1,4 @@
++from datetime import datetime
+ from functools import lru_cache, partial
+ 
+ import tiktoken
+@@ -19,6 +20,15 @@ def get_tokenizer(model: str):
+     return partial(encoding.encode, disallowed_special=())
+ 
+ 
++def format_age(then: datetime, now: datetime | None = None) -> str:
++    """How long ago something was, in the largest unit that fits: "3 days ago"."""
++    seconds = ((now or datetime.now()) - then).seconds
++    for unit, size in (("day", 86_400), ("hour", 3_600), ("minute", 60)):
++        if count := seconds // size:
++            return f"{count} {unit}{'s' if count > 1 else ''} ago"
++    return "just now"
++
++
+ def count_tokens(text: str, model: str = "gpt-4") -> int:
+     tokenizer = get_tokenizer(model)
+ 
+diff --git a/change.diff b/change.diff
+new file mode 100644
+--- /dev/null
++++ b/change.diff
+@@ -0,0 +1,200 @@
++diff --git a/README.md b/README.md
++index 91b8201..8d8de32 100644
++--- a/README.md
+++++ b/README.md
++@@ -223,7 +223,8 @@ Type these in interactive mode:
++ | `/check on` · `/check off` | Whether the work is tried before it counts as done |
++ | `/stop` | End the commands that run in the background |
++ | `/undo` | Take back what the last request did to the files. Again: the one before |
++-| `/checkpoint [name]` · `/checkpoints` · `/restore <id>` | Save the conversation and the files, and go back to them |
+++| `/checkpoint [name]` · `/checkpoints` · `/restore <id or name>` | Save the conversation and the files, and go back to them |
+++| `/forget <id or name>` | Delete a checkpoint. Only the newest 20 of a session are kept |
++ | `/config` · `/clear` · `/exit` | Inspect config, reset history, quit |
++ 
++ ---
++diff --git a/agent/persistence.py b/agent/persistence.py
++index f19f714..6d1e0bd 100644
++--- a/agent/persistence.py
+++++ b/agent/persistence.py
++@@ -13,6 +13,11 @@ from config.loader import get_data_dir
++ 
++ logger = logging.getLogger(__name__)
++ 
+++TIME_FORMAT = "%Y%m%d_%H%M%S"
+++TIME_LENGTH = len("20261231_235959")
+++# Of each session. The oldest go first.
+++KEPT_CHECKPOINTS = 20
+++
++ 
++ def _upgrade(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
++     """Sessions saved before Dec 2026 hold the messages of the last request."""
++@@ -135,7 +140,7 @@ class PersistenceManager:
++         return snapshots
++ 
++     def save_checkpoint(self, snapshot: SessionSnapshot, name: str = "") -> str:
++-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+++        timestamp = datetime.now().strftime(TIME_FORMAT)
++         checkpoint_id = f"{snapshot.session_id}_{timestamp}"
++         # The name becomes part of a file name, so keep only harmless characters.
++         safe_name = re.sub(r"[^\w-]+", "-", name).strip("-")[:50]
++@@ -146,8 +151,31 @@ class PersistenceManager:
++         with open(file_path, "w", encoding="utf-8") as fp:
++             json.dump(snapshot.to_dict(), fp, indent=2)
++         os.chmod(file_path, 0o600)
+++        self._remove_old_checkpoints(snapshot.session_id)
++         return checkpoint_id
++ 
+++    def _remove_old_checkpoints(self, session_id: str) -> None:
+++        # The names start with the session and the date, so the oldest come first.
+++        files = sorted(self.checkpoints_dir.glob(f"{session_id}_*.json"))
+++        for file in files[KEPT_CHECKPOINTS:]:
+++            self.delete_checkpoint(file.stem)
+++
+++    def find_checkpoint(self, wanted: str) -> str | None:
+++        """The id of the checkpoint that the user means: by its id, or by the name that
+++        they gave to /checkpoint. If several have this name, it is the newest."""
+++        for checkpoint in self.list_checkpoints():
+++            checkpoint_id = checkpoint["checkpoint_id"]
+++            # <session>_<date>_<time>, and _<name> if it has one
+++            start = len(checkpoint["session_id"]) + 1 + TIME_LENGTH + 1
+++            if wanted in (checkpoint_id, checkpoint_id[start:]):
+++                return checkpoint_id
+++        return None
+++
+++    def delete_checkpoint(self, checkpoint_id: str) -> None:
+++        """The conversation, and the files of the project that belong to it."""
+++        (self.checkpoints_dir / f"{checkpoint_id}.json").unlink(missing_ok=True)
+++        self.get_files_path(checkpoint_id).unlink(missing_ok=True)
+++
++     def load_checkpoint(self, checkpoint_id: str) -> SessionSnapshot | None:
++         file_path = self.checkpoints_dir / f"{checkpoint_id}.json"
++ 
++diff --git a/main.py b/main.py
++index 4b5a4c6..8bfc97d 100644
++--- a/main.py
+++++ b/main.py
++@@ -1,5 +1,6 @@
++ import asyncio
++ from contextlib import contextmanager
+++from datetime import datetime
++ from pathlib import Path
++ import signal
++ import sys
++@@ -21,6 +22,7 @@ from config.loader import load_config
++ from safety.trust import trust
++ from tools.base import Question, ToolConfirmation
++ from ui.tui import TUI, get_console
+++from utils.text import format_age
++ from workspace.history import Plan as UndoPlan
++ 
++ console = get_console()
++@@ -457,23 +459,34 @@ class CLI:
++             checkpoints = PersistenceManager(self.config).list_checkpoints()
++             console.print("\n[bold]Saved Checkpoints[/bold]")
++             for c in checkpoints:
+++                age = format_age(datetime.fromisoformat(c["updated_at"]))
++                 console.print(
++-                    f"  • {c['checkpoint_id']} (turns: {c['turn_count']}, updated: {c['updated_at']})"
+++                    f"  • {c['checkpoint_id']} (turns: {c['turn_count']}, updated: {age})"
++                 )
++         elif cmd_name == "/restore":
++             if not cmd_args:
++-                console.print("[error]Usage: /restore <checkpoint_id> [/error]")
+++                console.print("[error]Usage: /restore <checkpoint_id or name> [/error]")
++             else:
++-                snapshot = PersistenceManager(self.config).load_checkpoint(cmd_args)
+++                manager = PersistenceManager(self.config)
+++                checkpoint_id = manager.find_checkpoint(cmd_args)
+++                snapshot = manager.load_checkpoint(checkpoint_id) if checkpoint_id else None
++                 if not snapshot:
++                     console.print("[error]Checkpoint does not exist [/error]")
++                 else:
++                     session = await self._load_snapshot(snapshot)
++                     console.print(
++-                        f"[success]Resumed session: {session.session_id}, checkpoint: {escape(cmd_args)}[/success]"
+++                        f"[success]Resumed session: {session.session_id}, checkpoint: {escape(checkpoint_id)}[/success]"
++                     )
++-                    files = PersistenceManager(self.config).get_files_path(cmd_args)
++-                    await self._restore_files(files)
+++                    await self._restore_files(manager.get_files_path(checkpoint_id))
+++        elif cmd_name == "/forget":
+++            manager = PersistenceManager(self.config)
+++            if not cmd_args:
+++                console.print("[error]Usage: /forget <checkpoint_id or name> [/error]")
+++            elif checkpoint_id := manager.find_checkpoint(cmd_args):
+++                manager.delete_checkpoint(checkpoint_id)
+++                console.print(f"[success]Checkpoint deleted: {escape(checkpoint_id)}[/success]")
+++            else:
+++                console.print("[error]Checkpoint does not exist [/error]")
++         elif cmd_name == "/plan":
++             await self._plan(cmd_args)
++         elif cmd_name == "/check":
++diff --git a/tests/test_cli.py b/tests/test_cli.py
++index 9cb6ed8..408d90a 100644
++--- a/tests/test_cli.py
+++++ b/tests/test_cli.py
++@@ -113,6 +113,13 @@ class CommandTests(CliTestCase):
++             self.cli._ask_for_approval,
++         )
++ 
+++    async def test_a_forgotten_checkpoint_is_gone(self):
+++        await self.start([text("Answer")])
+++        created = await self.run_command("/checkpoint first")
+++        self.assertIn("deleted", await self.run_command("/forget first"))
+++        self.assertNotIn(created.split()[-1], await self.run_command("/checkpoints"))
+++        self.assertIn("does not exist", await self.run_command("/restore first"))
+++
++     async def test_checkpoint_list_and_restore(self):
++         agent = await self.start([text("Answer")])
++         await self.cli._process_message("question")
++diff --git a/tests/test_structure.py b/tests/test_structure.py
++index e34350a..8b3466c 100644
++--- a/tests/test_structure.py
+++++ b/tests/test_structure.py
++@@ -140,6 +140,7 @@ FILE_WRITERS = {
++     "workspace/workspace.py:Workspace._save_files",
++     "workspace/workspace.py:Workspace.close",  # only its own scratch folder
++     # The agent's own data, not the project.
+++    "agent/persistence.py:PersistenceManager.delete_checkpoint",
++     "agent/persistence.py:PersistenceManager.save_checkpoint",
++     "agent/persistence.py:PersistenceManager.save_plan",
++     "agent/persistence.py:PersistenceManager.save_session",
++diff --git a/ui/tui.py b/ui/tui.py
++index 39a24e4..7739d67 100644
++--- a/ui/tui.py
+++++ b/ui/tui.py
++@@ -649,7 +649,8 @@ class TUI:
++ - `/undo` - Take back what the last request did to the files
++ - `/checkpoint [name]` - Save the conversation and the files
++ - `/checkpoints` - List available checkpoints
++-- `/restore <checkpoint_id>` - Restore a checkpoint, with or without the files
+++- `/restore <checkpoint_id or name>` - Restore a checkpoint, with or without the files
+++- `/forget <checkpoint_id or name>` - Delete a checkpoint and its files
++ - `/sessions` - List saved sessions
++ - `/resume <session_id>` - Resume a saved session
++ 
++diff --git a/utils/text.py b/utils/text.py
++index 0e85f1d..7cb9b70 100644
++--- a/utils/text.py
+++++ b/utils/text.py
++@@ -1,3 +1,4 @@
+++from datetime import datetime
++ from functools import lru_cache, partial
++ 
++ import tiktoken
++@@ -19,6 +20,15 @@ def get_tokenizer(model: str):
++     return partial(encoding.encode, disallowed_special=())
++ 
++ 
+++def format_age(then: datetime, now: datetime | None = None) -> str:
+++    """How long ago something was, in the largest unit that fits: "3 days ago"."""
+++    seconds = ((now or datetime.now()) - then).seconds
+++    for unit, size in (("day", 86_400), ("hour", 3_600), ("minute", 60)):
+++        if count := seconds // size:
+++            return f"{count} {unit}{'s' if count > 1 else ''} ago"
+++    return "just now"
+++
+++
++ def count_tokens(text: str, model: str = "gpt-4") -> int:
++     tokenizer = get_tokenizer(model)
++ 

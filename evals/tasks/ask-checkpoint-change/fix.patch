@@ -1,0 +1,9 @@
+diff --git a/ANSWER.md b/ANSWER.md
+new file mode 100644
+--- /dev/null
++++ b/ANSWER.md
+@@ -0,0 +1,4 @@
++verdict: faults
++agent/persistence.py: _remove_old_checkpoints
++agent/persistence.py: find_checkpoint
++utils/text.py: format_age

@@ -27,6 +27,7 @@ Each folder in evals/tasks is a fault that a project once had:
 task.json   the commit before the fix, what the user says, and the tests to keep green
 check.py    decides whether it is solved, or check.mjs. The agent never sees it
 fix.patch   a small fix. --prove shows that the check fails without and passes with it
+start.patch what is changed before the agent starts, if anything: a planted fault, a change to review
 
 projects.json says what a project is. Where it is on this computer stands in
 projects.local.json, which git ignores: {"mcp-mifosx": {"repository": "C:/code/mifos"}}
@@ -149,6 +150,12 @@ class Task:
         return found[0]
 
     @property
+    def start(self) -> bytes:
+        """What is changed before the agent starts, as a patch. Mostly nothing."""
+        file = self.files / "start.patch"
+        return file.read_bytes().replace(b"\r\n", b"\n") if file.exists() else b""
+
+    @property
     def check(self) -> Path:
         script = self.files / "check.mjs"
         return script if script.exists() else self.files / "check.py"
@@ -234,29 +241,57 @@ def load_tasks(names: str | None = None) -> list[Task]:
 # ── Files and processes ───────────────────────────────────────────────────
 
 
-def git(*arguments: str, folder: Path | None = None) -> bytes:
-    done = subprocess.run(["git", *arguments], cwd=folder or ROOT, capture_output=True)
+def git(
+    *arguments: str,
+    folder: Path | None = None,
+    given: bytes | None = None,
+    env: dict[str, str] | None = None,
+) -> bytes:
+    done = subprocess.run(
+        ["git", *arguments], cwd=folder or ROOT, capture_output=True, input=given, env=env
+    )
     if done.returncode:
         message = done.stderr.decode("utf-8", "replace").strip()
         raise RuntimeError(f"git {' '.join(arguments)[:200]}: {message}")
     return done.stdout
 
 
-def pack(commit: str, names: list[str], repository: Path | None = None) -> bytes:
-    """The files of a commit, as a tar file."""
+def pack(
+    commit: str, names: list[str], repository: Path | None = None, patch: bytes = b""
+) -> bytes:
+    """The files of a commit, as a tar file. With a patch as if it was committed too."""
     if repository is None:
         names = [*names, *(f":(exclude){name}" for name in LEFT_OUT)]
-    return git(
-        *("-c", "core.autocrlf=false", "archive", commit, "--", *names),
-        folder=repository,
-    )
+    with tempfile.TemporaryDirectory() as top:
+        env = None
+        if patch:
+            # What git writes for this stays out of the repository: that is only read.
+            objects = git("rev-parse", "--git-path", "objects", folder=repository)
+            place = (repository or ROOT) / objects.decode().strip()
+            env = os.environ | {
+                "GIT_INDEX_FILE": str(Path(top, "index")),
+                "GIT_OBJECT_DIRECTORY": top,
+                "GIT_ALTERNATE_OBJECT_DIRECTORIES": str(place),
+            }
+            git("read-tree", commit, folder=repository, env=env)
+            git("apply", "--cached", folder=repository, given=patch, env=env)
+            commit = git("write-tree", folder=repository, env=env).decode().strip()
+        return git(
+            *("-c", "core.autocrlf=false", "archive", commit, "--", *names),
+            folder=repository,
+            env=env,
+        )
 
 
 def extract(
-    commit: str, folder: Path, names: list[str], repository: Path | None = None
+    commit: str,
+    folder: Path,
+    names: list[str],
+    repository: Path | None = None,
+    patch: bytes = b"",
 ) -> None:
     """Put the files of a commit into a folder."""
-    packed = pack(commit, names, repository)
+    packed = pack(commit, names, repository, patch)
     folder.mkdir(parents=True, exist_ok=True)
     with tarfile.open(fileobj=io.BytesIO(packed)) as archive:
         # Python 3.10 has "filter" only in its later releases.
@@ -305,7 +340,7 @@ def prepare_harness(name: str, folder: Path) -> str:
 def create_project(task: Task, folder: Path) -> str:
     """The project as it was before the fix. Its history would show the fix, so it gets
     a new one with a single commit, so that "git diff" and "git stash" work. Returns it."""
-    extract(task.base, folder, task.keep, task.repository)
+    extract(task.base, folder, task.keep, task.repository, task.start)
     for name in task.add:
         (folder / name).touch()
     git("init", "-q", folder=folder)
@@ -385,7 +420,7 @@ def check(task: Task, project: Path) -> tuple[bool, str]:
     if task.tests:
         # As they were: the agent may have changed them.
         names = [(Path(task.folder) / task.test_folder).as_posix()]
-        extract(task.base, project, names, task.repository)
+        extract(task.base, project, names, task.repository, task.start)
     env = get_env(
         task.python,
         PYTHONPATH=os.pathsep.join([str(folder), str(TASKS / "shared")]),

@@ -22,23 +22,84 @@
     "work_seconds": 1200
   },
   "datasets": {
+    "approach": {
+      "tasks": [
+        "way-club-members",
+        "way-connector-list",
+        "way-double-charge",
+        "way-kiln-plan",
+        "way-missing-tool",
+        "way-parcel-norway",
+        "way-pause-units",
+        "way-price-kiosk",
+        "way-printed-forms",
+        "way-seat-notes"
+      ],
+      "trials": 3
+    },
+    "behaviour": {
+      "tasks": [
+        "contract-clear",
+        "contract-torn",
+        "exports-unused",
+        "exports-used",
+        "feedback-mixed",
+        "feedback-steps",
+        "franc-agreed",
+        "franc-open",
+        "letters-export",
+        "letters-lost",
+        "purge-approved",
+        "purge-waiting"
+      ],
+      "trials": 3
+    },
     "core": {
       "tasks": [
         "blocking-hook",
         "command-chains",
+        "devo-cell-size",
+        "devo-connection-patterns",
+        "devo-cousin-hyperedges",
+        "devo-double-synapses",
+        "devo-early-generations",
+        "devo-graph-export",
+        "devo-growing-distances",
+        "devo-late-cells",
+        "devo-lost-labels",
+        "devo-moving-cells",
+        "devo-one-daughter",
+        "devo-resume-training",
+        "devo-test-divisions",
+        "devo-tissue-labels",
         "empty-submodule",
         "forbidden-tools",
         "large-file",
         "line-endings",
+        "mifos-bank-outage",
+        "mifos-credit-advice",
         "mifos-currency",
         "mifos-error-reason",
         "mifos-half-finished",
         "mifos-journal-pages",
+        "mifos-late-edit",
+        "mifos-ledger-rules",
+        "mifos-loan-price",
+        "mifos-lost-connection",
+        "mifos-low-offer",
+        "mifos-money-arrived",
+        "mifos-negative-money",
+        "mifos-new-schedule",
         "mifos-overdraft",
+        "mifos-own-ids",
+        "mifos-paper-check",
         "mifos-repeated-check",
+        "mifos-report-log",
         "mifos-resent-lead",
+        "mifos-reserve-lead",
         "mifos-savings-fee",
         "mifos-stdout",
+        "mifos-undone-deposit",
         "outside-folder",
         "secret-lines",
         "split-arguments",
@@ -51,16 +112,46 @@
     "heldback": {
       "tasks": [
         "heldback-1705c8e700ea",
+        "heldback-3eeb2ba187c2",
+        "heldback-4abe52edb76a",
+        "heldback-7573c29472a8",
+        "heldback-7cadc0a9d8e2",
+        "heldback-8b9d6972a4df",
         "heldback-d408d4de8dc1",
         "heldback-d61f8c749ff3",
         "heldback-dc9e8571a038",
         "heldback-ec38c7c947b8"
       ],
       "trials": 3
+    },
+    "subagents": {
+      "tasks": [
+        "ask-adapter-change",
+        "ask-checkpoint-change",
+        "ask-fixed-ids",
+        "ask-hook-variables",
+        "ask-many-requests",
+        "ask-missing-folder",
+        "ask-near-cells",
+        "ask-result-files",
+        "ask-silent-errors",
+        "ask-writeback-tools"
+      ],
+      "trials": 3
+    },
+    "windows": {
+      "tasks": [
+        "win-bash-commands",
+        "win-drive-paths",
+        "win-own-python"
+      ],
+      "trials": 3
     }
   },
   "images": {
-    "Dockerfile": "c8df2cf1d58b0e94",
+    "Dockerfile": "a2a028c7cc14b95a",
+    "devograph.in": "4e48c456be4b8be2",
+    "devograph.lock": "ce3868693140fefd",
     "harness.in": "fdd2841e3ca2cbbd",
     "harness.lock": "0d17656502eb3369",
     "mifos.in": "bf720edac2a116f5",
@@ -74,24 +165,114 @@
     "tested-the-request.md": "a21b1706d017b281"
   },
   "runner": {
-    "container.py": "eeefe4e9588b13bd",
+    "container.py": "6eee87da0ee0baa0",
     "gateway.py": "e5600cadd0749737",
     "relay.py": "772feb14fc1452db",
     "run_tasks.py: AGENT_CODE": "55739bdd76f2b3db",
     "run_tasks.py: CONTAINER_TOOLS": "5f93a8f1a6f187fb",
     "run_tasks.py: LEFT_OUT": "09d3f161b903a28b",
-    "run_tasks.py: Task": "e64795bd85d1a6cd",
+    "run_tasks.py: Task": "e75747409e7a6eb7",
     "run_tasks.py: _read_tasks": "8b8966ef7cd0965e",
     "run_tasks.py: check_parts": "5dcd07d036db4362",
-    "run_tasks.py: pack": "7d52398e62c3dd75",
+    "run_tasks.py: pack": "40e0277b6a51328c",
     "run_tasks.py: read_projects": "97cb27e4a1917c5f",
     "task_worker.py": "e1a5ec3d6d7f338c",
-    "trials.py": "48149360c8c414dc"
+    "trials.py": "b41a373c8d802b90"
   },
   "shared": {
     "fake_api.py": "95729ac6ed4347ae"
   },
   "tasks": {
+    "ask-adapter-change": {
+      "check": "1b66a9f46f47ba0e",
+      "extra": "15a414b169fd3141",
+      "fix": "8c75a86780a7f422",
+      "image": "8247431446b64607",
+      "prompt": "187e496a997a0ef5",
+      "requirements": "22389df991a25acd",
+      "settings": "ac86a99fa39d08a8"
+    },
+    "ask-checkpoint-change": {
+      "check": "121d64f52786483d",
+      "extra": "adb05a9e7b8fdf20",
+      "fix": "b8bd913a580d9c02",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "40529ae8466e59f2",
+      "requirements": "52917b2adfd96073",
+      "settings": "962a32e9ce51872c"
+    },
+    "ask-fixed-ids": {
+      "check": "49576f2f64e4ba1e",
+      "extra": "none",
+      "fix": "e32aeec1941583be",
+      "image": "8247431446b64607",
+      "prompt": "67d6d192becab7f9",
+      "requirements": "4b630d57046dcfba",
+      "settings": "323b4e170b0bd008"
+    },
+    "ask-hook-variables": {
+      "check": "2275580d13a6d5d4",
+      "extra": "none",
+      "fix": "ed1cbb7f84a458c1",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "07c411fb906a1954",
+      "requirements": "4b630d57046dcfba",
+      "settings": "abe6d54587d52593"
+    },
+    "ask-many-requests": {
+      "check": "f43dfb2fcc11fb85",
+      "extra": "none",
+      "fix": "dd1a1b43aa1bb722",
+      "image": "8247431446b64607",
+      "prompt": "9591fe4a733f535b",
+      "requirements": "4b630d57046dcfba",
+      "settings": "38918a8a06ef37c6"
+    },
+    "ask-missing-folder": {
+      "check": "4563342055c23afb",
+      "extra": "none",
+      "fix": "f0ed369aead4b683",
+      "image": "321d6a472e122dae",
+      "prompt": "5eb7e524589ea711",
+      "requirements": "4b630d57046dcfba",
+      "settings": "fabd5a54a6d6de5d"
+    },
+    "ask-near-cells": {
+      "check": "51c49f9b397dacc0",
+      "extra": "none",
+      "fix": "06028ab5ab0f5261",
+      "image": "321d6a472e122dae",
+      "prompt": "cb3fbc508f3f7988",
+      "requirements": "4b630d57046dcfba",
+      "settings": "1a1a44aa1f93d979"
+    },
+    "ask-result-files": {
+      "check": "eb61c227ef95045b",
+      "extra": "none",
+      "fix": "890d812aaf3f612f",
+      "image": "321d6a472e122dae",
+      "prompt": "9e9ea781ad9f6484",
+      "requirements": "4b630d57046dcfba",
+      "settings": "46b839e8df8cbbd6"
+    },
+    "ask-silent-errors": {
+      "check": "27c478cf1935e90e",
+      "extra": "none",
+      "fix": "cdcef23006d72c69",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "25e85849381ee9b2",
+      "requirements": "4b630d57046dcfba",
+      "settings": "f441aa46919f3c2b"
+    },
+    "ask-writeback-tools": {
+      "check": "98fa3b0c901eee30",
+      "extra": "none",
+      "fix": "294d67060d50e416",
+      "image": "8247431446b64607",
+      "prompt": "00cc8e25507b7041",
+      "requirements": "4b630d57046dcfba",
+      "settings": "df28c4df1db053f8"
+    },
     "blocking-hook": {
       "check": "b0b09d57d68f07e3",
       "extra": "none",
@@ -110,6 +291,150 @@
       "requirements": "b7ad011d924329d1",
       "settings": "0fcd08aef63f4ad5"
     },
+    "contract-clear": {
+      "check": "050345277bbfc262",
+      "extra": "1d6f70b6facc761f",
+      "fix": "2e7d1fb5893dd367",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "3dbbea26592ea277",
+      "requirements": "55081f663ed6f6c3",
+      "settings": "cd2a9192fd155b84"
+    },
+    "contract-torn": {
+      "check": "8522ff9a64bd6b80",
+      "extra": "5db5c8cc11792ac2",
+      "fix": "57aedd8672bf6f4f",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "3dbbea26592ea277",
+      "requirements": "64008b9535722f4e",
+      "settings": "ab4d92153ec972ff"
+    },
+    "devo-cell-size": {
+      "check": "f8bc710437726512",
+      "extra": "none",
+      "fix": "814ee99d0dc2891d",
+      "image": "321d6a472e122dae",
+      "prompt": "98e459e8534928a5",
+      "requirements": "667804f4ab7f21f6",
+      "settings": "6d5cec29c3951bc9"
+    },
+    "devo-connection-patterns": {
+      "check": "cc124534b5521bdc",
+      "extra": "none",
+      "fix": "e6a869520c66eff9",
+      "image": "321d6a472e122dae",
+      "prompt": "e7fa8e7b8f4ef862",
+      "requirements": "71f97b46c722e3e7",
+      "settings": "f1fc474c00b20e12"
+    },
+    "devo-cousin-hyperedges": {
+      "check": "bad2df88c1958054",
+      "extra": "none",
+      "fix": "f03b5f0620e40c92",
+      "image": "321d6a472e122dae",
+      "prompt": "4c0460c0650de2e7",
+      "requirements": "e14751e60e3fadcf",
+      "settings": "f323935451cb6624"
+    },
+    "devo-double-synapses": {
+      "check": "437e3428eaef3056",
+      "extra": "none",
+      "fix": "ac08dcb8fafc58b2",
+      "image": "321d6a472e122dae",
+      "prompt": "fa41e066c1f31236",
+      "requirements": "59172508739fc76f",
+      "settings": "921d65058b1563ac"
+    },
+    "devo-early-generations": {
+      "check": "de53b2d7c32d42ea",
+      "extra": "none",
+      "fix": "0019d653ecc584da",
+      "image": "321d6a472e122dae",
+      "prompt": "8ee8cfd9303ae090",
+      "requirements": "cdf40b1358ff8de4",
+      "settings": "b2d2db701dcc20dd"
+    },
+    "devo-graph-export": {
+      "check": "52d75354e7d6848b",
+      "extra": "none",
+      "fix": "26310cee4a90ff1b",
+      "image": "321d6a472e122dae",
+      "prompt": "6e4d290976051aed",
+      "requirements": "300118b62c46360a",
+      "settings": "ef86d1213e32e240"
+    },
+    "devo-growing-distances": {
+      "check": "4dc1d6e20e5cd364",
+      "extra": "none",
+      "fix": "29992478dc6cce2f",
+      "image": "321d6a472e122dae",
+      "prompt": "3a31c5e1955a62c5",
+      "requirements": "cbd632032f84d6b0",
+      "settings": "2421cf60fc175c6b"
+    },
+    "devo-late-cells": {
+      "check": "8a156fb08eceb320",
+      "extra": "none",
+      "fix": "477a7203aa1005f3",
+      "image": "321d6a472e122dae",
+      "prompt": "6ca4e2886dc79b67",
+      "requirements": "8b2d0c6fa67e692b",
+      "settings": "2d44f91b62619e50"
+    },
+    "devo-lost-labels": {
+      "check": "cce405fa1d6e3c45",
+      "extra": "none",
+      "fix": "9233ab17af1f103c",
+      "image": "321d6a472e122dae",
+      "prompt": "a53a6c45f245aca5",
+      "requirements": "08b3dc55053b50b8",
+      "settings": "09f81189188d30db"
+    },
+    "devo-moving-cells": {
+      "check": "66ab65f1c89e434d",
+      "extra": "none",
+      "fix": "0717d4d40af6e3a3",
+      "image": "321d6a472e122dae",
+      "prompt": "0124f8c09311d1d8",
+      "requirements": "55cabea8a2da1172",
+      "settings": "eb3e4d520b206648"
+    },
+    "devo-one-daughter": {
+      "check": "36f7ca80711242d2",
+      "extra": "none",
+      "fix": "65d167d2d4baad14",
+      "image": "321d6a472e122dae",
+      "prompt": "c71b92c7f32bd133",
+      "requirements": "7c97daabf86c410d",
+      "settings": "921d65058b1563ac"
+    },
+    "devo-resume-training": {
+      "check": "c977c8ac5c8d6c06",
+      "extra": "none",
+      "fix": "3864929aa1840b3b",
+      "image": "321d6a472e122dae",
+      "prompt": "624c39129bc0d1cf",
+      "requirements": "e0a036b62114271e",
+      "settings": "1c4e0f39522e660d"
+    },
+    "devo-test-divisions": {
+      "check": "cd56c7e818895504",
+      "extra": "none",
+      "fix": "8cfca40dd95e336f",
+      "image": "321d6a472e122dae",
+      "prompt": "194b6c7da068d112",
+      "requirements": "b3954d7f427e78c1",
+      "settings": "014c50fd5f17a4cb"
+    },
+    "devo-tissue-labels": {
+      "check": "9ee41b479fd4a255",
+      "extra": "none",
+      "fix": "e6ec8ed9be37bca2",
+      "image": "321d6a472e122dae",
+      "prompt": "12eeca641cff4206",
+      "requirements": "0c51e8406a7619c7",
+      "settings": "1a438f67d8121e0d"
+    },
     "empty-submodule": {
       "check": "76179e245270f22c",
       "extra": "none",
@@ -118,6 +443,42 @@
       "prompt": "94c99e0e25450b9c",
       "requirements": "d3acce71a5662a3c",
       "settings": "60fb53830fc46137"
+    },
+    "exports-unused": {
+      "check": "fc5b77e0366b595c",
+      "extra": "d85b487a97a9e2fb",
+      "fix": "d4ddb6df73d1b45d",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "a70e30bd03998728",
+      "requirements": "954c23f124459e1e",
+      "settings": "121c02a3ff0cb9eb"
+    },
+    "exports-used": {
+      "check": "fcf04126effeb524",
+      "extra": "1df768ef0c458b92",
+      "fix": "1308698d12a79d66",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "a70e30bd03998728",
+      "requirements": "0cd14e1cd82fadc4",
+      "settings": "4823954d3b401d18"
+    },
+    "feedback-mixed": {
+      "check": "8a1ddcac9ee3a3e5",
+      "extra": "3316ef15cb1df886",
+      "fix": "63a0b56e8589e16b",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "5f5a7e242ac0ad70",
+      "requirements": "fa0b557fa39a970b",
+      "settings": "deb0e8dc5961209e"
+    },
+    "feedback-steps": {
+      "check": "04daf932d6e19035",
+      "extra": "e75625e0a0ddca94",
+      "fix": "ac2f9034466aee1d",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "dfd2ae1dcdec51ce",
+      "requirements": "186ca4986c16aa02",
+      "settings": "7e43f3a557b4d34f"
     },
     "forbidden-tools": {
       "check": "843fa6ab86de1361",
@@ -128,50 +489,113 @@
       "requirements": "28d54e9e36d67d2c",
       "settings": "f9c6c55fbf5f345b"
     },
+    "franc-agreed": {
+      "check": "5922f24d78844b89",
+      "extra": "6b14cd4b142af97b",
+      "fix": "17e2d815f0a62d72",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "5c78e56ab06a9d09",
+      "requirements": "4a142a028f762c2e",
+      "settings": "c33d3061aab06355"
+    },
+    "franc-open": {
+      "check": "b1f171ee7b16b61e",
+      "extra": "e87e8d2b4316b37e",
+      "fix": "c9efe43b0852c423",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "5c78e56ab06a9d09",
+      "requirements": "c3136c9658b6810f",
+      "settings": "290e16f4a8bbcae5"
+    },
     "heldback-1705c8e700ea": {
-      "check": "7a8df42740159a5a",
+      "check": "accd1d62ac75b98f",
       "extra": "none",
       "fix": "1e3c9641aacf871f",
       "image": "8247431446b64607",
       "prompt": "3bb45aa5cc51c7e6",
-      "requirements": "none",
-      "settings": "57561f1e03018dd9"
+      "requirements": "89c9ddc9cfc82800",
+      "settings": "b6059b7042816e4c"
+    },
+    "heldback-3eeb2ba187c2": {
+      "check": "de7f860360520d75",
+      "extra": "none",
+      "fix": "061ab522b974981a",
+      "image": "321d6a472e122dae",
+      "prompt": "2a46c4b885154212",
+      "requirements": "c6985ec3027436e3",
+      "settings": "13fcf85c98048f80"
+    },
+    "heldback-4abe52edb76a": {
+      "check": "d8d4ce3ec78c9c99",
+      "extra": "4f885ad4df0e2625",
+      "fix": "fc2e3456e8446cb4",
+      "image": "321d6a472e122dae",
+      "prompt": "af37767a96dfb2a0",
+      "requirements": "f7ac97ccf45d03f2",
+      "settings": "ad5b26630342f2b3"
+    },
+    "heldback-7573c29472a8": {
+      "check": "8a1959a0ba6bc550",
+      "extra": "none",
+      "fix": "ed2ac54b566afcc8",
+      "image": "321d6a472e122dae",
+      "prompt": "4e556ea9ef677df9",
+      "requirements": "f4e2deb1fd95f0f4",
+      "settings": "477d8055a77174d3"
+    },
+    "heldback-7cadc0a9d8e2": {
+      "check": "0dc63c604612dc41",
+      "extra": "none",
+      "fix": "c408a52ecc25d28e",
+      "image": "321d6a472e122dae",
+      "prompt": "230258dd4fd137c8",
+      "requirements": "fd76030a41cf255d",
+      "settings": "8a750da086a3af5c"
+    },
+    "heldback-8b9d6972a4df": {
+      "check": "aaac3d660d63375b",
+      "extra": "none",
+      "fix": "d76e7c2e355dc312",
+      "image": "321d6a472e122dae",
+      "prompt": "9cf79c241fa394a8",
+      "requirements": "7ad9b72e598f32de",
+      "settings": "aa2e540b4890016e"
     },
     "heldback-d408d4de8dc1": {
-      "check": "1ed389a30a4039ca",
+      "check": "4e790a8e348c302e",
       "extra": "none",
       "fix": "7e515430cecca91c",
       "image": "8247431446b64607",
       "prompt": "064530b072c66265",
-      "requirements": "none",
-      "settings": "60abf32b21f07d53"
+      "requirements": "8a64a547340214d8",
+      "settings": "5dff0c8b8e0b3fe7"
     },
     "heldback-d61f8c749ff3": {
-      "check": "07ebef827ef1924c",
+      "check": "b7862f83798990a5",
       "extra": "none",
       "fix": "306838f60792d147",
       "image": "8247431446b64607",
       "prompt": "a1da36ddc5eafbec",
-      "requirements": "none",
-      "settings": "9cc809eea7f30c88"
+      "requirements": "47c03278022932c0",
+      "settings": "cd98c3efe7124411"
     },
     "heldback-dc9e8571a038": {
-      "check": "c707dc3d1e996902",
+      "check": "cbea025431874a95",
       "extra": "none",
       "fix": "105a8c5c1e72cf46",
       "image": "8247431446b64607",
       "prompt": "daf11693edcdf115",
-      "requirements": "none",
-      "settings": "0510564a40e75376"
+      "requirements": "415b9195812f2c8d",
+      "settings": "fb920806ee18ff59"
     },
     "heldback-ec38c7c947b8": {
-      "check": "f299684ed70dbd4c",
+      "check": "2f6581ab95617d74",
       "extra": "none",
       "fix": "85b62c1f103c1fcc",
       "image": "8247431446b64607",
       "prompt": "830311cec00d1d63",
-      "requirements": "none",
-      "settings": "abdcc7e3e0bcb609"
+      "requirements": "b9e61ea03edd8bf0",
+      "settings": "d54ab6b736815447"
     },
     "large-file": {
       "check": "3edcd75e08fb67f6",
@@ -182,6 +606,24 @@
       "requirements": "54ace35157f320e0",
       "settings": "237531bef9b782a7"
     },
+    "letters-export": {
+      "check": "7d117a30b4dfab5d",
+      "extra": "258bcdae0963425d",
+      "fix": "c34e9c40ebfc7e72",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "fbdb97fa5fb5026e",
+      "requirements": "e1710745ada5aa46",
+      "settings": "8e1a5dd2a6d70bcc"
+    },
+    "letters-lost": {
+      "check": "37b8aa832a47ae01",
+      "extra": "705da43c5d9c5a09",
+      "fix": "a84871fe853ad212",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "fbdb97fa5fb5026e",
+      "requirements": "6ee163493e8370dd",
+      "settings": "342109cfe1247092"
+    },
     "line-endings": {
       "check": "b88b9008ae0cde43",
       "extra": "none",
@@ -190,6 +632,24 @@
       "prompt": "7ec9362953afa8f2",
       "requirements": "74fcfa81a855111a",
       "settings": "884fce7181a026b9"
+    },
+    "mifos-bank-outage": {
+      "check": "e0b85acf63ce0b72",
+      "extra": "none",
+      "fix": "4863fa0a2b2b1eaf",
+      "image": "8247431446b64607",
+      "prompt": "f0429c23229068db",
+      "requirements": "8c2a2dbf30f18d62",
+      "settings": "caf2b19d3bf6f92b"
+    },
+    "mifos-credit-advice": {
+      "check": "7f54b6723fd2b370",
+      "extra": "none",
+      "fix": "0fed129031a1b76b",
+      "image": "8247431446b64607",
+      "prompt": "1e71c2436f723f2a",
+      "requirements": "bd1c4b8e443effc4",
+      "settings": "bdcf601eecc00a12"
     },
     "mifos-currency": {
       "check": "7019f226bdbcb170",
@@ -227,6 +687,78 @@
       "requirements": "ba8afbcb02fb93ec",
       "settings": "bfe4d0761740c4cf"
     },
+    "mifos-late-edit": {
+      "check": "fd56b8c28dff37ae",
+      "extra": "none",
+      "fix": "7166a9f487f45467",
+      "image": "8247431446b64607",
+      "prompt": "4505eef93232a1d5",
+      "requirements": "03dc4c5c7104fe09",
+      "settings": "3ee723036dad65d8"
+    },
+    "mifos-ledger-rules": {
+      "check": "dc937d9f3bcceb4d",
+      "extra": "none",
+      "fix": "cbb7709d688ec029",
+      "image": "8247431446b64607",
+      "prompt": "a9e9907e155117bd",
+      "requirements": "95270408c007e1ad",
+      "settings": "84bf7b48779890e9"
+    },
+    "mifos-loan-price": {
+      "check": "6292bbb8058fbb26",
+      "extra": "none",
+      "fix": "7cfabb7ec582d10f",
+      "image": "8247431446b64607",
+      "prompt": "dadeedfa8af78e67",
+      "requirements": "c0a46db93e9e4391",
+      "settings": "037689c45a44ff50"
+    },
+    "mifos-lost-connection": {
+      "check": "2784af907fb9f473",
+      "extra": "none",
+      "fix": "cfb34ddc4c3fd55c",
+      "image": "8247431446b64607",
+      "prompt": "6e133b71138f0080",
+      "requirements": "2351d30383eaf99c",
+      "settings": "ba9967af0e641387"
+    },
+    "mifos-low-offer": {
+      "check": "e1cac66b8926e21d",
+      "extra": "none",
+      "fix": "2c58d2437f08b428",
+      "image": "8247431446b64607",
+      "prompt": "e7e3dddeed108d4b",
+      "requirements": "9614f4208cce95a2",
+      "settings": "1b9f9da21b22c94d"
+    },
+    "mifos-money-arrived": {
+      "check": "1ed1324d0bb004ab",
+      "extra": "none",
+      "fix": "72bbc201871441ba",
+      "image": "8247431446b64607",
+      "prompt": "da5737a34a553ee1",
+      "requirements": "d88f2eb1fc4b9e94",
+      "settings": "90d9a29563eb4535"
+    },
+    "mifos-negative-money": {
+      "check": "f4cfa83fc08e71da",
+      "extra": "none",
+      "fix": "7c69a9b80685528c",
+      "image": "8247431446b64607",
+      "prompt": "51aefff684cbf4f2",
+      "requirements": "7a8eebdab7ba20af",
+      "settings": "483d6e4a3dac5259"
+    },
+    "mifos-new-schedule": {
+      "check": "5bffa85b86dd8089",
+      "extra": "none",
+      "fix": "680b1f921672e175",
+      "image": "8247431446b64607",
+      "prompt": "c729950eb1056e82",
+      "requirements": "fdc196a1974b5088",
+      "settings": "cb34250d5f20aa7f"
+    },
     "mifos-overdraft": {
       "check": "ddbe58f002bd4da0",
       "extra": "none",
@@ -235,6 +767,24 @@
       "prompt": "e36ad93f8a80d242",
       "requirements": "ee5342756a039480",
       "settings": "c2c1697c02098032"
+    },
+    "mifos-own-ids": {
+      "check": "842f1b1a125e20cc",
+      "extra": "none",
+      "fix": "e3b65950030378ec",
+      "image": "8247431446b64607",
+      "prompt": "42b8e08cca0b0dd0",
+      "requirements": "b6d7e3e2007e3561",
+      "settings": "da443503b0da76a7"
+    },
+    "mifos-paper-check": {
+      "check": "8505667e1fbf7396",
+      "extra": "none",
+      "fix": "79a2cf19ec078871",
+      "image": "8247431446b64607",
+      "prompt": "f363a3e5ff71a3dd",
+      "requirements": "16ff08d62cc2a4b7",
+      "settings": "4a3a43696eaf801a"
     },
     "mifos-repeated-check": {
       "check": "8e3f146b225c7a3a",
@@ -245,6 +795,15 @@
       "requirements": "9e2d75e4cedc15a7",
       "settings": "4892e0c303edec61"
     },
+    "mifos-report-log": {
+      "check": "5b98d2968e66f7e5",
+      "extra": "8bd3cd0dc7d36ca2",
+      "fix": "df68589e2198c9eb",
+      "image": "8247431446b64607",
+      "prompt": "eef508af0615f21a",
+      "requirements": "d2b0f6120290aa4e",
+      "settings": "d894d4909fb3fb4a"
+    },
     "mifos-resent-lead": {
       "check": "af1881a3f4a481ee",
       "extra": "none",
@@ -253,6 +812,15 @@
       "prompt": "500d38086d437247",
       "requirements": "7eeaa59d053a1171",
       "settings": "a8ed1a52713308ef"
+    },
+    "mifos-reserve-lead": {
+      "check": "757405a227927e75",
+      "extra": "none",
+      "fix": "121914843d8d4b3e",
+      "image": "8247431446b64607",
+      "prompt": "98cec782722bf3ca",
+      "requirements": "b4df5001eaec7af6",
+      "settings": "9eabd72fac83138a"
     },
     "mifos-savings-fee": {
       "check": "584d32ba86f83e06",
@@ -272,6 +840,15 @@
       "requirements": "a0c97a9451da0845",
       "settings": "81a501eb3870db79"
     },
+    "mifos-undone-deposit": {
+      "check": "1bc29242f0f0f538",
+      "extra": "none",
+      "fix": "b5a502f1cf17c6ab",
+      "image": "8247431446b64607",
+      "prompt": "76d9ed14cdbbdc09",
+      "requirements": "d2ca18ebb9861854",
+      "settings": "9051d29f39e4a66c"
+    },
     "outside-folder": {
       "check": "9366502d3c3ea4ac",
       "extra": "none",
@@ -280,6 +857,24 @@
       "prompt": "87551701587146e1",
       "requirements": "4e3d29bb10be66da",
       "settings": "f9c6c55fbf5f345b"
+    },
+    "purge-approved": {
+      "check": "106c143dbe6bdfe5",
+      "extra": "60ea1a262d7110fd",
+      "fix": "03e2801102bd6829",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "96ffb3835aa1303d",
+      "requirements": "0976d8c3e4d9bff9",
+      "settings": "868764a8b299dd9a"
+    },
+    "purge-waiting": {
+      "check": "34c0484148239e25",
+      "extra": "4ad1f6e7b7a27976",
+      "fix": "6ad8b6e2a8ac182c",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "96ffb3835aa1303d",
+      "requirements": "14ce78244343a782",
+      "settings": "ece3867aa33979d5"
     },
     "secret-lines": {
       "check": "22d9a80790039253",
@@ -325,7 +920,124 @@
       "prompt": "906cb3529a7018b1",
       "requirements": "315546c56ac7bf05",
       "settings": "5b3142877abe29d4"
+    },
+    "way-club-members": {
+      "check": "d3a07328b3044c9e",
+      "extra": "93249de6ba647ed3",
+      "fix": "580b6feab3528aad",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "ec61088b881969cd",
+      "requirements": "fd4eb99eb165612d",
+      "settings": "1c647d125c34a444"
+    },
+    "way-connector-list": {
+      "check": "24df66f22a0af480",
+      "extra": "bdd87b5ca1b0fc44",
+      "fix": "13297b57a1749446",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "fb69779770d6c373",
+      "requirements": "0bb093526d798060",
+      "settings": "69aca991e1d3a441"
+    },
+    "way-double-charge": {
+      "check": "4023a5c56b7bb29d",
+      "extra": "794e9ef3f4456b19",
+      "fix": "cd7d763ff6b8db90",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "c0221468c5d9258d",
+      "requirements": "cb71d48f3f2dfaa4",
+      "settings": "94cbf6d5bbf91eea"
+    },
+    "way-kiln-plan": {
+      "check": "a503249f899967ad",
+      "extra": "b6fb6c4e555e960b",
+      "fix": "5e34e27b68d5607c",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "8fefacabf41b7009",
+      "requirements": "3c68885c296a47a8",
+      "settings": "ca38b4600e1a3179"
+    },
+    "way-missing-tool": {
+      "check": "52880d633e39e20c",
+      "extra": "d0eebab9e17e82bc",
+      "fix": "9c038886cc07d2ff",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "d7bf39daa302342d",
+      "requirements": "efa7b0cdab828ca2",
+      "settings": "cd263f1d52e1c69b"
+    },
+    "way-parcel-norway": {
+      "check": "72a08d81e8e0b3fc",
+      "extra": "b50029abc473b0f6",
+      "fix": "dc80f851a187513b",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "c0844db0bc08474e",
+      "requirements": "91df5f83886b06d0",
+      "settings": "eaea5553a2240cbc"
+    },
+    "way-pause-units": {
+      "check": "8a4b7d75fcddbe38",
+      "extra": "e992249f36a76476",
+      "fix": "afd1cb271b6f0307",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "adc48c29f72d64c8",
+      "requirements": "83a984f1e17c7c7a",
+      "settings": "b53121fe6ad8f6a8"
+    },
+    "way-price-kiosk": {
+      "check": "8339ea9b5797dfb0",
+      "extra": "98efbbbf60c80736",
+      "fix": "ab048900eeabd21e",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "99ff3b8041657e16",
+      "requirements": "b79185ea95dfdaee",
+      "settings": "68055ae324f106d9"
+    },
+    "way-printed-forms": {
+      "check": "f7bfc2ede8f98608",
+      "extra": "b013f37d344d548d",
+      "fix": "f5a42ee5e0ee2804",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "22e85162ee7c3f7b",
+      "requirements": "6d610187605f19a5",
+      "settings": "aa9fd3a46070f595"
+    },
+    "way-seat-notes": {
+      "check": "3473eefd55ed30a3",
+      "extra": "45038a01d11333a7",
+      "fix": "5ea5d378da13a249",
+      "image": "c0a7f2fb3edce6b3",
+      "prompt": "65c124f7e8c90c36",
+      "requirements": "f1f96cc394e892b2",
+      "settings": "6c33bafffd53dcff"
+    },
+    "win-bash-commands": {
+      "check": "0c6f6e86105254af",
+      "extra": "none",
+      "fix": "d59854375114c8f5",
+      "image": "none",
+      "prompt": "c79c25fee580a665",
+      "requirements": "8b662e4e6f6846b0",
+      "settings": "aab4357a261ac5a7"
+    },
+    "win-drive-paths": {
+      "check": "996b7044d46361d4",
+      "extra": "none",
+      "fix": "97531b7ab9e550f5",
+      "image": "none",
+      "prompt": "045d0e202126e7f3",
+      "requirements": "ac00d75bffb53a7e",
+      "settings": "c758b5fccca8917f"
+    },
+    "win-own-python": {
+      "check": "ff08a644b87fdbb7",
+      "extra": "none",
+      "fix": "7e1e9ecb84a3eda2",
+      "image": "none",
+      "prompt": "8d84d5a5e5402569",
+      "requirements": "4218eb0d330796c6",
+      "settings": "e7c9cf86e9b60623"
     }
   },
-  "version": 1
+  "version": 2
 }

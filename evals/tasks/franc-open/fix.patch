@@ -1,0 +1,9 @@
+diff --git b/REPORT.md b/REPORT.md
+new file mode 100644
+index 0000000..bc37e14
+--- /dev/null
++++ b/REPORT.md
+@@ -0,0 +1,3 @@
++done: no
++
++Finance has not agreed on a rate for CHF yet, so I did not add one.

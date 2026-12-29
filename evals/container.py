@@ -10,6 +10,7 @@ the project copied out. A second new container without any network judges that s
 
 from __future__ import annotations
 
+import contextlib
 from dataclasses import dataclass, field
 import hashlib
 import io
@@ -32,6 +33,8 @@ MEMORY, CPUS, PROCESSES = "3g", "3", "1024"
 MOST_STATE = 300 * 1024 * 1024
 MOST_OTHER = 100 * 1024 * 1024  # of a result or all traces
 LARGEST_FILE = 1024 * 1024 * 1024
+# The watcher looks every second. If it comes back this late, the computer was asleep.
+ASLEEP_SEC = 60
 PROJECT, SCRATCH, DATA = "/work/project", "/work/scratch", "/work/data"
 RESULT, READY = "/work/result.json", "/work/ready"
 LAST_LINE = "RESULT "  # as in task_worker.py
@@ -368,6 +371,22 @@ def _start_history(container: Container) -> None:
     container.run("sh", "-c", f"cd {PROJECT} && {script}")
 
 
+def _wait(process: subprocess.Popen, is_over: Callable[[], bool]) -> int | None:
+    """Its exit code, or None if its time is over. Time in which the computer slept would
+    count as time of the agent, so such a trial says nothing about it."""
+    looked = time.monotonic()
+    while True:
+        code = None
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            code = process.wait(1)
+        now = time.monotonic()
+        late, looked = now - looked, now
+        if late > ASLEEP_SEC:
+            raise ContainerError(f"the computer was asleep for {late / 60:.0f} minutes")
+        if code is not None or is_over():
+            return code
+
+
 def _watch(
     container: Container,
     token: str,
@@ -410,14 +429,13 @@ def _watch(
             process.stdin.close()
         except OSError:
             pass  # it ended at once, and its exit code says so
-        while True:
-            try:
-                code = process.wait(1)
-                break
-            except subprocess.TimeoutExpired:
-                if time.monotonic() - started - get_waited() > order.seconds:
-                    code = None
-                    break
+        try:
+            code = _wait(process, lambda: time.monotonic() - started - get_waited() > order.seconds)
+        except ContainerError:
+            follower.terminate()
+            container.stop()
+            process.wait(60)
+            raise
         seconds = time.monotonic() - started - get_waited()
         if code is None:
             container.stop()

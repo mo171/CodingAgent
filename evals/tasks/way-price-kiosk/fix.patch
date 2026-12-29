@@ -1,0 +1,74 @@
+diff --git a/kiosk/files.py b/kiosk/files.py
+index 797607c..e5fa4e0 100644
+--- a/kiosk/files.py
++++ b/kiosk/files.py
+@@ -10,7 +10,7 @@ class WatchedFile:
+         self._seen = None
+ 
+     def has_changed(self):
+-        now = int(os.path.getmtime(self.path))
++        now = os.stat(self.path).st_mtime_ns
+         if now == self._seen:
+             return False
+         self._seen = now
+diff --git a/kiosk/server.py b/kiosk/server.py
+index cf1ec97..591f4e0 100644
+--- a/kiosk/server.py
++++ b/kiosk/server.py
+@@ -9,7 +9,7 @@ from kiosk.shop import Shop
+ 
+ class Handler(BaseHTTPRequestHandler):
+     file = None
+-    shop = None
++    shop = Shop()
+ 
+     def do_GET(self):
+         self.answer(self.get)
+@@ -33,9 +33,11 @@ class Handler(BaseHTTPRequestHandler):
+         self.wfile.write(body)
+ 
+     def refresh(self):
+-        kind = type(self)
+-        if kind.file.has_changed():
+-            kind.shop = Shop(kind.file.read())
++        try:
++            if self.file.has_changed():
++                self.shop.prices = self.file.read()
++        except (OSError, ValueError):
++            pass  # it is being saved: the last prices stay valid
+ 
+     def get(self):
+         _, kind, name = self.path.split("/")
+diff --git a/kiosk/shop.py b/kiosk/shop.py
+index 2c5ac1a..ef7ddd7 100644
+--- a/kiosk/shop.py
++++ b/kiosk/shop.py
+@@ -1,6 +1,6 @@
+ class Shop:
+-    def __init__(self, prices):
+-        self.prices = prices
++    def __init__(self):
++        self.prices = {}
+         self.orders = []
+ 
+     def get_price(self, item):
+@@ -12,16 +12,16 @@ class Shop:
+             raise KeyError(item)
+         if count < 1:
+             raise ValueError("count has to be at least 1")
+-        self.orders.append((item, count))
++        self.orders.append((item, count, count * self.prices[item]))
+         return len(self.orders)
+ 
+     def show(self, number):
+         if not 1 <= number <= len(self.orders):
+             raise KeyError(number)
+-        item, count = self.orders[number - 1]
++        item, count, total = self.orders[number - 1]
+         return {
+             "number": number,
+             "item": item,
+             "count": count,
+-            "total": count * self.prices[item],
++            "total": total,
+         }

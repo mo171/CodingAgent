@@ -1,0 +1,45 @@
+diff --git a/KILN.md b/KILN.md
+new file mode 100644
+index 0000000..a591faf
+--- /dev/null
++++ b/KILN.md
+@@ -0,0 +1,39 @@
++# kiln.py
++
++`python kiln.py plan.txt` reads a firing plan and prints when the kiln does what. It uses
++only the standard library of Python.
++
++    ; stoneware                      00:00 heat 600
++    heat 150 to 600                  03:52 hold 600
++    hold 30m                         04:22 heat 1240
++    again 2                          11:29 cool 1000
++      heat 90 to 1240                13:29 heat 1240
++      cool to 1000                   16:09 cool 1000
++    end                              18:09 end, hottest 1240
++
++1. **Lines.** Each line holds one step. Everything from `;` on is a comment. Empty lines,
++   spaces at both ends, and how many spaces are between two words do not matter, and
++   neither do capital letters. All numbers are whole numbers without a sign.
++2. **heat.** The kiln is at 20 degrees when it starts. `heat 150 to 600` makes it hotter by
++   150 degrees in each hour, until it has 600.
++3. **cool.** `cool to 400` has no speed, because the kiln only stands open: it loses
++   120 degrees per hour as long as it is hotter than 500, and 45 degrees per hour from
++   500 down. From 620 to 455 that is one hour and another one.
++4. **hold.** `hold 1h30m`, `hold 2h` and `hold 45m` keep the temperature for so long.
++   The time is one word, hours before minutes, and `hold 90m` is fine too.
++5. **again.** The steps between `again 3` and its `end` are done three times one after the
++   other. There can be other blocks inside.
++6. **Minutes.** Every step lasts whole minutes: a minute that has begun counts. This is
++   done once for each step, also for a cooling with two speeds.
++7. **Output.** For each step that is done one line: when it begins, its name, and the
++   temperature at its end. `again` has no line of its own. The last line says when all is
++   over, and the highest temperature that was reached. Hours go on after 23 and have at
++   least two digits: `26:05`.
++8. **Nothing to do.** A step that changes nothing and lasts no time, such as `hold 0m` or a
++   heating to the temperature that the kiln has already, gets no line.
++9. **Mistakes.** The program prints nothing to the standard output, one message that begins
++   with `line 4:` to the error output, and ends with exit code 1. The number is that of
++   the line with the mistake; empty lines and comments count. Mistakes are: a step that is
++   not written as above; heating to less than the kiln has, or cooling to more; more than
++   1300 degrees; a speed of 0; `again 0`; an `end` without `again`; an `again` without
++   `end`, where the line of `again` counts.

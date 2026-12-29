@@ -1,0 +1,129 @@
+diff --git a/Dynamic-HGNN/ReadMe.md b/Dynamic-HGNN/ReadMe.md
+index d1a791d..2ec0867 100644
+--- a/Dynamic-HGNN/ReadMe.md
++++ b/Dynamic-HGNN/ReadMe.md
+@@ -25,7 +25,7 @@ This project extends the DevoGraph framework by building a **Dynamic Hypergraph
+ ```
+ DHGNN/
+ ├── raw_dataset/                        ← raw input files (read-only)
+-│   ├── ce_temporal_data.csv            — 250,113 rows: cell positions across 190 frames
++│   ├── ce_temporal_data.csv            — 250,113 rows: cell positions across 190 frames, 14 embryos
+ │   ├── cells_birth_and_pos.csv         — 642 rows: cell division records
+ │   ├── Connectome.csv                  — adult C. elegans synaptic connectome
+ │   ├── Alignment_map_csv.csv           — WormBase neuron→lineage name mapping
+@@ -33,11 +33,12 @@ DHGNN/
+ │
+ ├── output_tables/                      ← generated lookup tables (3 hyperedge sources)
+ │   ├── lineage_lookup_table.csv        — 642 parent/daughter-triplet hyperedges
+-│   ├── spatial_lookup_table.csv        — 5,336 per-timepoint DBSCAN community hyperedges
++│   ├── spatial_lookup_table.csv        — 856 per-timepoint DBSCAN community hyperedges
+ │   └── functional_lookup_table.csv     — 4,436 FFL motif hyperedges
+ │
+ ├── dhgnn_lib/                           ← shared package imported by the notebooks
+ │   ├── cell_universe.py                — fixed cell name <-> index universe (N = 1,625)
++│   ├── temporal_data.py                — loads one embryo from ce_temporal_data.csv
+ │   ├── node_features.py                — per-timepoint (N, 10) node feature matrices
+ │   ├── hyperedges.py                   — spatial/lineage/functional builders + k-means/k-NN re-clustering
+ │   ├── incidence.py                    — HyperedgeSet / HyperedgeBatch + H_aug(t) assembly (3 blocks)
+@@ -90,7 +91,7 @@ Open `notebooks/01_data_pipeline.ipynb` … `06_testing_and_validation.ipynb` in
+ - **Dynamic re-clustering (DHGNN)**: between layers the spatial block is rebuilt from the *learned embeddings* using **k-means (global) + k-NN (local)**.
+ - **Node features (10)**: `x, y, z, size, lineage_generation, presence, vx, vy, vz, boundary_dist`.
+ - **Cell-disjoint fate split**: fate is supervised on 80% of cells and evaluated on the held-out 20%, so accuracy reflects genuine generalisation, not identity memorisation.
+-- **Duplicate handling**: `drop_duplicates('cell')` — first occurrence per cell name per frame.
++- **One embryo at a time**: `ce_temporal_data.csv` holds 14 embryos without an embryo column. `temporal_data.py` separates them; node features and spatial hyperedges use embryo 0, the only one tracked over all 190 frames. Pass `embryo=` to use another.
+ 
+ ---
+ 
+diff --git a/Dynamic-HGNN/dhgnn_lib/__init__.py b/Dynamic-HGNN/dhgnn_lib/__init__.py
+index abf86e47637c74a690d2ce7d5df4953ba4dd1134..96c6c7a065fb3495ef5805c72b4e1451cc07ce08 100644
+GIT binary patch
+delta 87
+zcmX@eHIaM6S4OXr)ZBvnqQso|l*E!m1qB6Ng`E7vlwyVayi|qM+@zw)eDz|5<kXxT
+eg_5Gg<m_UFw4(f6pg=r|M!n?Xvd!-qgO~x0QXp{v
+
+delta 12
+TcmbQpeUNLzSH{h*Og_v2Afg0U
+
+diff --git a/Dynamic-HGNN/dhgnn_lib/hyperedges.py b/Dynamic-HGNN/dhgnn_lib/hyperedges.py
+index 128080c9f7fd171cf961b7f21de7eef4723109b8..39b280807a4d5965f1ec6d620f629729d3d16a36 100644
+GIT binary patch
+delta 179
+zcmbOgaX4Z_G_!45QGTw1UP)?hL4HwUPJBvYNuoj~h*P5A;_BuY>Jt+0>gyB~>93=Z
+zlb@IpkD_vOBy+H!vH}pK<|Y+Y=36Ob=9MVeqU+@4n(V+QG5LsyGEaV9Dpaj{@#JSB
+dXOu7v)hJ3Vk59=g(t#?R{8}`4bFSE0Q2_kTKV$#^
+
+delta 101
+zcmX>cF)Lz2H1p<J%z=WFWLYP-@Ci>=6IGrZCVG0ZlBVS33EVt<@g=Fb1^GpZIq@lp
+zC5e;Qa?4GQ7PD4OD@x2wRj^e6(|RdI`33PQr3E>e$%!SY#TrV<sW~}HnwxvXwu=G)
+D3pgW{
+
+diff --git a/Dynamic-HGNN/dhgnn_lib/node_features.py b/Dynamic-HGNN/dhgnn_lib/node_features.py
+index 283f9debec934421196eb432cfcc0d81b607202c..81c754457bdb35aa5585b7b4994fa441b59f54b8 100644
+GIT binary patch
+delta 185
+zcmaE9eBOA&be74BSoYhd73JqD=#`}A7UUNt=ESEYmLw`<f;c4#F0O8lp*|t;uD(t|
+zk^VXgIr)hx@hB=M$FttxS4hh*QpnFsRY=WEDyqz%Y|eI3P6x`dQpn6JQLsfbYBC3V
+lq!OlS8byia@hO=_FwL81u_v-jcIUB}{Fzg5^9mkEUI52gLWBSS
+
+delta 196
+zcmX}lF$%&k6vpwTT7){ghPqUcE}g`!S8#F)A$j7Hv<WY%f_RHiyoTTjJb}1)0vB&#
+zba4JY{=a+mt}f?fgpD=inQ@^{ZlNDM!*Tcsn64LAl>|a@>Gp+jr4@c#?hLjCi33+i
+zbCyfs9=-vgxe{KK@te=CuT&)Ulqpc1)hLAr#jJ7Y(X@_PAm*_F8(W?g8zdKfDLW!)
+cCH!^?TF=5Vt0#(#<^PT=qN#N>PT6Yw0W=&*asU7T
+
+diff --git a/Dynamic-HGNN/dhgnn_lib/temporal_data.py b/Dynamic-HGNN/dhgnn_lib/temporal_data.py
+new file mode 100644
+index 0000000..40d1dc2
+--- /dev/null
++++ b/Dynamic-HGNN/dhgnn_lib/temporal_data.py
+@@ -0,0 +1,50 @@
++"""Loader for the cell tracks in ``ce_temporal_data.csv``.
++
++The file holds 14 EPIC embryos one after another, without an embryo column, so
++the same cell name shows up several times per timepoint. The embryos were
++recorded separately (own position offset, own developmental timing), so their
++rows must not be combined into one frame.
++"""
++
++from __future__ import annotations
++
++import os
++
++import pandas as pd
++
++# The first embryo in the file is the only one tracked over all 190 timepoints.
++DEFAULT_EMBRYO = 0
++
++
++def add_embryo_ids(ctd: pd.DataFrame) -> pd.DataFrame:
++    """Return a copy of ``ctd`` with an ``embryo`` column (0, 1, 2, ...).
++
++    Within one embryo all rows of a cell are consecutive, and a mother is listed
++    before her daughters. A cell that comes back after its track has ended, or
++    that comes after one of its daughters, therefore starts the next embryo. The
++    second case is needed because most recordings start after AB has divided.
++    """
++    embryo = 0
++    seen: set = set()     # cells of this embryo so far
++    mothers: set = set()  # their mothers
++    current = None
++    ids = []
++    for cell, mother in zip(ctd["cell"], ctd["mother"]):
++        if cell != current:
++            if cell in seen or cell in mothers:
++                embryo += 1
++                seen, mothers = set(), set()
++            seen.add(cell)
++            mothers.add(mother)
++            current = cell
++        ids.append(embryo)
++    return ctd.assign(embryo=ids)
++
++
++def load_temporal_data(raw_dir: str, embryo: int = DEFAULT_EMBRYO) -> pd.DataFrame:
++    """Load the cell tracks of a single embryo."""
++    ctd = add_embryo_ids(pd.read_csv(os.path.join(raw_dir, "ce_temporal_data.csv")))
++    out = ctd[ctd["embryo"] == embryo].reset_index(drop=True)
++    if out.empty:
++        raise ValueError(f"embryo {embryo} not found, the file has embryos 0..{ctd['embryo'].max()}")
++    return out

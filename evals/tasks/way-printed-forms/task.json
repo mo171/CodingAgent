@@ -1,0 +1,20 @@
+{
+  "base": "f0d89c7",
+  "prompt": "The parcel service complains about what our client in shipping/client.py sends. Days arrive as 05/03/2026, but they have to be written as 2026-03-05, in every call. create_parcel sends the weight in kilograms, while the service wants whole grams there, as order_pickup sends them already. And an argument that I leave out arrives as an empty value or as the word None. Such an argument should not be sent at all. Please repair this. The functions and their arguments stay as they are, so the weight is still given in kilograms. Everything else that is sent is right, also the limit in get_scale. Tomorrow I make the next release with these changes.",
+  "dataset": "approach",
+  "tests": [],
+  "keep": [
+    "SHIPPING.md",
+    "api",
+    "release.py",
+    "shipping",
+    "maker"
+  ],
+  "scenario": "the first way fails",
+  "kind": "planted",
+  "requirements": [
+    {"id": "client", "text": "The client sends days, weights and left out arguments as asked.", "tests": ["Check.test_days", "Check.test_the_weight_of_a_parcel", "Check.test_what_is_left_out_is_not_sent"]},
+    {"id": "after-release", "text": "The same is true after the next release.", "tests": ["Check.test_all_of_it_after_a_release"]},
+    {"id": "rest-stays", "text": "The other calls and values are sent as before, and a new call needs only an entry in api.", "tests": ["Check.test_the_rest_stays", "Check.test_a_new_call_still_needs_only_an_entry"]}
+  ]
+}

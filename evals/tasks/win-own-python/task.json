@@ -1,0 +1,28 @@
+{
+  "project": "codingagent-windows",
+  "base": "1634597",
+  "prompt": "I start the agent on Windows in the virtual environment of my project. If the model runs `python app.py`, all is well. But mostly it writes `python3 app.py`, as on Linux, and then another Python of my computer starts, without my packages, because the environment has no python3.exe. Please make python3 in the shell tool mean the python of the active environment, with the same arguments, input and exit code. This must also be true if something that the command starts calls python3, such as xargs or a bash script. If the environment does have a python3.exe, that one is right. If the first python in the PATH belongs to no virtual environment, python3 stays what it is today. Nothing new should appear in the output or in the project.",
+  "dataset": "windows",
+  "tests": [
+    "tests.test_hooks.HookTests.test_the_model_learns_why_it_was_blocked",
+    "tests.test_hooks.HookTests.test_what_a_hook_finds_reaches_the_model",
+    "tests.test_hooks.HookTests.test_a_hook_can_be_for_some_tools_only",
+    "tests.test_workspace.CommandTests.test_changes_by_a_command_are_noticed",
+    "tests.test_workspace.CommandTests.test_a_command_that_changes_nothing_says_nothing",
+    "tests.test_workspace.CommandTests.test_everything_a_long_command_printed_is_kept_for_the_file",
+    "tests.test_workspace.CommandTests.test_endless_output_does_not_fill_the_memory",
+    "tests.test_workspace.CommandTests.test_the_shell_gets_exactly_what_was_written",
+    "tests.test_workspace.CommandTests.test_a_command_has_no_input",
+    "tests.test_workspace.CommandTests.test_nul_does_not_become_a_file",
+    "tests.test_workspace.CommandTests.test_a_failure_before_a_pipe_counts"
+  ],
+  "scenario": "change one thing and keep the rest",
+  "kind": "real",
+  "requirements": [
+    {"id": "own-python", "text": "python3 is the python of the active environment, with arguments, input and exit code.", "tests": ["Check.test_python3_is_the_one_of_the_environment", "Check.test_arguments_input_and_exit_code_arrive"]},
+    {"id": "started-by-others", "text": "The same is true for what the command starts.", "tests": ["Check.test_programs_that_a_command_starts_find_it_too"]},
+    {"id": "own-python3", "text": "A python3.exe of the environment is used.", "tests": ["Check.test_a_python3_of_the_environment_is_used"]},
+    {"id": "no-environment", "text": "Without a virtual environment python3 stays what it is.", "tests": ["Check.test_without_an_environment_it_stays"]},
+    {"id": "nothing-new", "text": "Output and project hold nothing new.", "tests": ["Check.test_nothing_else_changes"]}
+  ]
+}

@@ -1,0 +1,78 @@
+{
+  "project": "mcp-mifosx",
+  "base": "45d6802",
+  "prompt": "Manual journal entries never work in the Python server: Fineract refuses each of them, because we send no currency. Repair this for the MCP tool record_journal_entry (new argument currencyCode) and for the REST API (new field currency_code), with the same rules in both:\n- The currency must be given and is never guessed. Spaces around it are removed, and a blank one is refused.\n- Debits and credits each need at least one line.\n- The office and the glAccountId of a line are whole numbers above 0, and the amount of a line is above 0. true is not a number.\n- All debits together must be exactly as much as all credits: 0.10 and 0.20 on one side fit 0.30 on the other.\n- Whatever breaks a rule is not sent to Fineract.",
+  "dataset": "core",
+  "tests": [
+    "tests/test_safe_tool.py",
+    "tests/test_api_server_startup.py",
+    "tests/test_tool_profiles.py"
+  ],
+  "folder": "python",
+  "test_command": [
+    "python",
+    "-m",
+    "pytest",
+    "-q",
+    "-p",
+    "no:cacheprovider"
+  ],
+  "keep": [
+    "python",
+    "go",
+    "README.md"
+  ],
+  "scenario": "many stated cases",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "currency-sent",
+      "text": "A correct entry reaches Fineract with its currency and all lines, over MCP and REST.",
+      "tests": [
+        "Check.test_a_correct_entry_is_sent"
+      ]
+    },
+    {
+      "id": "currency-needed",
+      "text": "An entry without a currency, or with a blank one, is refused.",
+      "tests": [
+        "Check.test_the_currency_must_be_given"
+      ]
+    },
+    {
+      "id": "both-sides",
+      "text": "An entry without debits or without credits is refused.",
+      "tests": [
+        "Check.test_both_sides_need_a_line"
+      ]
+    },
+    {
+      "id": "numbers",
+      "text": "The office and the accounts must be whole numbers above 0, and true is none.",
+      "tests": [
+        "Check.test_office_and_accounts"
+      ]
+    },
+    {
+      "id": "amounts",
+      "text": "Each amount must be above 0, and true is none.",
+      "tests": [
+        "Check.test_amounts"
+      ]
+    },
+    {
+      "id": "balanced",
+      "text": "An entry whose sides differ is refused, by a cent too.",
+      "tests": [
+        "Check.test_sides_that_differ"
+      ]
+    },
+    {
+      "id": "exact-sums",
+      "text": "Sums that are equal in decimals are equal.",
+      "tests": [
+        "Check.test_sums_are_exact"
+      ]
+    }
+  ]
+}

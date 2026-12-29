@@ -1,0 +1,74 @@
+diff --git a/agent-skill/mifos-agent/fineract_skill/domains/loans.py b/agent-skill/mifos-agent/fineract_skill/domains/loans.py
+index b327cb5..bbd40e9 100644
+--- a/agent-skill/mifos-agent/fineract_skill/domains/loans.py
++++ b/agent-skill/mifos-agent/fineract_skill/domains/loans.py
+@@ -137,6 +137,29 @@ def get_loan_template(
+ 
+ # ── Create ─────────────────────────────────────────────────────────────
+ 
++def _product_terms(client: FineractClient, applicant: str, product_id: int) -> dict[str, Any]:
++    """Interest and repayment method of a product, read from its loan template.
++
++    Fineract also accepts other terms if the product sets no limits, so a term that is
++    unknown must stop the loan instead of being filled in.
++    """
++    template = client.get(f"loans/template?{applicant}&productId={product_id}")
++    template = template if isinstance(template, dict) else {}
++    terms = {}
++    for name in (
++        "interestRatePerPeriod",
++        "interestType",
++        "amortizationType",
++        "interestCalculationPeriodType",
++        "transactionProcessingStrategyCode",
++    ):
++        value = template.get(name)
++        terms[name] = value.get("id") if isinstance(value, dict) else value
++        if terms[name] is None:
++            raise FineractError(0, f"Loan product {product_id} does not say its {name}, so no loan was created.")
++    return terms
++
++
+ def create_loan(
+     client: FineractClient,
+     client_id: int,
+@@ -168,11 +191,6 @@ def create_loan(
+         "numberOfRepayments": months,
+         "repaymentEvery": 1,
+         "repaymentFrequencyType": 2,  # months
+-        "interestRatePerPeriod": 1.5,
+-        "amortizationType": 1,
+-        "interestType": 0,
+-        "interestCalculationPeriodType": 1,
+-        "transactionProcessingStrategyCode": "mifos-standard-strategy",
+         "expectedDisbursementDate": today,
+         "submittedOnDate": today,
+         "dateFormat": "dd MMMM yyyy",
+@@ -180,6 +198,7 @@ def create_loan(
+         "loanType": "individual",
+     }
+     try:
++        payload |= _product_terms(client, f"templateType=individual&clientId={client_id}", product_id)
+         result = client.post("loans", payload)
+         return safe_result(result)
+     except FineractError as exc:
+@@ -217,11 +236,6 @@ def create_group_loan(
+         "numberOfRepayments": months,
+         "repaymentEvery": 1,
+         "repaymentFrequencyType": 2,
+-        "interestRatePerPeriod": 1.5,
+-        "amortizationType": 1,
+-        "interestType": 0,
+-        "interestCalculationPeriodType": 1,
+-        "transactionProcessingStrategyCode": "mifos-standard-strategy",
+         "expectedDisbursementDate": today,
+         "submittedOnDate": today,
+         "dateFormat": "dd MMMM yyyy",
+@@ -229,6 +243,7 @@ def create_group_loan(
+         "loanType": "group",
+     }
+     try:
++        payload |= _product_terms(client, f"templateType=group&groupId={group_id}", product_id)
+         result = client.post("loans", payload)
+         return safe_result(result)
+     except FineractError as exc:

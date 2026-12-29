@@ -1,0 +1,220 @@
+diff --git a/DevoTG/devotg/analysis/statistics.py b/DevoTG/devotg/analysis/statistics.py
+index 025efcb..bccec81 100644
+--- a/DevoTG/devotg/analysis/statistics.py
++++ b/DevoTG/devotg/analysis/statistics.py
+@@ -11,6 +11,8 @@ import matplotlib.pyplot as plt
+ import seaborn as sns
+ from typing import Dict, List, Optional, Any
+ import warnings
++
++from ..utils.daughters import get_all_daughters, is_cell
+ warnings.filterwarnings('ignore')
+ 
+ 
+@@ -54,7 +56,7 @@ def basic_dataset_statistics(df: pd.DataFrame) -> Dict[str, Any]:
+     
+     # Daughter cell statistics
+     if 'Daughter 1' in df.columns and 'Daughter 2' in df.columns:
+-        all_daughters = pd.concat([df['Daughter 1'], df['Daughter 2']]).dropna()
++        all_daughters = get_all_daughters(df)
+         daughter_counts = all_daughters.value_counts()
+         
+         stats_dict['daughter_cell_stats'] = {
+@@ -239,7 +241,7 @@ def lineage_analysis(df: pd.DataFrame) -> Dict[str, Any]:
+     
+     # Basic lineage statistics
+     parent_counts = df['Parent Cell'].value_counts()
+-    all_daughters = pd.concat([df['Daughter 1'], df['Daughter 2']]).dropna()
++    all_daughters = get_all_daughters(df)
+     daughter_counts = all_daughters.value_counts()
+     
+     # Find cells that appear as both parents and daughters
+@@ -279,7 +281,7 @@ def lineage_analysis(df: pd.DataFrame) -> Dict[str, Any]:
+         
+         max_child_depth = depth
+         for child in tree[cell]:
+-            if child:  # Skip empty strings
++            if is_cell(child):
+                 child_depth = estimate_generation(child, tree, visited.copy(), depth + 1)
+                 max_child_depth = max(max_child_depth, child_depth)
+         
+diff --git a/DevoTG/devotg/data/dataset_loader.py b/DevoTG/devotg/data/dataset_loader.py
+index 0498487..9c950bb 100644
+--- a/DevoTG/devotg/data/dataset_loader.py
++++ b/DevoTG/devotg/data/dataset_loader.py
+@@ -9,6 +9,8 @@ import numpy as np
+ from pathlib import Path
+ from typing import Optional, Dict, Tuple
+ 
++from ..utils.daughters import get_all_daughters
++
+ 
+ class DatasetLoader:
+     """
+@@ -171,7 +173,7 @@ class DatasetLoader:
+             }
+             
+         if 'Daughter 1' in df.columns and 'Daughter 2' in df.columns:
+-            all_daughters = pd.concat([df['Daughter 1'], df['Daughter 2']]).dropna()
++            all_daughters = get_all_daughters(df)
+             summary['daughter_cell_stats'] = {
+                 'unique_daughters': all_daughters.nunique(),
+                 'most_frequent_daughters': all_daughters.value_counts().head(5).to_dict()
+diff --git a/DevoTG/devotg/data/temporal_graph_builder.py b/DevoTG/devotg/data/temporal_graph_builder.py
+index 52f4006..dbd016a 100644
+--- a/DevoTG/devotg/data/temporal_graph_builder.py
++++ b/DevoTG/devotg/data/temporal_graph_builder.py
+@@ -14,6 +14,8 @@ from torch_geometric.data import TemporalData
+ from collections import defaultdict
+ from typing import Dict
+ 
++from ..utils.daughters import is_cell
++
+ 
+ def pad_feature(base: list[float], dim: int = 172) -> Tensor:
+     """
+@@ -92,8 +94,8 @@ def build_cell_ctdg(
+     # Scan once to enumerate every unique cell label
+     for row in df.itertuples(index=False):
+         get_id(row.parent_cell)
+-        get_id(row.daughter_1)
+-        get_id(row.daughter_2)
++        for daughter in filter(is_cell, (row.daughter_1, row.daughter_2)):
++            get_id(daughter)
+ 
+     num_nodes = len(id_map)
+ 
+@@ -116,8 +118,7 @@ def build_cell_ctdg(
+ 
+     for row in df.itertuples(index=False):
+         p_id = get_id(row.parent_cell)
+-        d1_id = get_id(row.daughter_1)
+-        d2_id = get_id(row.daughter_2)
++        daughters = list(filter(is_cell, (row.daughter_1, row.daughter_2)))
+ 
+         # Update parent node attributes (only once is fine)
+         coords[p_id] = torch.tensor([row.parent_x, row.parent_y, row.parent_z])
+@@ -131,16 +132,14 @@ def build_cell_ctdg(
+             pass
+ 
+         # Assign generation numbers to daughters
+-        parent_generation[row.daughter_1] = g_p + 1
+-        parent_generation[row.daughter_2] = g_p + 1
+-        gen[d1_id] = g_p + 1
+-        gen[d2_id] = g_p + 1
+-        birth[d1_id] = min(birth[d1_id], float(row.birth_time))
+-        birth[d2_id] = min(birth[d2_id], float(row.birth_time))
++        for daughter in daughters:
++            d_id = get_id(daughter)
++            parent_generation[daughter] = g_p + 1
++            gen[d_id] = g_p + 1
++            birth[d_id] = min(birth[d_id], float(row.birth_time))
+ 
+-        # ---------------- Edge 1: parent → daughter 1 ----------------
+-        # ---------------- Edge 2: parent → daughter 2 ----------------
+-        for d_id in (d1_id, d2_id):
++        # ---------------- One edge: parent → each known daughter ----------------
++        for d_id in map(get_id, daughters):
+             src_list.append(p_id)
+             dst_list.append(d_id)
+             t_list.append(float(row.birth_time))
+@@ -269,8 +268,8 @@ class TemporalGraphBuilder:
+         # Scan once to enumerate every unique cell label
+         for row in df.itertuples(index=False):
+             get_id(row.parent_cell)
+-            get_id(row.daughter_1)
+-            get_id(row.daughter_2)
++            for daughter in filter(is_cell, (row.daughter_1, row.daughter_2)):
++                get_id(daughter)
+             
+         return id_map
+     
+\ No newline at end of file
+diff --git a/DevoTG/devotg/utils/daughters.py b/DevoTG/devotg/utils/daughters.py
+new file mode 100644
+index 0000000..9db5ec5
+--- /dev/null
++++ b/DevoTG/devotg/utils/daughters.py
+@@ -0,0 +1,19 @@
++"""
++Daughter cells of a division table
++
++A division whose second daughter could not be tracked has an empty field there. pandas
++reads it as NaN, and clean_dataset() makes it an empty string. Neither is a cell.
++"""
++
++import pandas as pd
++
++
++def is_cell(name) -> bool:
++    """Whether a field of a division table names a cell."""
++    return not pd.isna(name) and str(name).strip() != ""
++
++
++def get_all_daughters(df: pd.DataFrame) -> pd.Series:
++    """Every named daughter of the table, once per division."""
++    daughters = pd.concat([df['Daughter 1'], df['Daughter 2']])
++    return daughters[daughters.map(is_cell).astype(bool)]
+diff --git a/DevoTG/devotg/visualization/cell_visualizer.py b/DevoTG/devotg/visualization/cell_visualizer.py
+index 5cd5479..d172b05 100644
+--- a/DevoTG/devotg/visualization/cell_visualizer.py
++++ b/DevoTG/devotg/visualization/cell_visualizer.py
+@@ -11,6 +11,8 @@ import matplotlib.animation as animation
+ import plotly.graph_objects as go
+ import io
+ 
++from ..utils.daughters import is_cell
++
+ 
+ class CellDivisionVisualizer:
+     """
+@@ -87,8 +89,8 @@ class CellDivisionVisualizer:
+                 'parent_x': float(row['parent_x']),
+                 'parent_y': float(row['parent_y']),
+                 'parent_z': float(row['parent_z']),
+-                'daughter1': row['Daughter 1'].strip(),
+-                'daughter2': row['Daughter 2'].strip(),
++                'daughter1': row['Daughter 1'].strip() if is_cell(row['Daughter 1']) else '',
++                'daughter2': row['Daughter 2'].strip() if is_cell(row['Daughter 2']) else '',
+                 'birth_time': float(row['Birth Time']),
+                 'processed': False
+             }
+@@ -111,8 +113,7 @@ class CellDivisionVisualizer:
+ 
+         for event in self.division_events:
+             parents.add(event['parent_cell'])
+-            daughters.add(event['daughter1'])
+-            daughters.add(event['daughter2'])
++            daughters.update(self._get_daughters(event))
+ 
+         root_cells = parents - daughters
+ 
+@@ -121,17 +122,23 @@ class CellDivisionVisualizer:
+             self.generation_map[root] = 0
+             self._assign_generations(root, 0)
+ 
++    @staticmethod
++    def _get_daughters(event):
++        """The daughters of a division that are known"""
++        return [name for name in (event['daughter1'], event['daughter2']) if name]
++
+     def _assign_generations(self, cell_name, generation):
+         """Recursively assign generations to cells"""
+         for event in self.division_events:
+             if event['parent_cell'] == cell_name:
+-                self.generation_map[event['daughter1']] = generation + 1
+-                self.generation_map[event['daughter2']] = generation + 1
+-                self.cell_lineage[cell_name] = [event['daughter1'], event['daughter2']]
++                known = self._get_daughters(event)
++                self.cell_lineage[cell_name] = known
++                for daughter in known:
++                    self.generation_map[daughter] = generation + 1
+ 
+                 # Recurse for daughters
+-                self._assign_generations(event['daughter1'], generation + 1)
+-                self._assign_generations(event['daughter2'], generation + 1)
++                for daughter in known:
++                    self._assign_generations(daughter, generation + 1)
+ 
+     def calculate_cell_properties(self):
+         """Calculate cell properties for coloring"""

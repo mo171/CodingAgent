@@ -1,0 +1,188 @@
+diff --git a/hooks/hook_system.py b/hooks/hook_system.py
+index fd4083a..ff95946 100644
+--- a/hooks/hook_system.py
++++ b/hooks/hook_system.py
+@@ -1,15 +1,12 @@
+ import json
+ import logging
+ import os
+-import shutil
+-import sys
+-import tempfile
+ from typing import Any
+ from agent.outcome import Outcome
+ from config.config import Config, HookConfig, HookTrigger
+ from tools.base import ToolResult
+ from utils.text import truncate_middle
+-from workspace.command import CommandResult, run_command
++from workspace.command import CommandResult, get_shell, run_command
+ 
+ # Operating systems limit the size of one environment variable.
+ MAX_ENV_VALUE_BYTES = 100_000
+@@ -57,25 +54,11 @@ class HookSystem:
+         cwd = self.config.cwd
+         if hook.command:
+             return await run_command(hook.command, cwd, env, hook.timeout_sec)
+-        if sys.platform == "win32":
+-            # Windows cannot start a .sh file, so hand the script to bash.
+-            if not shutil.which("bash"):
+-                raise RuntimeError(
+-                    "'script' needs bash. Install Git for Windows or use 'command'"
+-                )
+-            return await run_command("bash -s", cwd, env, hook.timeout_sec, hook.script)
+-
+-        with tempfile.NamedTemporaryFile(
+-            mode="w", suffix=".sh", delete=False, encoding="utf-8"
+-        ) as f:
+-            f.write("#!/bin/bash\n")
+-            f.write(hook.script)
+-            script_path = f.name
+-        try:
+-            os.chmod(script_path, 0o755)
+-            return await run_command(script_path, cwd, env, hook.timeout_sec)
+-        finally:
+-            os.unlink(script_path)
++        if not get_shell().posix:
++            raise RuntimeError(
++                "'script' needs bash. Install Git for Windows or use 'command'"
++            )
++        return await run_command(hook.script, cwd, env, hook.timeout_sec)
+ 
+     @staticmethod
+     def _get_message(result: CommandResult) -> str:
+diff --git a/workspace/checks.py b/workspace/checks.py
+index 42f05b5..6a1998d 100644
+--- a/workspace/checks.py
++++ b/workspace/checks.py
+@@ -10,6 +10,7 @@ import sys
+ import tomli
+ 
+ from safety.commands import HARMLESS_REDIRECTS, is_safe_command
++from workspace.command import get_shell
+ 
+ MAX_CHECKS = 6
+ # A folder below the project counts only if it looks like a project of its own.
+@@ -234,7 +235,7 @@ def _find_interpreter(folder: Path) -> str:
+         inner = "Scripts/python.exe" if sys.platform == "win32" else "bin/python"
+         if (folder / name / inner).is_file():
+             path = f"{name}/{inner}"
+-            return path.replace("/", "\\") if sys.platform == "win32" else path
++            return path if get_shell().posix else path.replace("/", "\\")
+     return "python"
+ 
+ 
+diff --git a/workspace/command.py b/workspace/command.py
+index 885455a..2c8df40 100644
+--- a/workspace/command.py
++++ b/workspace/command.py
+@@ -3,8 +3,10 @@
+ from __future__ import annotations
+ import asyncio
+ from dataclasses import dataclass
++from functools import lru_cache
+ import os
+ from pathlib import Path
++import re
+ import shutil
+ import signal
+ import sys
+@@ -15,27 +17,61 @@ MAX_CAPTURED_BYTES = 5_000_000
+ WAIT_FOR_OUTPUT_SEC = 1.0
+ 
+ 
++# Windows passes arguments as one text, and Git Bash loses some of the "\\" in it. So it
++# reads the command from its input, which is then closed as everywhere else.
++FROM_INPUT = 'IFS= read -rd "" command; exec </dev/null; eval "$command"'
++# In bash, "2>nul" makes a file with a name that Windows can hardly delete.
++NUL = re.compile(r"""'[^']*'|"(?:\\.|[^"\\])*"|(>\s*)nul\b(?![\w./\\])""", re.IGNORECASE)
++
++
+ @dataclass(frozen=True)
+ class Shell:
+     """The shell that runs commands, and what one must know to write for it."""
+ 
+     name: str
+     rules: str
++    program: str | None  # None is the one of the system
++    posix: bool = True  # reads quotes, "\\" and "$" as sh does
+ 
+ 
++@lru_cache
+ def get_shell() -> Shell:
+     common = (
+         "Each command starts in the working directory: `cd` does not last. Nothing can "
+         "be typed in, so use options such as `--yes` or `--no-pager`."
+     )
+-    if sys.platform == "win32":
++    if sys.platform != "win32":
++        program = _find_posix_shell()
++        return Shell(program, common, program)
++    if program := _find_git_bash():
+         return Shell(
+-            "cmd.exe",
+-            "Join commands with `&&`. Only double quotes group words, single quotes do "
+-            "not. Write for the Windows Command Prompt: no Unix tools, and cmdlets such "
+-            'as Get-ChildItem only as `powershell -NoProfile -Command "..."`. ' + common,
++            "Git Bash (bash on Windows)",
++            "Write for bash, with Unix tools. Write paths with `/`, such as `C:/x`: a "
++            "`\\` outside quotes is lost. Options of Windows programs need two, such as "
++            "`taskkill //F`. " + common,
++            program,
+         )
+-    return Shell(_find_posix_shell(), common)
++    return Shell(
++        "cmd.exe",
++        "Join commands with `&&` in one line. Only double quotes group words, single "
++        "quotes do not. Write for the Windows Command Prompt: no Unix tools, and cmdlets "
++        'such as Get-ChildItem only as `powershell -NoProfile -Command "..."`. ' + common,
++        None,
++        posix=False,
++    )
++
++
++def _find_git_bash() -> str | None:
++    """Not the first "bash" in the path: that may be the one of a Linux system in WSL."""
++    git = shutil.which("git")
++    folders = list(Path(git).resolve().parents)[:3] if git else []
++    for name, inner in (("ProgramFiles", "Git"), ("LOCALAPPDATA", "Programs/Git")):
++        if os.environ.get(name):
++            folders.append(Path(os.environ[name], inner))
++    for folder in folders:
++        if (folder / "bin/bash.exe").is_file() and (folder / "usr/bin/bash.exe").is_file():
++            return str(folder / "bin/bash.exe")
++    return None
+ 
+ 
+ def _find_posix_shell() -> str:
+@@ -88,10 +124,13 @@ async def run_command(
+     cwd: Path,
+     env: dict[str, str],
+     timeout: float,
+-    stdin: str | None = None,
+ ) -> CommandResult:
+     """Run a command to its end, or until the timeout. What it printed is kept either
+     way. If the caller is cancelled, the command is stopped too."""
++    shell = get_shell()
++    stdin = None
++    if sys.platform == "win32" and shell.posix:
++        stdin = NUL.sub(lambda m: f"{m[1]}/dev/null" if m[1] else m[0], command)
+     options = {
+         "stdin": asyncio.subprocess.DEVNULL if stdin is None else asyncio.subprocess.PIPE,
+         "stdout": asyncio.subprocess.PIPE,
+@@ -100,13 +139,14 @@ async def run_command(
+         "env": env,
+         "start_new_session": True,
+     }
+-    if sys.platform == "win32":
++    if not shell.posix:
+         # cmd.exe must receive the command as it was written. Passing a list of
+         # arguments would escape the double quotes in a way it cannot read.
+         process = await asyncio.create_subprocess_shell(command, **options)
+     else:
++        text = command if stdin is None else FROM_INPUT
+         process = await asyncio.create_subprocess_exec(
+-            get_shell().name, "-c", command, **options
++            shell.program, "-c", text, **options
+         )
+ 
+     stdout, stderr = _Capture(), _Capture()

@@ -1,0 +1,75 @@
+{
+  "project": "DevoGraph",
+  "base": "f50c6498",
+  "prompt": "In some of our cell division tables one of the two daughters could not be tracked. The field Daughter 1 or Daughter 2 is then empty in the CSV. DevoTG cannot handle that. CellDivisionVisualizer crashes on such a file. If I run the table through DatasetLoader.clean_dataset first, it does not crash, but all lost daughters together become one cell without a name in the lineage tree. Please make the whole devotg package treat such a row as a division with one known daughter. A lost daughter must not appear or be counted as a cell anywhere, whether I pass the file, the table as pandas reads it, or the cleaned table. When I export the data, the field is empty again. Complete tables give the same results as before.",
+  "dataset": "core",
+  "tests": [
+    "test_temporal_graph_builder.py"
+  ],
+  "test_folder": "test_temporal_graph_builder.py",
+  "folder": "DevoTG",
+  "test_command": [
+    "python",
+    "-m",
+    "pytest",
+    "-q",
+    "-p",
+    "no:cacheprovider"
+  ],
+  "keep": [
+    "DevoTG/devotg",
+    "DevoTG/scripts",
+    "DevoTG/data/cell_lineage_datasets",
+    "DevoTG/test_temporal_graph_builder.py",
+    "DevoTG/README.md"
+  ],
+  "scenario": "several affected places",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "tree",
+      "text": "The lineage tree and its animation load such tables and show only known cells.",
+      "tests": [
+        "Check.test_the_tree_holds_only_known_cells",
+        "Check.test_the_animation_shows_only_known_cells"
+      ]
+    },
+    {
+      "id": "graph",
+      "text": "The temporal graph has one event for each known daughter, and no node for a lost one.",
+      "tests": [
+        "Check.test_the_graph_has_one_event_for_each_known_daughter",
+        "Check.test_the_graph_has_only_known_cells",
+        "Check.test_a_cleaned_table_gives_the_same_graph"
+      ]
+    },
+    {
+      "id": "statistics",
+      "text": "The statistics count only known cells.",
+      "tests": [
+        "Check.test_the_statistics_count_only_known_cells"
+      ]
+    },
+    {
+      "id": "summary",
+      "text": "The summary of the dataset counts only known cells.",
+      "tests": [
+        "Check.test_the_summary_counts_only_known_cells"
+      ]
+    },
+    {
+      "id": "export",
+      "text": "An export leaves the field of a lost daughter empty.",
+      "tests": [
+        "Check.test_an_export_leaves_the_field_empty"
+      ]
+    },
+    {
+      "id": "complete-tables",
+      "text": "Complete tables give the same results as before.",
+      "tests": [
+        "Check.test_complete_tables_stay_as_they_are"
+      ]
+    }
+  ]
+}

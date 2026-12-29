@@ -1,0 +1,222 @@
+diff --git a/python/mcp_server.py b/python/mcp_server.py
+index fbe25d8..cc423f6 100644
+--- a/python/mcp_server.py
++++ b/python/mcp_server.py
+@@ -90,6 +90,12 @@ mcp = FastMCP("Mifos-Banking-Agent")
+ 
+ # --- Shared helpers ---
+ 
++def _explain(answer: Any, missing: str) -> dict:
++    """Why a record could not be read. It is only missing if Fineract says so: with a 404."""
++    if not isinstance(answer, dict) or "error" not in answer:
++        return {"error": "Unexpected answer from Fineract."}
++    return {"error": missing} if answer.get("status_code") == 404 else answer
++
+ def _fmt_date(d) -> str:
+     """Format Fineract dates to '2 March 2026'. Handles list [YYYY,M,D] and string 'YYYY-M-D'."""
+     months = ["","January","February","March","April","May","June",
+@@ -106,8 +112,10 @@ def _fmt_date(d) -> str:
+     return d
+ 
+ def _resolve_client_id(name: str):
+-    """Search for a client by name and return their numeric ID, or None."""
++    """Search for a client by name and return their numeric ID, None, or the error of the search."""
+     result = search_clients_by_name.func(name)
++    if isinstance(result, dict) and "error" in result:
++        return result
+     clients = result if isinstance(result, list) else result.get("pageItems", [])
+     if not clients:
+         return None
+@@ -121,6 +129,8 @@ def _resolve_client_id(name: str):
+ def search_clients(nameQuery: str) -> dict:
+     """Find the client ID for a given name. Returns clientId — use this for all subsequent tool calls."""
+     result = search_clients_by_name.func(nameQuery)
++    if isinstance(result, dict) and "error" in result:
++        return result
+     clients = result if isinstance(result, list) else result.get("pageItems", [])
+     return {
+         "clients": [
+@@ -160,6 +170,8 @@ def get_client_accts(clientId: int = None, clientIds: list = None, id: int = Non
+         search_name = nameQuery or name
+         if search_name:
+             actual_id = _resolve_client_id(search_name)
++            if isinstance(actual_id, dict):
++                return actual_id
+             if not actual_id:
+                 return {"error": f"No client found for name '{search_name}'. Please verify the name and try again."}
+         else:
+@@ -169,7 +181,7 @@ def get_client_accts(clientId: int = None, clientIds: list = None, id: int = Non
+ 
+     result = get_client_accounts.func(int(actual_id))
+     if not isinstance(result, dict) or "error" in result:
+-        return {"error": f"Client ID {actual_id} not found. Call search_clients(name) first."}
++        return _explain(result, f"Client ID {actual_id} not found. Call search_clients(name) first.")
+ 
+     loans = result.get("loanAccounts", [])
+     savings = result.get("savingsAccounts", [])
+@@ -227,7 +239,7 @@ def update_existing_client(clientId: int, firstname: Optional[str] = None, lastn
+     Validates clientId exists before executing."""
+     check = get_client_details.func(clientId)
+     if not isinstance(check, dict) or "error" in check:
+-        return {"error": f"Client ID {clientId} not found."}
++        return _explain(check, f"Client ID {clientId} not found.")
+ 
+     return update_client.func(clientId, firstname, lastname, mobileNo, externalId)
+ 
+@@ -237,7 +249,7 @@ def delete_client_profile(clientId: int) -> dict:
+     Validates clientId exists before executing."""
+     check = get_client_details.func(clientId)
+     if not isinstance(check, dict) or "error" in check:
+-        return {"error": f"Client ID {clientId} not found."}
++        return _explain(check, f"Client ID {clientId} not found.")
+     return delete_client.func(clientId)
+ 
+ @mcp.tool()
+@@ -410,7 +422,7 @@ def approve_disburse_loan(loanId: int, amount: float = None) -> dict:
+     """Approve and disburse a pending loan. Validates loanId exists before executing."""
+     check = get_loan_details.func(loanId)
+     if not isinstance(check, dict) or "error" in check:
+-        return {"error": f"Loan ID {loanId} not found. Check get_client_accts to see valid loanIds."}
++        return _explain(check, f"Loan ID {loanId} not found. Check get_client_accts to see valid loanIds.")
+     status = check.get("status", {}).get("value", "")
+     if "pending" not in status.lower() and "submitted" not in status.lower():
+         return {
+@@ -424,7 +436,7 @@ def reject_loan(loanId: int, note: str = "Rejected via AI Agent due to risk prof
+     """Reject a pending loan application. Validates loanId exists before executing."""
+     check = get_loan_details.func(loanId)
+     if not isinstance(check, dict) or "error" in check:
+-        return {"error": f"Loan ID {loanId} not found. Check get_client_accts to see valid loanIds."}
++        return _explain(check, f"Loan ID {loanId} not found. Check get_client_accts to see valid loanIds.")
+     status = check.get("status", {}).get("value", "")
+     if "pending" not in status.lower() and "submitted" not in status.lower():
+         return {"error": f"Loan {loanId} is in status '{status}' and cannot be rejected. Only pending loans can be rejected."}
+@@ -435,7 +447,7 @@ def make_repayment(loanId: int, amount: float) -> dict:
+     """Make a repayment on an active loan. Validates loanId and status before executing."""
+     check = get_loan_details.func(loanId)
+     if not isinstance(check, dict) or "error" in check:
+-        return {"error": f"Loan ID {loanId} not found. Check get_client_accts to see valid loanIds."}
++        return _explain(check, f"Loan ID {loanId} not found. Check get_client_accts to see valid loanIds.")
+     status = check.get("status", {}).get("value", "")
+     if "active" not in status.lower():
+         return {"error": f"Loan {loanId} is in status '{status}'. Only Active loans can receive repayments."}
+@@ -446,7 +458,7 @@ def apply_loan_fee(loanId: int, feeAmount: float) -> dict:
+     """Apply a fee/charge to a loan. Validates loanId exists before executing."""
+     check = get_loan_details.func(loanId)
+     if not isinstance(check, dict) or "error" in check:
+-        return {"error": f"Loan ID {loanId} not found. Check get_client_accts to see valid loanIds."}
++        return _explain(check, f"Loan ID {loanId} not found. Check get_client_accts to see valid loanIds.")
+     return apply_late_fee.func(loanId, feeAmount, 2)
+ 
+ @mcp.tool()
+@@ -454,7 +466,7 @@ def waive_loan_interest(loanId: int, amount: float, note: str = "AI Authorized W
+     """Waive interest on a loan. Validates loanId exists before executing."""
+     check = get_loan_details.func(loanId)
+     if not isinstance(check, dict) or "error" in check:
+-        return {"error": f"Loan ID {loanId} not found. Check get_client_accts to see valid loanIds."}
++        return _explain(check, f"Loan ID {loanId} not found. Check get_client_accts to see valid loanIds.")
+     return waive_interest.func(loanId, amount, note)
+ 
+ @mcp.tool()
+@@ -528,7 +540,7 @@ def undo_approval(loanId: int) -> dict:
+     """Undo a loan approval so terms can be modified. Only works on approved (not yet disbursed) loans."""
+     check = get_loan_details.func(loanId)
+     if not isinstance(check, dict) or "error" in check:
+-        return {"error": f"Loan ID {loanId} not found."}
++        return _explain(check, f"Loan ID {loanId} not found.")
+     status = check.get("status", {}).get("value", "")
+     if "approved" not in status.lower():
+         return {"error": f"Loan {loanId} is in status '{status}'. Only approved loans can have their approval undone."}
+@@ -539,7 +551,7 @@ def undo_disbursal(loanId: int) -> dict:
+     """Undo a loan disbursal to reverse funds and return the loan to approved status."""
+     check = get_loan_details.func(loanId)
+     if not isinstance(check, dict) or "error" in check:
+-        return {"error": f"Loan ID {loanId} not found."}
++        return _explain(check, f"Loan ID {loanId} not found.")
+     status = check.get("status", {}).get("value", "")
+     if "active" not in status.lower():
+         return {"error": f"Loan {loanId} is in status '{status}'. Only active (disbursed) loans can have their disbursal undone."}
+@@ -560,7 +572,7 @@ def reschedule_loan_app(loanId: int, rescheduleFromDate: str, adjustedDueDate: s
+     At least one modification (adjustedDueDate, newInterestRate, graceOnPrincipal, or extraTerms) is required."""
+     check = get_loan_details.func(loanId)
+     if not isinstance(check, dict) or "error" in check:
+-        return {"error": f"Loan ID {loanId} not found."}
++        return _explain(check, f"Loan ID {loanId} not found.")
+     status = check.get("status", {}).get("value", "")
+     if "active" not in status.lower():
+         return {"error": f"Loan {loanId} is in status '{status}'. Only active loans can be rescheduled."}
+@@ -579,7 +591,7 @@ def update_existing_loan(
+     Only principal, term (months), and productId can be updated."""
+     check = get_loan_details.func(loanId)
+     if not isinstance(check, dict) or "error" in check:
+-        return {"error": f"Loan ID {loanId} not found."}
++        return _explain(check, f"Loan ID {loanId} not found.")
+ 
+     status = check.get("status", {}).get("value", "").lower()
+     if "pending" not in status and "submitted" not in status:
+@@ -594,7 +606,7 @@ def delete_loan_app(loanId: int) -> dict:
+     Only pending/submitted loans can be deleted."""
+     check = get_loan_details.func(loanId)
+     if not isinstance(check, dict) or "error" in check:
+-        return {"error": f"Loan ID {loanId} not found. Check get_client_accts to see valid loanIds."}
++        return _explain(check, f"Loan ID {loanId} not found. Check get_client_accts to see valid loanIds.")
+ 
+     status = check.get("status", {}).get("value", "").lower()
+     if "pending" not in status and "submitted" not in status:
+@@ -665,7 +677,7 @@ def deposit(accountId: int, amount: float) -> dict:
+     """Deposit money into a savings account. Validates accountId exists before executing."""
+     check = get_savings_account.func(accountId)
+     if not isinstance(check, dict) or "error" in check:
+-        return {"error": f"Savings account ID {accountId} not found. Check get_client_accts to see valid savingsIds."}
++        return _explain(check, f"Savings account ID {accountId} not found. Check get_client_accts to see valid savingsIds.")
+     status = check.get("status", {}).get("value", "")
+     if "active" not in status.lower():
+         return {"error": f"Savings account {accountId} is in status '{status}'. Only Active accounts can accept deposits."}
+@@ -676,7 +688,7 @@ def withdraw(accountId: int, amount: float) -> dict:
+     """Withdraw money from a savings account. Validates accountId and balance before executing."""
+     check = get_savings_account.func(accountId)
+     if not isinstance(check, dict) or "error" in check:
+-        return {"error": f"Savings account ID {accountId} not found. Check get_client_accts to see valid savingsIds."}
++        return _explain(check, f"Savings account ID {accountId} not found. Check get_client_accts to see valid savingsIds.")
+     status = check.get("status", {}).get("value", "")
+     if "active" not in status.lower():
+         return {"error": f"Savings account {accountId} is in status '{status}'. Only Active accounts can be withdrawn from."}
+diff --git a/python/tools/mcp_adapter.py b/python/tools/mcp_adapter.py
+index 1f1ec4f..bdd1605 100644
+--- a/python/tools/mcp_adapter.py
++++ b/python/tools/mcp_adapter.py
+@@ -66,7 +66,7 @@ class FineractAdapter:
+             return response.json()
+         except requests.exceptions.RequestException as e:
+             if e.response is not None:
+-                return {"error": self._parse_fineract_error(e.response)}
++                return {"error": self._parse_fineract_error(e.response), "status_code": e.response.status_code}
+             return {"error": f"Connection failed: {str(e)}"}
+ 
+     def execute_post(self, endpoint: str, payload: dict):
+@@ -84,7 +84,7 @@ class FineractAdapter:
+             return response.json()
+         except requests.exceptions.RequestException as e:
+             if e.response is not None:
+-                return {"error": self._parse_fineract_error(e.response)}
++                return {"error": self._parse_fineract_error(e.response), "status_code": e.response.status_code}
+             return {"error": f"Connection failed: {str(e)}"}
+ 
+     def execute_put(self, endpoint: str, payload: dict):
+@@ -100,7 +100,7 @@ class FineractAdapter:
+             return response.json()
+         except requests.exceptions.RequestException as e:
+             if e.response is not None:
+-                return {"error": self._parse_fineract_error(e.response)}
++                return {"error": self._parse_fineract_error(e.response), "status_code": e.response.status_code}
+             return {"error": f"Connection failed: {str(e)}"}
+ 
+     def execute_delete(self, endpoint: str):
+@@ -116,7 +116,7 @@ class FineractAdapter:
+             return response.json()
+         except requests.exceptions.RequestException as e:
+             if e.response is not None:
+-                return {"error": self._parse_fineract_error(e.response)}
++                return {"error": self._parse_fineract_error(e.response), "status_code": e.response.status_code}
+             return {"error": f"Connection failed: {str(e)}"}
+ 
+ 

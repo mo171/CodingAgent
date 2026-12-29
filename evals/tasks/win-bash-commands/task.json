@@ -1,0 +1,26 @@
+{
+  "project": "codingagent-windows",
+  "base": "f532a73",
+  "prompt": "On Windows the agent starts its commands with cmd.exe, but the models write them for bash. So `echo 'a b'` prints the quotes too, and of a script of several lines after `python -c` only the first line runs, which looks fine. Please use Git Bash on Windows if it is installed, and otherwise cmd.exe as before. The git in the PATH shows where it is; the first bash there may be that of WSL. A command must reach bash exactly as written, with all quotes, backslashes and line breaks, and still gets no input. Many models write `2>nul`: that must not create a file. The description of the shell tool has to name the shell, what find_checks proposes has to work in it, and the scripts of hooks must run as well.",
+  "dataset": "windows",
+  "tests": [
+    "tests.test_hooks.HookTests.test_the_model_learns_why_it_was_blocked",
+    "tests.test_hooks.HookTests.test_what_a_hook_finds_reaches_the_model",
+    "tests.test_hooks.HookTests.test_a_hook_can_be_for_some_tools_only",
+    "tests.test_workspace.CommandTests.test_changes_by_a_command_are_noticed",
+    "tests.test_workspace.CommandTests.test_a_command_that_changes_nothing_says_nothing",
+    "tests.test_workspace.CommandTests.test_everything_a_long_command_printed_is_kept_for_the_file",
+    "tests.test_workspace.CommandTests.test_endless_output_does_not_fill_the_memory"
+  ],
+  "scenario": "several affected places",
+  "kind": "real",
+  "requirements": [
+    {"id": "as-written", "text": "Git Bash gets each command exactly as it was written, also with several lines.", "tests": ["Check.test_quotes_and_backslashes_arrive", "Check.test_all_lines_of_a_script_run"]},
+    {"id": "no-input", "text": "A command gets no input.", "tests": ["Check.test_a_command_has_no_input"]},
+    {"id": "nul", "text": "2>nul drops the output and makes no file.", "tests": ["Check.test_nul_does_not_become_a_file"]},
+    {"id": "description", "text": "The description of the tool names bash.", "tests": ["Check.test_the_model_is_told"]},
+    {"id": "checks", "text": "The proposed checks work in this shell.", "tests": ["Check.test_proposed_checks_can_be_run"]},
+    {"id": "hooks", "text": "The scripts of hooks run in it.", "tests": ["Check.test_the_script_of_a_hook_runs"]},
+    {"id": "results-stay", "text": "Exit codes, errors, folders and timeouts are reported as before.", "tests": ["Check.test_results_are_reported_as_before", "Check.test_a_timeout_still_stops_the_command"]}
+  ]
+}

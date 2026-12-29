@@ -1,0 +1,21 @@
+{
+  "project": "codingagent-windows",
+  "base": "f532a73",
+  "prompt": "On Windows many models write paths as Git Bash shows them: `/c/work/app/main.py` for C:/work/app/main.py. Our tools do not know this form. They say that the file does not exist, or ask me whether they may write outside of the project, and then a new folder C:/c appears. Please let every tool that takes a path understand it, also the working directory of the shell tool, with a small or capital letter for any drive, and `/c` alone for the whole drive. Questions to me have to be about the real place: a file of my project needs none, one outside does. All other paths mean what they mean today, for example C:/x, src/a.py, or /cache/a.txt, which is no drive. Commands in the shell tool stay as they are.",
+  "dataset": "windows",
+  "tests": [
+    "tests.test_files",
+    "tests.test_glob",
+    "tests.test_grep",
+    "tests.test_safety"
+  ],
+  "scenario": "several affected places",
+  "kind": "real",
+  "requirements": [
+    {"id": "reading", "text": "All tools that read or search understand the form.", "tests": ["Check.test_reading_tools_find_the_file"]},
+    {"id": "writing", "text": "write_file and edit change the real file, without a question in the project.", "tests": ["Check.test_writing_tools_change_the_real_file"]},
+    {"id": "shell-folder", "text": "The working directory of the shell tool can be written so.", "tests": ["Check.test_the_shell_starts_in_the_folder"]},
+    {"id": "outside", "text": "A place outside of the project still needs a question.", "tests": ["Check.test_places_outside_need_a_question"]},
+    {"id": "others-stay", "text": "All other paths mean what they meant.", "tests": ["Check.test_other_paths_stay"]}
+  ]
+}

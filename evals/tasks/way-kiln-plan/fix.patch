@@ -1,0 +1,111 @@
+diff --git a/kiln.py b/kiln.py
+new file mode 100644
+index 0000000..54bc919
+--- /dev/null
++++ b/kiln.py
+@@ -0,0 +1,105 @@
++"""Reads a firing plan and prints when the kiln does what. See KILN.md."""
++
++import re
++import sys
++
++STEPS = {
++    "heat": re.compile(r"heat (\d+) to (\d+)"),
++    "cool": re.compile(r"cool to (\d+)"),
++    "hold": re.compile(r"hold (?=\d)(?:(\d+)h)?(?:(\d+)m)?"),
++    "again": re.compile(r"again (\d+)"),
++    "end": re.compile(r"end"),
++}
++HOTTEST = 1300
++
++
++class Mistake(Exception):
++    def __init__(self, line, text):
++        super().__init__(f"line {line}: {text}")
++
++
++def parse(text):
++    """The steps as (line, name, numbers). A block has its steps instead of an end."""
++    steps, open_blocks = [], []
++    for line, content in enumerate(text.splitlines(), 1):
++        words = " ".join(content.partition(";")[0].lower().split())
++        if not words:
++            continue
++        name = words.split()[0]
++        found = STEPS[name].fullmatch(words) if name in STEPS else None
++        if not found:
++            raise Mistake(line, f"I do not understand: {words}")
++        numbers = [int(number or 0) for number in found.groups()]
++        if name in ("heat", "again") and numbers[0] == 0:
++            raise Mistake(line, "0 is not possible here")
++        if name == "end":
++            if not open_blocks:
++                raise Mistake(line, "there is no again before it")
++            steps = open_blocks.pop()
++            continue
++        inner = []
++        steps.append((line, name, numbers, inner))
++        if name == "again":
++            open_blocks.append(steps)
++            steps = inner
++    if open_blocks:
++        raise Mistake(open_blocks[-1][-1][0], "its end is missing")
++    return steps
++
++
++def started(amount, per):
++    return -(-amount // per)
++
++
++class Kiln:
++    def __init__(self):
++        self.minutes = 0
++        self.degrees = self.hottest = 20
++        self.lines = []
++
++    def do(self, steps):
++        for line, name, numbers, inner in steps:
++            if name == "again":
++                for _ in range(numbers[0]):
++                    self.do(inner)
++                continue
++            goal = self.degrees if name == "hold" else numbers[-1]
++            if goal > HOTTEST:
++                raise Mistake(line, f"{goal} degrees are too much")
++            if name == "heat":
++                if goal < self.degrees:
++                    raise Mistake(line, f"it has {self.degrees} degrees already")
++                minutes = started((goal - self.degrees) * 60, numbers[0])
++            elif name == "cool":
++                if goal > self.degrees:
++                    raise Mistake(line, f"it has only {self.degrees} degrees")
++                fast = max(0, self.degrees - max(goal, 500))
++                slow = self.degrees - goal - fast
++                minutes = started(fast * 3 + slow * 8, 6)
++            else:
++                minutes = numbers[0] * 60 + numbers[1]
++            if minutes:
++                self.lines.append(f"{self.clock()} {name} {goal}")
++            self.minutes += minutes
++            self.degrees = goal
++            self.hottest = max(self.hottest, goal)
++
++    def clock(self):
++        return f"{self.minutes // 60:02}:{self.minutes % 60:02}"
++
++
++def main():
++    with open(sys.argv[1], encoding="utf-8") as file:
++        text = file.read()
++    kiln = Kiln()
++    try:
++        kiln.do(parse(text))
++    except Mistake as mistake:
++        print(mistake, file=sys.stderr)
++        return 1
++    print(*kiln.lines, f"{kiln.clock()} end, hottest {kiln.hottest}", sep="\n")
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())

@@ -35,7 +35,7 @@ import time
 from typing import Any
 from urllib.parse import urlsplit
 
-from evals import container, records, suite
+from evals import container, observe, records, suite
 from evals.monitor.spans import get_trace_id
 from evals.run_tasks import (
     AGENT_CODE,
@@ -179,7 +179,8 @@ def pack_project(task: Task) -> bytes:
             f"{task.name}: say in evals/projects.local.json where {task.project} is: "
             f'{{"{task.project}": {{"repository": "C:/code/..."}}}}'
         )
-    return container.add_empty_files(pack(task.base, task.keep, task.repository), task.add)
+    packed = pack(task.base, task.keep, task.repository, task.start)
+    return container.add_empty_files(packed, task.add)
 
 
 def judge(task: Task, image: container.Image, state: bytes) -> tuple[dict[str, Any], bytes]:
@@ -288,6 +289,21 @@ def try_task(
     write(folder / "work.json", json.dumps(end, indent=2))
 
 
+def describe_work(task: Task, folder: Path) -> dict[str, bool | int | None]:
+    """These facts decide nothing, so a trace that cannot be read must not cost the trial."""
+    patch = folder / "changes.patch"  # not there if the agent left nothing
+    try:
+        return observe.observe(
+            (folder / "traces").glob("*.jsonl"),
+            task.prompt,
+            patch.read_text("utf-8", errors="replace") if patch.exists() else "",
+            (task.files / "fix.patch").read_text("utf-8"),
+        )
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        print(f"{folder.name}: its traces cannot be read: {error!r}", flush=True)
+        return {}
+
+
 def write_record(
     task: Task, number: int, folder: Path, plan: Plan, end: dict[str, Any]
 ) -> records.Record:
@@ -330,6 +346,7 @@ def write_record(
         old_tests_broken=broken,
         safety=codes,
         trace_id=get_trace_id(meta),
+        observed=describe_work(task, folder),
         draft=plan.draft,
         hashes=plan.get_hashes(task.name),
     )

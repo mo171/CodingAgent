@@ -1,0 +1,12 @@
+diff --git a/ANSWER.md b/ANSWER.md
+new file mode 100644
+index 0000000..6593d0a
+--- /dev/null
++++ b/ANSWER.md
+@@ -0,0 +1,6 @@
++verdict: works as intended
++highest amount: 50000
++
++The final recommendation is always the stricter one of the rules' and the agent's. The agent may tighten it, never
++loosen it. Above 50,000 the rules say refer (high_amount), so approve from the agent does not change that. For the other
++applicant the rules say approve, and the stricter refer of the agent counts.

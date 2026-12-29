@@ -2,8 +2,15 @@
   "codingagent": {
     "image": "own"
   },
+  "codingagent-windows": {
+    "image": ""
+  },
   "mcp-mifosx": {
     "image": "mifos",
     "source": "https://github.com/openMF/mcp-mifosx"
+  },
+  "DevoGraph": {
+    "image": "devograph",
+    "source": "https://github.com/DevoLearn/DevoGraph"
   }
 }

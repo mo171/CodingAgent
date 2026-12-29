@@ -44,6 +44,10 @@ class BackgroundTestCase(AgentTestCase):
         self.space = self.registry.workspace
         self.space.open()
         self.addAsyncCleanup(self.space.close)
+        # On a busy computer Python needs longer to start. The first output ends the wait.
+        patch = mock.patch("workspace.background.FIRST_OUTPUT_SEC", 60)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def write(self, name, content):
         (self.cwd / name).write_text(content, encoding="utf-8")
@@ -72,12 +76,14 @@ class BackgroundTestCase(AgentTestCase):
         )
 
     async def wait_for_beat(self) -> Path:
-        file = self.root / "alive"
-        for _ in range(100):
+        return await self.wait_for_file(self.root / "alive")
+
+    async def wait_for_file(self, file: Path) -> Path:
+        for _ in range(300):
             if file.exists():
                 return file
             await asyncio.sleep(0.1)
-        self.fail("it did not start")
+        self.fail(f"{file.name} was not made")
 
 
 class LifeTests(BackgroundTestCase):
@@ -313,7 +319,7 @@ class FactTests(BackgroundTestCase):
     async def test_what_it_did_until_the_end_of_the_request_counts(self):
         self.space.begin_request("go")
         await self.start("import time\nprint(1)\ntime.sleep(1)\nopen('late.txt', 'w')\ntime.sleep(60)")
-        await asyncio.sleep(1.5)
+        await self.wait_for_file(self.cwd / "late.txt")
         self.space.finish_request()
         self.space.begin_request("next")
         self.assertIn(self.cwd / "late.txt", self.space.plan_undo().files)
@@ -347,7 +353,8 @@ class FactTests(BackgroundTestCase):
     async def test_a_file_it_made_is_gone_after_undo_also_if_a_tool_changed_it(self):
         self.space.begin_request("go")
         await self.start("import time\nprint(1)\ntime.sleep(1)\nopen('new.txt', 'w').write('B')\ntime.sleep(60)")
-        await asyncio.sleep(2)
+        await self.wait_for_file(self.cwd / "new.txt")
+        await asyncio.sleep(0.5)  # it is there a moment before its content
         await self.use("read_file", path="new.txt")
         result = await self.use("write_file", path="new.txt", content="mine")
         self.assertTrue(result.success, result.error)

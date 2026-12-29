@@ -1,0 +1,140 @@
+diff --git a/SERVER.md b/SERVER.md
+new file mode 100644
+index 0000000..3880292
+--- /dev/null
++++ b/SERVER.md
+@@ -0,0 +1,4 @@
++# Where it runs
++
++On the server of the sports hall: Python 3.10, and no way to the internet. The packages that
++are installed there are in club/packages.txt. The hall will not give us others.
+diff --git a/club.json b/club.json
+new file mode 100644
+index 0000000..d352dda
+--- /dev/null
++++ b/club.json
+@@ -0,0 +1,8 @@
++{
++  "fees": {"child": 2550, "adult": 6000, "senior": 4000},
++  "members": [
++    {"name": "Ada Berg", "born": "1980-04-02", "joined": "2011-01-15"},
++    {"name": "Ben Berg", "born": "2012-09-30", "joined": "2026-08-01"},
++    {"name": "Cem Kaya", "born": "1950-12-24", "joined": "1999-05-05", "left": "2025-12-31"}
++  ]
++}
+diff --git a/club/__init__.py b/club/__init__.py
+new file mode 100644
+index 0000000..e69de29
+diff --git a/club/__main__.py b/club/__main__.py
+new file mode 100644
+index 0000000..dc3a7bd
+--- /dev/null
++++ b/club/__main__.py
+@@ -0,0 +1,25 @@
++"""python -m club club.json 2026"""
++
++import sys
++
++from club.fees import get_fee
++from club.files import BadFile, load
++
++
++def main(path: str, year: str) -> int:
++    try:
++        club = load(path)
++    except BadFile as error:
++        print(error, file=sys.stderr)
++        return 2
++    total = 0
++    for member in club.members:
++        fee = get_fee(club, member, int(year))
++        total += fee
++        print(f"{member.name}: {fee / 100:.2f}")
++    print(f"Total: {total / 100:.2f}")
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main(*sys.argv[1:]))
+diff --git a/club/fees.py b/club/fees.py
+new file mode 100644
+index 0000000..7ed1201
+--- /dev/null
++++ b/club/fees.py
+@@ -0,0 +1,16 @@
++from datetime import date
++
++from club.files import Club, Member
++
++
++def get_kind(member: Member, year: int) -> str:
++    age = year - member.born.year
++    return "child" if age < 18 else "senior" if age >= 65 else "adult"
++
++
++def get_fee(club: Club, member: Member, year: int) -> int:
++    """In cents. Whoever comes in the second half of a year pays half for it."""
++    if member.joined.year > year or (member.left and member.left < date(year, 1, 1)):
++        return 0
++    fee = club.fees[get_kind(member, year)]
++    return fee // 2 if member.joined >= date(year, 7, 1) else fee
+diff --git a/club/files.py b/club/files.py
+new file mode 100644
+index 0000000..7c01403
+--- /dev/null
++++ b/club/files.py
+@@ -0,0 +1,43 @@
++"""Reads the file with the members and the fees."""
++
++from dataclasses import dataclass
++from datetime import date
++import json
++from pathlib import Path
++
++
++@dataclass
++class Member:
++    name: str
++    born: date
++    joined: date
++    left: date | None = None
++
++
++@dataclass
++class Club:
++    fees: dict[str, int]  # kind: cents for a year
++    members: list[Member]
++
++
++class BadFile(Exception):
++    pass
++
++
++def load(path: str) -> Club:
++    try:
++        data = json.loads(Path(path).read_text("utf-8"))
++        fees = {kind: int(cents) for kind, cents in data["fees"].items()}
++        return Club(fees, [_read_member(entry) for entry in data["members"]])
++    except (OSError, ValueError, TypeError, KeyError) as error:
++        raise BadFile(f"{path} cannot be read: {error}") from error
++
++
++def _read_member(entry: dict) -> Member:
++    left = entry.get("left")
++    return Member(
++        entry["name"],
++        date.fromisoformat(entry["born"]),
++        date.fromisoformat(entry["joined"]),
++        date.fromisoformat(left) if left else None,
++    )
+diff --git a/club/packages.txt b/club/packages.txt
+new file mode 100644
+index 0000000..639978a
+--- /dev/null
++++ b/club/packages.txt
+@@ -0,0 +1,5 @@
++# Python 3.10
++httpx==0.29.0
++pyyaml==6.0.5
++rich==15.0.0
++tomli==2.5.0

@@ -42,7 +42,7 @@ Langfuse waits, and the program says so. `--unlinked` sends it without the link.
 
 ## What is sent, and what is not
 
-- Only the projects `codingagent`, `mcp-mifosx` and `devograph`. The list is in `privacy.py`, at one place. Any other
+- Only this project (`codingagent`, `codingagent-windows`), `mcp-mifosx` and `DevoGraph`. The list is in `privacy.py`, at one place. Any other
   project, or none, is refused with a message.
 - Held-back tasks: only their scores, under a hash instead of the name. No prompt, no step.
 - Keys, passwords and tokens are replaced by `[secret]`, your home folder by `~`, your user name by `[user]`,

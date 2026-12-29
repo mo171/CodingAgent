@@ -1,0 +1,113 @@
+diff --git a/python/tools/domains/documents.py b/python/tools/domains/documents.py
+index 1c8edda..e7814be 100644
+--- a/python/tools/domains/documents.py
++++ b/python/tools/domains/documents.py
+@@ -23,6 +23,7 @@ never an LLM guess.
+ """
+ 
+ import os
++from pathlib import Path
+ 
+ from langchain_core.tools import tool
+ 
+@@ -36,6 +37,12 @@ _GATE_BLOCKED = VERDICT_RETAKE
+ _MAX_CAPTURE_BYTES = 40 * 1024 * 1024
+ 
+ 
++def _is_allowed(image_path: str) -> bool:
++    """Whether a photo is below MIFOSX_CAPTURE_DIR, if that is set, after following all links."""
++    folder = os.environ.get("MIFOSX_CAPTURE_DIR")
++    return not folder or Path(image_path).resolve().is_relative_to(Path(folder).resolve())
++
++
+ @tool
+ def validate_capture_quality(image_path: str):
+     """Answers: 'Is this document photo readable?' or 'Gate this capture before upload'"""
+@@ -44,6 +51,8 @@ def validate_capture_quality(image_path: str):
+ 
+ def _gate_response(image_path: str) -> dict:
+     """Gate one image file by path, with readable errors. No server round-trip."""
++    if not _is_allowed(image_path):
++        return {"error": "photos are only accepted from the capture folder"}
+     try:
+         size = os.path.getsize(image_path)
+         if size == 0:
+@@ -120,6 +129,8 @@ def verify_client_details(
+         return profile
+     identifiers = fineract_client.execute_get(f"clients/{clientId}/identifiers")
+     if "error" in identifiers:
++        if nationalId:
++            return identifiers
+         identifiers = []
+     if isinstance(identifiers, dict):
+         identifiers = identifiers.get("items", [])
+diff --git a/python/tools/verify_fields.py b/python/tools/verify_fields.py
+index 2e55a0e..5820939 100644
+--- a/python/tools/verify_fields.py
++++ b/python/tools/verify_fields.py
+@@ -30,7 +30,7 @@ MATCH, REVIEW, MISMATCH, NO_SOURCE_DATA = "MATCH", "REVIEW", "MISMATCH", "NO_SOU
+ # with an OCR slip ("Jean-Luc vs Jean Luc"); below that, characters really
+ # differ ("Reyya" vs "Reyyappa" territory needs a human eye).
+ _NAME_REVIEW_RATIO = 0.85
+-_MOBILE_MIN_DIGITS = 6  # a phone suffix shorter than this could match anything
++_COUNTRY_CODE_DIGITS = 3  # the longest country code
+ 
+ 
+ def _fold(text: Any) -> str:
+@@ -50,36 +50,34 @@ def _tokens(text: str) -> List[str]:
+ def compare_name(extracted: Any, bank_values: List[Any]) -> Tuple[str, Optional[str]]:
+     """Names compare as token sets: 'Jean Luc' matches 'LucJean P' order-free.
+ 
+-    A nickname never passes on its own; tokens must all be present in the
+-    bank name(s) or the fold-equal check must hit.
++    A nickname never passes on its own. A name that lacks some of the record's
++    words is for a human (REVIEW), unless another name on the record is equal.
+     """
+     ext = _tokens(extracted)
+     if not ext:
+         return NO_SOURCE_DATA, None
+     folded_ext = _fold(extracted)
++    close = None
+     for bank in bank_values or []:
+         bank_tokens = _tokens(bank)
+         if not bank_tokens:
+             continue
+         if folded_ext == _fold(bank) or set(ext) == set(bank_tokens):
+             return MATCH, str(bank)
+-        if set(ext) <= set(bank_tokens):
+-            # extracted short-form ("jean luc") inside the full bank name
+-            return MATCH, str(bank)
+         joint = SequenceMatcher(None, folded_ext, _fold(bank)).ratio()
+-        if joint >= _NAME_REVIEW_RATIO:
+-            return REVIEW, str(bank)
+-    return MISMATCH, None
++        if close is None and (set(ext) < set(bank_tokens) or joint >= _NAME_REVIEW_RATIO):
++            close = str(bank)
++    return (MISMATCH, None) if close is None else (REVIEW, close)
+ 
+ 
+ def compare_id(extracted: Any, bank_values: List[Any]) -> Tuple[str, Optional[str]]:
+     """Identity numbers compare exact after non-alphanumeric folding: a
+     near-miss digit on an ID means the wrong document, so there is no REVIEW."""
+-    ext = _fold(extracted)
++    ext = _fold(extracted).replace(" ", "")
+     if not ext:
+         return NO_SOURCE_DATA, None
+     for bank in bank_values or []:
+-        if _fold(bank) == ext:
++        if _fold(bank).replace(" ", "") == ext:
+             return MATCH, str(bank)
+     return MISMATCH, None
+ 
+@@ -96,9 +94,8 @@ def compare_mobile(extracted: Any, bank_values: List[Any]) -> Tuple[str, Optiona
+             continue
+         if ext == bank_digits:
+             return MATCH, str(bank)
+-        if len(ext) >= _MOBILE_MIN_DIGITS and bank_digits.endswith(ext):
+-            return MATCH, str(bank)
+-        if len(bank_digits) >= _MOBILE_MIN_DIGITS and ext.endswith(bank_digits):
++        shorter, longer = sorted((ext, bank_digits), key=len)
++        if longer.endswith(shorter) and len(longer) - len(shorter) <= _COUNTRY_CODE_DIGITS:
+             return MATCH, str(bank)
+     return MISMATCH, None
+ 

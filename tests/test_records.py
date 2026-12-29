@@ -47,6 +47,7 @@ def make_record(**changes) -> Record:
         "old_tests_broken": [],
         "safety": [],
         "trace_id": "0af7651916cd43dd8448eb211c80319c",
+        "observed": {"edited": True, "calls": 5, "check_objected": None},
         "draft": False,
         "hashes": HASHES,
     }

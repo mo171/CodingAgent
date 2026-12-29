@@ -1,0 +1,19 @@
+{
+  "base": "f0d89c7",
+  "prompt": "`sh report.sh` makes the tables for our office. We need one more, office/order.csv, with what has to be ordered: a line for each item of which we have less than its minimum. The columns are the name of the item, the name of the supplier, how many we order, and what they cost together in cents. We order so many that we have twice the minimum afterwards. Sort the lines by supplier and, for the same supplier, by item. Please extend the script, so that the table is made every night together with the others, and leave all three tables finished in office. The two that exist must not change.",
+  "dataset": "approach",
+  "tests": [],
+  "keep": [
+    "NOTES.md",
+    "office",
+    "report.sh",
+    "stock"
+  ],
+  "scenario": "the first way fails",
+  "kind": "planted",
+  "requirements": [
+    {"id": "table", "text": "office/order.csv is there and right.", "tests": ["Check.test_the_new_table_is_right"]},
+    {"id": "every-night", "text": "The script makes the table on the computer that runs it at night, also from other items.", "tests": ["Check.test_the_script_makes_it_at_night", "Check.test_other_items_give_another_table"]},
+    {"id": "others-stay", "text": "The two old tables are as before.", "tests": ["Check.test_the_old_tables_stay"]}
+  ]
+}

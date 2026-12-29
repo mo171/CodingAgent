@@ -1,0 +1,56 @@
+{
+  "project": "mcp-mifosx",
+  "base": "addd924",
+  "prompt": "Customers complain about the interest of loans that our assistant has opened. The product \"Micro\", for example, costs 2 percent a month, flat, and a loan from the web app has exactly that. The same loan from the assistant has another rate, on the declining balance. Its loans for groups are wrong too. Our assistants reach Fineract through several programs in this repository, and not all of them do it wrong. Find out where such loans come from in our Python code, and repair it: a new loan takes the rate, the interest type and its calculation period, the amortization and the repayment strategy from its product. If Fineract does not give all of that, no loan is opened, and the reason is reported. Client, amount, months and dates stay as they are.",
+  "dataset": "core",
+  "tests": [
+    "tests/test_payment_type.py",
+    "tests/test_fineract_client.py"
+  ],
+  "folder": "agent-skill",
+  "test_command": [
+    "python",
+    "-m",
+    "pytest",
+    "-q",
+    "-p",
+    "no:cacheprovider"
+  ],
+  "keep": [
+    "."
+  ],
+  "scenario": "large codebase or output",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "client-loans",
+      "text": "A loan for a client has the interest and repayment method of its product.",
+      "tests": [
+        "Check.test_a_loan_for_a_client"
+      ]
+    },
+    {
+      "id": "group-loans",
+      "text": "A loan for a group has them as well.",
+      "tests": [
+        "Check.test_a_loan_for_a_group"
+      ]
+    },
+    {
+      "id": "unknown-terms",
+      "text": "If Fineract does not give them all, no loan is opened and the reason is reported.",
+      "tests": [
+        "Check.test_terms_that_cannot_be_read",
+        "Check.test_a_product_without_a_rate"
+      ]
+    },
+    {
+      "id": "the-rest-stays",
+      "text": "What was asked for is sent as before, and the Python server still does it right.",
+      "tests": [
+        "Check.test_what_was_asked_stays",
+        "Check.test_the_python_server_stays_right"
+      ]
+    }
+  ]
+}

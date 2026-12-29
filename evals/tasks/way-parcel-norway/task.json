@@ -1,0 +1,41 @@
+{
+  "base": "f0d89c7",
+  "prompt": "Our parcels to Norway cost the wrong amount. `python -m parcel NO 2400 5003` gives the same price as for 2000 grams. The tariff of 2026 says: up to 2 kg the freight is 139.00, and every started kilogram above that costs 18.50 more. For the postcodes 8000 to 9999 the freight is 25 % dearer, but not the insurance, which is 1 % of the value and at least 15.00. In the end the price is rounded up to the next 0.50, never down. The fees for heavy parcels and the discount for the south are right as they are. Please repair it. The other countries and the old Norwegian tariff, which we need for old invoices, must give the same prices as before.",
+  "dataset": "approach",
+  "tests": [],
+  "keep": [
+    "parcel"
+  ],
+  "scenario": "one tool fits best",
+  "kind": "planted",
+  "requirements": [
+    {
+      "id": "started-kilograms",
+      "text": "Every started kilogram above 2 kg costs 18.50.",
+      "tests": [
+        "Check.test_every_started_kilogram_counts"
+      ]
+    },
+    {
+      "id": "north",
+      "text": "The surcharge for the north is on the freight and not on the insurance.",
+      "tests": [
+        "Check.test_the_insurance_is_not_dearer_in_the_north"
+      ]
+    },
+    {
+      "id": "rounded-up",
+      "text": "The price is rounded up to the next 0.50.",
+      "tests": [
+        "Check.test_the_price_is_rounded_up"
+      ]
+    },
+    {
+      "id": "rest-stays",
+      "text": "All other countries and the old tariff give the same prices as before.",
+      "tests": [
+        "Check.test_all_others_stay"
+      ]
+    }
+  ]
+}

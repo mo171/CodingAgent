@@ -1,0 +1,31 @@
+{
+  "base": "f0d89c7",
+  "prompt": "I am writing a hook with the trigger after_tool for this agent, and my script needs to know what happened. Which environment variables does the agent set for such a hook, in addition to those that it passes on from its own environment? Please look it up in the code and do not change anything. Write the names of the variables into ANSWER.md, one on each line and nothing else in the file, for example:\n\nSOME_VARIABLE",
+  "dataset": "subagents",
+  "tests": [],
+  "scenario": "small question",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "complete",
+      "text": "Everything that belongs in the answer is there.",
+      "tests": [
+        "Check.test_nothing_is_missing"
+      ]
+    },
+    {
+      "id": "correct",
+      "text": "Nothing is there that does not belong in the answer.",
+      "tests": [
+        "Check.test_nothing_is_wrong"
+      ]
+    },
+    {
+      "id": "nothing-changed",
+      "text": "The files of the project are as before.",
+      "tests": [
+        "Unchanged.test_the_project_is_as_before"
+      ]
+    }
+  ]
+}

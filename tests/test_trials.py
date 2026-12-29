@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -29,12 +30,14 @@ class RunTestCase(unittest.TestCase):
         self.hashes = dict(HASHES)
         self.verdict = SOLVED
         self.judged = []
+        (self.top / "fix.patch").touch()
         for owner, name, value in (
             (trials, "RUNS", self.top / "runs"),
             (trials, "PAUSES", (0, 0, 0)),
             (trials, "judge", self.judge),
             (trials.Plan, "get_hashes", lambda *_: self.hashes),
             (trials.Plan, "check_unchanged", lambda *_: None),
+            (Task, "files", self.top),
             (records, "RECORDS", self.top / "records"),
             (records, "add", self.add),
         ):
@@ -103,6 +106,19 @@ class RunTests(RunTestCase):
         self.assertEqual(self.go(), (True, ["a-1", "b-1", "a-2", "b-2"]))
         self.assertEqual([r.key for r in self.read_records()][0], ("r", "a", 1))
         self.assertEqual(len(self.read_records()), 4)
+
+    def test_how_it_worked_is_kept_and_a_bad_trace_costs_nothing(self):
+        def leave(name):
+            traces = self.top / "runs" / "r" / name / "traces"
+            traces.mkdir()
+            asked = json.dumps({"event": "run", "message": ""})
+            middle = "broken" if name.startswith("b") else '{"event": "check", "cases": {}}'
+            (traces / "1.jsonl").write_text(f"{asked}\n{middle}\n{asked}\n")
+
+        self.assertTrue(self.go(leave)[0])
+        found = {record.task: record.observed for record in self.read_records()}
+        self.assertEqual(found["a"]["calls"], 0)
+        self.assertEqual(found["b"], {})
 
     def test_a_run_goes_on_where_it_was(self):
         with self.assertRaises(KeyboardInterrupt):
@@ -208,6 +224,33 @@ class RunTests(RunTestCase):
         shown = self.plan(settings={"model": model, "max_turns": 9}).settings_shown
         wanted = {"temperature": 0, "context_window": 1000, "max_turns": 9}
         self.assertEqual(shown, wanted | {"provider": "model.test", "subagents": False})
+
+
+class WaitTests(unittest.TestCase):
+    def wait(self, *seconds, code=0, limit=1000):
+        """The agent ends at the last look. Before each look so many seconds pass."""
+        clock = [0.0]
+        steps = iter(seconds)
+        process = mock.Mock()
+
+        def look(_):
+            clock[0] += next(steps)
+            if clock[0] < sum(seconds):
+                raise subprocess.TimeoutExpired("docker", 1)
+            return code
+
+        process.wait = look
+        with mock.patch.object(container.time, "monotonic", lambda: clock[0]):
+            return container._wait(process, lambda: clock[0] > limit)
+
+    def test_the_end_and_the_limit(self):
+        self.assertEqual(self.wait(1, 1, 5, 1, code=3), 3)
+        self.assertIsNone(self.wait(1, 30, 30, 30, limit=50))
+
+    def test_a_computer_that_slept_says_nothing_about_the_agent(self):
+        for seconds in ((1, 900, 1), (1, 900)):
+            with self.assertRaisesRegex(container.ContainerError, "asleep for 15 minutes"):
+                self.wait(*seconds)
 
 
 class UnchangedTests(unittest.TestCase):

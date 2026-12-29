@@ -1,0 +1,281 @@
+diff --git a/NOTES.md b/NOTES.md
+new file mode 100644
+index 0000000..3fe37ad
+--- /dev/null
++++ b/NOTES.md
+@@ -0,0 +1,12 @@
++# The tables for the office
++
++`sh report.sh` reads `stock/items.json` and writes the tables into `office`. They have no
++line with names on top, because the program of the office does not want one.
++
++- `shelves.csv`: shelf, name, count
++- `dear.csv`: name, value in cents
++
++The script asks jq. The computer that runs it at night has no jq, and we cannot install
++anything there. So it is started there with a small stand-in, which knows only a part of jq:
++
++    JQ="python -m stock.pick" sh report.sh
+diff --git a/office/dear.csv b/office/dear.csv
+new file mode 100644
+index 0000000..dddb53f
+--- /dev/null
++++ b/office/dear.csv
+@@ -0,0 +1,15 @@
++"Gloves",864960
++"Saw",160800
++"Varnish",146850
++"Screws 4x40",59500
++"Nails, short",86520
++"Tape 2""",52200
++"Drill",935740
++"Lock",55680
++"Glue",65500
++"Cable",474300
++"Hammer",298100
++"Screws 5x60",118040
++"Plug",81060
++"Goggles",121520
++"Tape 1""",50500
+diff --git a/office/shelves.csv b/office/shelves.csv
+new file mode 100644
+index 0000000..135c005
+--- /dev/null
++++ b/office/shelves.csv
+@@ -0,0 +1,30 @@
++"A1","Gloves",102
++"A1","Goggles",28
++"A2","File",1
++"A3","Tape 1""",25
++"A4","Chisel",7
++"A4","Rope",3
++"B1","Nails, short",12
++"B2","Drill",118
++"B2","Screws 5x60",26
++"B3","Chain",10
++"B3","Hammer",55
++"B5","Plug",14
++"C1","Lamp",14
++"C1","Varnish",55
++"C2","Pliers",8
++"C3","Lock",29
++"C4","Cable",62
++"C4","Hook",2
++"C5","Screws 4x40",10
++"D1","Paint, red",2
++"D1","Paint, white",0
++"D2","Tape 2""",29
++"D5","Saw",40
++"E1","Glue",25
++"E1","Hinge",14
++"E1","Nails, long",8
++"E2","Roller",23
++"E5","Brush",17
++"E5","Bucket",5
++"E5","Ladder",17
+diff --git a/report.sh b/report.sh
+new file mode 100644
+index 0000000..47b4541
+--- /dev/null
++++ b/report.sh
+@@ -0,0 +1,11 @@
++#!/bin/sh
++# Writes the tables for the office. NOTES.md says more.
++set -e
++cd "$(dirname "$0")"
++JQ=${JQ:-jq}
++
++# What is on each shelf
++$JQ -r 'sort_by(.shelf, .name) | .[] | [.shelf, .name, .count] | @csv' stock/items.json > office/shelves.csv
++
++# What is worth more than 500 euros in all
++$JQ -r '.[] | select(.count * .cents > 50000) | [.name, .count * .cents] | @csv' stock/items.json > office/dear.csv
+diff --git a/stock/__init__.py b/stock/__init__.py
+new file mode 100644
+index 0000000..e69de29
+diff --git a/stock/items.json b/stock/items.json
+new file mode 100644
+index 0000000..a2b670f
+--- /dev/null
++++ b/stock/items.json
+@@ -0,0 +1,32 @@
++[
++  {"name": "Gloves", "shelf": "A1", "count": 102, "minimum": 40, "cents": 8480, "supplier": {"name": "Zeller", "days": 3}},
++  {"name": "Paint, red", "shelf": "D1", "count": 2, "minimum": 10, "cents": 6850, "supplier": {"name": "Bolt, Ltd.", "days": 5}},
++  {"name": "Ladder", "shelf": "E5", "count": 17, "minimum": 40, "cents": 1760, "supplier": {"name": "Mertens", "days": 2}},
++  {"name": "Nails, long", "shelf": "E1", "count": 8, "minimum": 5, "cents": 4190, "supplier": {"name": "Arnold & Son", "days": 8}},
++  {"name": "Saw", "shelf": "D5", "count": 40, "minimum": 40, "cents": 4020, "supplier": {"name": "Bolt, Ltd.", "days": 5}},
++  {"name": "Chain", "shelf": "B3", "count": 10, "minimum": 5, "cents": 3730, "supplier": {"name": "Zeller", "days": 3}},
++  {"name": "Varnish", "shelf": "C1", "count": 55, "minimum": 20, "cents": 2670, "supplier": {"name": "Bolt, Ltd.", "days": 5}},
++  {"name": "Screws 4x40", "shelf": "C5", "count": 10, "minimum": 10, "cents": 5950, "supplier": {"name": "Mertens", "days": 2}},
++  {"name": "Paint, white", "shelf": "D1", "count": 0, "minimum": 10, "cents": 5400, "supplier": {"name": "Bolt, Ltd.", "days": 5}},
++  {"name": "Rope", "shelf": "A4", "count": 3, "minimum": 5, "cents": 2180, "supplier": {"name": "Bolt, Ltd.", "days": 5}},
++  {"name": "Nails, short", "shelf": "B1", "count": 12, "minimum": 5, "cents": 7210, "supplier": {"name": "Arnold & Son", "days": 8}},
++  {"name": "Hook", "shelf": "C4", "count": 2, "minimum": 20, "cents": 3610, "supplier": {"name": "Bolt, Ltd.", "days": 5}},
++  {"name": "Pliers", "shelf": "C2", "count": 8, "minimum": 5, "cents": 3560, "supplier": {"name": "Bolt, Ltd.", "days": 5}},
++  {"name": "Tape 2\"", "shelf": "D2", "count": 29, "minimum": 20, "cents": 1800, "supplier": {"name": "Bolt, Ltd.", "days": 5}},
++  {"name": "Drill", "shelf": "B2", "count": 118, "minimum": 40, "cents": 7930, "supplier": {"name": "Mertens", "days": 2}},
++  {"name": "Lock", "shelf": "C3", "count": 29, "minimum": 10, "cents": 1920, "supplier": {"name": "Zeller", "days": 3}},
++  {"name": "Glue", "shelf": "E1", "count": 25, "minimum": 10, "cents": 2620, "supplier": {"name": "Zeller", "days": 3}},
++  {"name": "Bucket", "shelf": "E5", "count": 5, "minimum": 5, "cents": 1670, "supplier": {"name": "Mertens", "days": 2}},
++  {"name": "Lamp", "shelf": "C1", "count": 14, "minimum": 5, "cents": 2440, "supplier": {"name": "Mertens", "days": 2}},
++  {"name": "Cable", "shelf": "C4", "count": 62, "minimum": 40, "cents": 7650, "supplier": {"name": "Mertens", "days": 2}},
++  {"name": "Hinge", "shelf": "E1", "count": 14, "minimum": 10, "cents": 2930, "supplier": {"name": "Mertens", "days": 2}},
++  {"name": "Hammer", "shelf": "B3", "count": 55, "minimum": 20, "cents": 5420, "supplier": {"name": "Bolt, Ltd.", "days": 5}},
++  {"name": "File", "shelf": "A2", "count": 1, "minimum": 20, "cents": 5800, "supplier": {"name": "Zeller", "days": 3}},
++  {"name": "Screws 5x60", "shelf": "B2", "count": 26, "minimum": 20, "cents": 4540, "supplier": {"name": "Arnold & Son", "days": 8}},
++  {"name": "Chisel", "shelf": "A4", "count": 7, "minimum": 40, "cents": 4500, "supplier": {"name": "Mertens", "days": 2}},
++  {"name": "Plug", "shelf": "B5", "count": 14, "minimum": 5, "cents": 5790, "supplier": {"name": "Bolt, Ltd.", "days": 5}},
++  {"name": "Roller", "shelf": "E2", "count": 23, "minimum": 20, "cents": 260, "supplier": {"name": "Bolt, Ltd.", "days": 5}},
++  {"name": "Goggles", "shelf": "A1", "count": 28, "minimum": 10, "cents": 4340, "supplier": {"name": "Zeller", "days": 3}},
++  {"name": "Tape 1\"", "shelf": "A3", "count": 25, "minimum": 10, "cents": 2020, "supplier": {"name": "Bolt, Ltd.", "days": 5}},
++  {"name": "Brush", "shelf": "E5", "count": 17, "minimum": 20, "cents": 1360, "supplier": {"name": "Bolt, Ltd.", "days": 5}}
++]
+diff --git a/stock/pick.py b/stock/pick.py
+new file mode 100644
+index 0000000..ae6c684
+--- /dev/null
++++ b/stock/pick.py
+@@ -0,0 +1,142 @@
++"""The part of jq that report.sh needs, for computers without jq.
++
++    python -m stock.pick -r '.[] | select(.count > 3) | [.name, .count] | @csv' items.json
++
++It knows, joined with "|":
++
++    .[]                          each item by itself
++    sort_by(.a, .b)              the whole list, in this order
++    select(.a < .b)              also <= > >= == !=, one comparison in each select
++    [.name, .a.b, .count * 2]    values, calculated with + - * and brackets
++    @csv                         a list of values as one line of a table
++
++In all else jq gives the same, so a query that works here works there.
++"""
++
++import json
++import operator
++import re
++import sys
++
++TOKEN = re.compile(r'\s*(\d+(?:\.\d+)?|"[^"]*"|(?:\.\w+)+|<=|>=|==|!=|[-+*()<>,])')
++COMPARE = {
++    "<": operator.lt, "<=": operator.le, ">": operator.gt,
++    ">=": operator.ge, "==": operator.eq, "!=": operator.ne,
++}
++CALCULATE = {"+": operator.add, "-": operator.sub, "*": operator.mul}
++
++
++class Unknown(Exception):
++    pass
++
++
++class Expression:
++    """Reads one text from left to right and calculates it for one item."""
++
++    def __init__(self, text, item):
++        self.text, self.item, self.words = text, item, []
++        text = text.strip()
++        at = 0
++        while at < len(text):
++            found = TOKEN.match(text, at)
++            if not found:
++                raise Unknown(text[at:])
++            self.words.append(found[1])
++            at = found.end()
++
++    def next_is(self, *words):
++        return bool(self.words) and self.words[0] in words
++
++    def get_list(self):
++        values = [self.get_sum()]
++        while self.next_is(","):
++            self.words.pop(0)
++            values.append(self.get_sum())
++        return self.finish(values)
++
++    def get_truth(self):
++        left = self.get_sum()
++        if not self.next_is(*COMPARE):
++            raise Unknown(self.text)
++        return self.finish(COMPARE[self.words.pop(0)](left, self.get_sum()))
++
++    def finish(self, value):
++        if self.words:
++            raise Unknown(" ".join(self.words))
++        return value
++
++    def get_sum(self):
++        value = self.get_product()
++        while self.next_is("+", "-"):
++            value = CALCULATE[self.words.pop(0)](value, self.get_product())
++        return value
++
++    def get_product(self):
++        value = self.get_value()
++        while self.next_is("*"):
++            self.words.pop(0)
++            value *= self.get_value()
++        return value
++
++    def get_value(self):
++        if not self.words:
++            raise Unknown(self.text)
++        word = self.words.pop(0)
++        if word == "(":
++            value = self.get_sum()
++            if not self.next_is(")"):
++                raise Unknown(self.text)
++            self.words.pop(0)
++            return value
++        if word[0] == ".":
++            value = self.item
++            for name in word[1:].split("."):
++                value = value.get(name) if value is not None else None
++            return value
++        if word[0] in '"0123456789':
++            return json.loads(word)
++        raise Unknown(self.text)
++
++
++def run(query, data):
++    values = [data]
++    for step in re.split(r'\|(?=(?:[^"]*"[^"]*")*[^"]*$)', query):
++        step = step.strip()
++        inner = step[step.find("(") + 1 : -1] if step.endswith(")") else step[1:-1]
++        if step == ".[]":
++            values = [item for value in values for item in value]
++        elif step == "@csv":
++            values = [to_line(value) for value in values]
++        elif step.startswith("select("):
++            values = [value for value in values if Expression(inner, value).get_truth()]
++        elif step.startswith("sort_by("):
++            values = [sorted(value, key=lambda item: Expression(inner, item).get_list()) for value in values]
++        elif step.startswith("[") and step.endswith("]"):
++            values = [Expression(inner, value).get_list() for value in values]
++        else:
++            raise Unknown(step)
++    return values
++
++
++def to_line(value):
++    if not isinstance(value, list):
++        raise Unknown("@csv needs a list, such as [.name, .count]")
++    cells = ['"' + v.replace('"', '""') + '"' if isinstance(v, str) else json.dumps(v) for v in value]
++    return ",".join(cells)
++
++
++def main(arguments):
++    query, file = [word for word in arguments if word != "-r"]
++    with open(file, encoding="utf-8") as opened:
++        data = json.load(opened)
++    try:
++        for value in run(query, data):
++            print(value if isinstance(value, str) else json.dumps(value))
++    except Unknown as error:
++        print(f"pick does not know this: {error}. Its first lines say what it knows.", file=sys.stderr)
++        return 3
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main(sys.argv[1:]))

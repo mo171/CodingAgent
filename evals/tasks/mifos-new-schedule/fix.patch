@@ -1,0 +1,79 @@
+diff --git a/python/mcp_server.py b/python/mcp_server.py
+index 278076e..7b2719b 100644
+--- a/python/mcp_server.py
++++ b/python/mcp_server.py
+@@ -708,10 +708,12 @@ def get_loan_app_template(clientId: int, productId: int = None) -> dict:
+ @safe_tool("reschedule_loan_app")
+ def reschedule_loan_app(loanId: int, rescheduleFromDate: str, adjustedDueDate: str = None,
+                          newInterestRate: float = None, graceOnPrincipal: int = None,
+-                         extraTerms: int = None, reason: str = "Rescheduled via AI Agent") -> dict:
++                         extraTerms: int = None, reason: str = "Rescheduled via AI Agent",
++                         rescheduleReasonId: int = None) -> dict:
+     """Submit a loan reschedule request. Use when a client needs modified repayment terms.
+     Dates must be in 'dd MMMM yyyy' format (e.g. '15 March 2026').
+-    At least one modification (adjustedDueDate, newInterestRate, graceOnPrincipal, or extraTerms) is required."""
++    At least one modification (adjustedDueDate, newInterestRate, graceOnPrincipal, or extraTerms) is required.
++    rescheduleReasonId is one of the bank's own reasons. Without it nothing is sent, and the error lists them."""
+     check = get_loan_details.func(loanId)
+     if not isinstance(check, dict) or "error" in check:
+         return _prefetch_failure(check, f"Loan ID {loanId} not found.")
+@@ -719,7 +721,7 @@ def reschedule_loan_app(loanId: int, rescheduleFromDate: str, adjustedDueDate: s
+     if "active" not in status.lower():
+         return {"error": f"Loan {loanId} is in status '{status}'. Only active loans can be rescheduled."}
+     return reschedule_loan.func(loanId, rescheduleFromDate, adjustedDueDate,
+-                            newInterestRate, graceOnPrincipal, extraTerms, reason)
++                            newInterestRate, graceOnPrincipal, extraTerms, reason, rescheduleReasonId)
+ 
+ @mcp.tool()
+ @safe_tool("update_existing_loan")
+diff --git a/python/tools/domains/loans.py b/python/tools/domains/loans.py
+index 90cb99b..606c771 100644
+--- a/python/tools/domains/loans.py
++++ b/python/tools/domains/loans.py
+@@ -282,13 +282,37 @@ def get_loan_template(client_id: int, product_id: int = None):
+         params += f"&productId={product_id}"
+     return fineract_client.execute_get(f"loans/template?{params}")
+ 
++def _find_reason_fault(reason_id: Optional[int]) -> Optional[str]:
++    """Why this is no reason for a new schedule, with the reasons that the bank has."""
++    template = fineract_client.execute_get("rescheduleloans/template")
++    if not isinstance(template, dict) or "error" in template:
++        cause = template.get("error") if isinstance(template, dict) else template
++        return f"The reasons for a new schedule could not be loaded: {cause}"
++    reasons = {r.get("id"): r.get("name") for r in template.get("rescheduleReasons") or [] if r.get("active", True)}
++    if not reasons:
++        return "Fineract has no active reasons for a new schedule. Add one there first."
++    if reason_id in reasons:
++        return None
++    listed = "; ".join(f"{id} = {name}" for id, name in reasons.items())
++    return f"A new schedule needs one of these reasons: {listed}."
++
++
+ @tool
+ def reschedule_loan(loan_id: int, reschedule_from_date: str, adjusted_due_date: str = None,
+                     new_interest_rate: float = None, grace_on_principal: int = None,
+-                    extra_terms: int = None, reason: str = "Rescheduled via AI Agent"):
++                    extra_terms: int = None, reason: str = "Rescheduled via AI Agent",
++                    reschedule_reason_id: int = None):
+     """Answers: 'Reschedule loan 123 starting from 15 March 2026' or 'Give client 2 extra months on their loan'
+     Submits a loan reschedule request. Dates must be in 'dd MMMM yyyy' format (e.g. '15 March 2026').
+     At least one modification (adjusted_due_date, new_interest_rate, grace_on_principal, or extra_terms) is required."""
++    if not adjusted_due_date and all(v is None for v in (new_interest_rate, grace_on_principal, extra_terms)):
++        return {"error": "Nothing to change: give a new due date, interest rate, grace or extra terms."}
++    if new_interest_rate is not None and new_interest_rate < 0:
++        return {"error": "The new interest rate must not be negative."}
++    if any(v is not None and v <= 0 for v in (grace_on_principal, extra_terms)):
++        return {"error": "Grace on principal and extra terms must be whole numbers above 0."}
++    if fault := _find_reason_fault(reschedule_reason_id):
++        return {"error": fault}
+     print(f"[Tool] Submitting reschedule request for Loan #{loan_id}...")
+     today = get_fineract_today()
+ 
+@@ -296,6 +320,7 @@ def reschedule_loan(loan_id: int, reschedule_from_date: str, adjusted_due_date:
+         "loanId": loan_id,
+         "rescheduleFromDate": reschedule_from_date,
+         "submittedOnDate": today,
++        "rescheduleReasonId": reschedule_reason_id,
+         "rescheduleReasonComment": reason,
+         "dateFormat": "dd MMMM yyyy",
+         "locale": "en"

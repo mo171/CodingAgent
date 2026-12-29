@@ -1,0 +1,10 @@
+diff --git a/ANSWER.md b/ANSWER.md
+new file mode 100644
+--- /dev/null
++++ b/ANSWER.md
+@@ -0,0 +1,5 @@
++add_identifier
++create_new_client
++create_new_loan
++upload_client_document
++validate_capture_quality

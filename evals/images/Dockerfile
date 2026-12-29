@@ -40,3 +40,10 @@ COPY mifos.lock /opt/mifos.lock
 RUN python -m venv /opt/project \
  && /opt/project/bin/pip install -q --require-hashes -r /opt/mifos.lock
 USER dev
+
+FROM base AS devograph
+COPY devograph.lock /opt/devograph.lock
+RUN python -m venv /opt/project \
+ && /opt/project/bin/pip install -q --require-hashes --extra-index-url https://download.pytorch.org/whl/cpu \
+    -r /opt/devograph.lock
+USER dev

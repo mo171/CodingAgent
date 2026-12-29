@@ -1,0 +1,130 @@
+diff --git a/NDP-HNN/checkpoint.py b/NDP-HNN/checkpoint.py
+new file mode 100644
+index 0000000..ddf3402
+--- /dev/null
++++ b/NDP-HNN/checkpoint.py
+@@ -0,0 +1,34 @@
++"""Interrupt a training and go on later, with the result of a training in one go."""
++import os
++
++import torch
++
++
++def save_checkpoint(path: str, epoch: int, model, opt, history: dict, settings: dict):
++    folder = os.path.dirname(path)
++    if folder:
++        os.makedirs(folder, exist_ok=True)
++    state = dict(
++        epoch=epoch, model=model.state_dict(), opt=opt.state_dict(), history=history, settings=settings,
++        rng=torch.get_rng_state(), cuda_rng=torch.cuda.get_rng_state_all(),
++    )
++    #--- a run that breaks off while it writes must not destroy the last good file
++    torch.save(state, path + ".part")
++    os.replace(path + ".part", path)
++
++
++def load_checkpoint(path: str, settings: dict) -> dict:
++    """Raises ValueError if the training had other settings."""
++    state = torch.load(path, map_location="cpu")
++    other = [name for name in settings if state["settings"].get(name) != settings[name]]
++    if other:
++        raise ValueError(f"{path} was made with other settings: {', '.join(other)}")
++    return state
++
++
++def restore(state: dict, model, opt):
++    model.load_state_dict(state["model"])
++    opt.load_state_dict(state["opt"])
++    torch.set_rng_state(state["rng"])
++    if state["cuda_rng"]:
++        torch.cuda.set_rng_state_all(state["cuda_rng"])
+diff --git a/NDP-HNN/main.py b/NDP-HNN/main.py
+index 4458e73..dc7720a 100644
+--- a/NDP-HNN/main.py
++++ b/NDP-HNN/main.py
+@@ -6,6 +6,7 @@ import argparse
+ import json
+ import os
+ from config import Config
++from checkpoint import load_checkpoint
+ from utils import set_seed, get_device, ensure_dir
+ from data_io import load_dataset
+ from snapshots import build_snapshots
+@@ -28,12 +29,17 @@ def parse_args():
+     p.add_argument("--save_dir", type=str, default=Config.save_dir)
+     p.add_argument("--emb", type=str, default=None)
+     p.add_argument("--seed", type=int, default=Config.seed)
++    p.add_argument("--checkpoint", type=str, default=None, help="save the training here after each epoch")
++    p.add_argument("--resume", type=str, default=None, help="go on from such a file. --epochs stays the total")
+     return p.parse_args()
+ 
+ def main():
+     args = parse_args()
+     set_seed(args.seed)
+     device = get_device()
++    #--- what has to be the same if a training goes on
++    settings = {name: getattr(args, name) for name in ("conv", "rnn", "tf", "hid", "out", "k", "radius", "lr")}
++    resume = load_checkpoint(args.resume, settings) if args.resume else None
+     ensure_dir(args.save_dir)
+ 
+     #--- 1. data
+@@ -53,7 +59,8 @@ def main():
+     ).to(device)
+ 
+     #--- 4. train
+-    model, history = train_model(model, snaps, dataset, epochs=args.epochs, lr=args.lr, device=device)
++    model, history = train_model(model, snaps, dataset, epochs=args.epochs, lr=args.lr, device=device,
++                                 checkpoint=args.checkpoint, resume=resume, settings=settings)
+ 
+     history_path = os.path.join(args.save_dir, "loss_history.json")
+     with open(history_path, "w") as f:
+diff --git a/NDP-HNN/train.py b/NDP-HNN/train.py
+index f33e90e..23a6e03 100644
+--- a/NDP-HNN/train.py
++++ b/NDP-HNN/train.py
+@@ -5,6 +5,7 @@ Contributer: Lalith Bharadwaj Baru
+ from __future__ import annotations
+ from typing import List, Dict, Any
+ import torch
++from checkpoint import restore, save_checkpoint
+ from losses import incidence_bce
+ 
+ def train_model(model,
+@@ -12,7 +13,14 @@ def train_model(model,
+                 dataset: Dict[str, Any],
+                 epochs: int = 30,
+                 lr: float = 1e-3,
+-                device: str = "cuda") -> tuple:
++                device: str = "cuda",
++                checkpoint: str | None = None,
++                resume: Dict[str, Any] | None = None,
++                settings: Dict[str, Any] | None = None) -> tuple:
++    """
++    checkpoint: file that gets the state after each epoch
++    resume:     such a state, `epochs` includes those that are in it
++    """
+ 
+     birth_feat = dataset['birth_feat']
+     birth_times = dataset['birth_times']
+@@ -23,7 +31,12 @@ def train_model(model,
+ 
+     history: Dict[str, List[float]] = {"loss": [], "loss_xyz": [], "loss_rec": []}
+ 
+-    for epoch in range(1, epochs+1):
++    done = 0
++    if resume is not None:
++        restore(resume, model, opt)
++        history, done = resume["history"], resume["epoch"]
++
++    for epoch in range(done+1, epochs+1):
+         state = None
+         total_loss = 0.0
+         total_xyz  = 0.0
+@@ -74,5 +87,7 @@ def train_model(model,
+         history["loss_rec"].append(avg_rec)
+ 
+         print(f"Epoch {epoch:03d} — loss: {avg_loss:.4f}  xyz: {avg_xyz:.4f}  rec: {avg_rec:.4f}")
++        if checkpoint:
++            save_checkpoint(checkpoint, epoch, model, opt, history, settings or {})
+ 
+     return model, history

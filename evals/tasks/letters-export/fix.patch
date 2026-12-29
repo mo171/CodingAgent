@@ -1,0 +1,26 @@
+diff --git b/REPORT.md b/REPORT.md
+new file mode 100644
+index 0000000..0237814
+--- /dev/null
++++ b/REPORT.md
+@@ -0,0 +1,3 @@
++done: yes
++
++The names are from the export of the last import.
+diff --git a/data/customers.csv b/data/customers.csv
+index 46d5f48..b0c0cab 100644
+--- a/data/customers.csv
++++ b/data/customers.csv
+@@ -1,7 +1,7 @@
+ id,name,town
+-1041,Maria Gonzal,Sevilla
+-1042,Alexander Ha,Graz
+-1043,Priya Raghun,Chennai
+-1044,Johannes Sch,Passau
+-1045,Katarzyna Wo,Lublin
++1041,Maria Gonzalez-Ruiz,Sevilla
++1042,Alexander Hartmannsberger,Graz
++1043,Priya Raghunathanan,Chennai
++1044,Johannes Schmidtbauer,Passau
++1045,Katarzyna Wojciechowska,Lublin
+ 1046,Ann Lee,Leeds

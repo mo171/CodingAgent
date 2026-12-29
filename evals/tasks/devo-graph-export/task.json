@@ -1,0 +1,94 @@
+{
+  "project": "DevoGraph",
+  "base": "be47c57",
+  "prompt": "I want to describe embryos with devograph's BaseGraph and train the networks of NDP-HNN on them. Please add three things to BaseGraph. First, to_data(features) returns a torch_geometric Data in the form of the snapshots that NDP-HNN builds, for DynGrowingHNN. features names the node attributes that become the columns of x. The edge attribute type is \"spatial\" or \"lineage\". Nodes keep the order in which they were added, and ids can be any integers. A graph without edges works too. A node without one of the features, or an edge without one of the two types, raises a ValueError. Second, to_dict() and BaseGraph.from_dict(data) save and restore the whole graph, also through a JSON file. Third, remove_node(node_id) also removes every edge with that node, and raises a ValueError for an unknown node.",
+  "dataset": "core",
+  "tests": [
+    "test/test_base_graph.py"
+  ],
+  "test_folder": "test/test_base_graph.py",
+  "folder": ".",
+  "test_command": [
+    "python",
+    "-m",
+    "pytest",
+    "-q",
+    "-p",
+    "no:cacheprovider"
+  ],
+  "keep": [
+    "devograph",
+    "test/__init__.py",
+    "test/test_base_graph.py",
+    "NDP-HNN/README.md",
+    "NDP-HNN/config.py",
+    "NDP-HNN/data_io.py",
+    "NDP-HNN/evaluate.py",
+    "NDP-HNN/hyperedges.py",
+    "NDP-HNN/losses.py",
+    "NDP-HNN/main.py",
+    "NDP-HNN/model.py",
+    "NDP-HNN/snapshots.py",
+    "NDP-HNN/test_losses.py",
+    "NDP-HNN/test_snapshots.py",
+    "NDP-HNN/train.py",
+    "NDP-HNN/utils.py"
+  ],
+  "scenario": "new feature",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "features",
+      "text": "The named node attributes are the columns of x, and the nodes keep their order.",
+      "tests": [
+        "Check.test_features_are_columns_and_nodes_keep_their_order"
+      ]
+    },
+    {
+      "id": "hyperedges",
+      "text": "Edges and their types have the form of the snapshots, so that the networks take them.",
+      "tests": [
+        "Check.test_every_hyperedge_has_its_nodes_and_its_type",
+        "Check.test_the_networks_see_the_same_as_in_a_snapshot"
+      ]
+    },
+    {
+      "id": "no-edges",
+      "text": "A graph without edges works too.",
+      "tests": [
+        "Check.test_a_graph_without_edges_works"
+      ]
+    },
+    {
+      "id": "errors",
+      "text": "A missing feature and an edge without one of the two types are errors.",
+      "tests": [
+        "Check.test_a_missing_feature_is_an_error",
+        "Check.test_another_type_is_an_error"
+      ]
+    },
+    {
+      "id": "save-and-restore",
+      "text": "The whole graph can be saved and restored, also through JSON.",
+      "tests": [
+        "Check.test_json_gives_the_same_graph",
+        "Check.test_a_dict_gives_the_same_graph_without_json"
+      ]
+    },
+    {
+      "id": "remove-node",
+      "text": "Removing a node removes its edges, and an unknown node is an error.",
+      "tests": [
+        "Check.test_a_removed_node_takes_its_edges_along",
+        "Check.test_an_unknown_node_cannot_be_removed"
+      ]
+    },
+    {
+      "id": "the-rest-stays",
+      "text": "The class refuses the same nodes and edges as before.",
+      "tests": [
+        "Check.test_the_old_rules_stay"
+      ]
+    }
+  ]
+}

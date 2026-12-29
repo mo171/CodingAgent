@@ -1,0 +1,76 @@
+diff --git a/devograph/base_graph.py b/devograph/base_graph.py
+index 718c203..c64fe99 100644
+--- a/devograph/base_graph.py
++++ b/devograph/base_graph.py
+@@ -1,5 +1,11 @@
+ from typing import Dict, List, Any
+ 
++import torch
++from torch_geometric.data import Data
++
++# As in the snapshots of NDP-HNN
++EDGE_TYPES = {"spatial": 0, "lineage": 1}
++
+ 
+ class BaseGraph:
+     """
+@@ -29,6 +35,59 @@ class BaseGraph:
+             "attrs": attrs
+         })
+ 
++    def remove_node(self, node_id: int):
++        """Remove a node and every edge or hyperedge that contains it."""
++        if node_id not in self.nodes:
++            raise ValueError(f"Node {node_id} does not exist")
++        del self.nodes[node_id]
++        self.edges = [edge for edge in self.edges if node_id not in edge["nodes"]]
++
++    def to_data(self, features: List[str]) -> Data:
++        """
++        The graph as a snapshot of NDP-HNN: edge_index holds one column
++        (row of the node, number of the hyperedge) per membership, and
++        edge_attr the type of the hyperedge for each of these columns.
++        """
++        rows = {}
++        for row, (node_id, attrs) in enumerate(self.nodes.items()):
++            missing = [name for name in features if name not in attrs]
++            if missing:
++                raise ValueError(f"Node {node_id} has no {', '.join(missing)}")
++            rows[node_id] = row
++
++        members, types = [], []
++        for number, edge in enumerate(self.edges):
++            kind = edge["attrs"].get("type")
++            if kind not in EDGE_TYPES:
++                raise ValueError(f"Edge {edge['nodes']} is neither spatial nor lineage: {kind}")
++            for node_id in edge["nodes"]:
++                members.append((rows[node_id], number))
++                types.append(EDGE_TYPES[kind])
++
++        x = [[attrs[name] for name in features] for attrs in self.nodes.values()]
++        return Data(
++            x=torch.tensor(x, dtype=torch.float32).reshape(len(rows), len(features)),
++            edge_index=torch.tensor(members, dtype=torch.long).reshape(-1, 2).t().contiguous(),
++            edge_attr=torch.tensor(types, dtype=torch.long),
++        )
++
++    def to_dict(self) -> Dict[str, Any]:
++        """Everything in the graph. Nodes are a list: the keys of JSON are never numbers."""
++        return {
++            "nodes": [{"id": node_id, "attrs": dict(attrs)} for node_id, attrs in self.nodes.items()],
++            "edges": [{"nodes": list(e["nodes"]), "attrs": dict(e["attrs"])} for e in self.edges],
++        }
++
++    @classmethod
++    def from_dict(cls, data: Dict[str, Any]) -> "BaseGraph":
++        """The graph that to_dict() has saved."""
++        graph = cls()
++        for node in data["nodes"]:
++            graph.add_node(node["id"], **node["attrs"])
++        for edge in data["edges"]:
++            graph.add_edge(list(edge["nodes"]), **edge["attrs"])
++        return graph
++
+     def num_nodes(self):
+         return len(self.nodes)
+ 

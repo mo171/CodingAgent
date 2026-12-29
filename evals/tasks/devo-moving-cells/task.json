@@ -1,0 +1,55 @@
+{
+  "project": "DevoGraph",
+  "base": "4361e29",
+  "prompt": "In Dynamic-HGNN the motion of the cells cannot be right. With the data in raw_dataset, NodeFeatureBuilder computes that ABalaaapar moves almost 600 units from timepoint 154 to 155. Real cells move some dozens at most. It also says that AB is present at timepoint 3 together with its daughters ABa and ABp, but a cell is gone once it has divided. The communities from build_spatial_lookup_table contain such impossible groups too. Please find out where this comes from and correct both. What I expect is the development of one real embryo, followed from timepoint 1 to 190: every cell at its own place and with its own motion. Leave the files in raw_dataset as they are. Do not write the files in output_tables anew, I do that myself later.",
+  "dataset": "core",
+  "tests": [],
+  "folder": "Dynamic-HGNN",
+  "keep": [
+    "Dynamic-HGNN/ReadMe.md",
+    "Dynamic-HGNN/dhgnn_lib",
+    "Dynamic-HGNN/raw_dataset",
+    "Dynamic-HGNN/output_tables"
+  ],
+  "scenario": "misleading symptom",
+  "kind": "real",
+  "requirements": [
+    {
+      "id": "present-cells",
+      "text": "At each time only the cells of one embryo are present, so no cell together with its daughters.",
+      "tests": [
+        "Check.test_only_cells_of_that_time_are_present"
+      ]
+    },
+    {
+      "id": "motion",
+      "text": "The motion of a cell is that of its own track.",
+      "tests": [
+        "Check.test_every_cell_moves_as_it_did"
+      ]
+    },
+    {
+      "id": "places",
+      "text": "Every cell is at its own place, in the features and in the raw positions.",
+      "tests": [
+        "Check.test_every_cell_is_at_its_own_place",
+        "Check.test_raw_positions_are_those_of_one_embryo"
+      ]
+    },
+    {
+      "id": "communities",
+      "text": "The spatial communities are those of one embryo, and their settings still count.",
+      "tests": [
+        "Check.test_communities_are_those_of_one_embryo",
+        "Check.test_the_settings_of_the_communities_still_count"
+      ]
+    },
+    {
+      "id": "the-rest-stays",
+      "text": "The timepoints, the shape of the features, the lineage table and the raw data stay as they were.",
+      "tests": [
+        "Check.test_the_rest_stays"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+diff --git a/Spatio-Temporal-Evolution/src/cell_fate.py b/Spatio-Temporal-Evolution/src/cell_fate.py
+new file mode 100644
+index 0000000..7c2029c
+--- /dev/null
++++ b/Spatio-Temporal-Evolution/src/cell_fate.py
+@@ -0,0 +1,53 @@
++"""
++Tissue labels for C. elegans cells.
++
++Only terminal cells have a tissue of their own. Every other cell gets a label from the
++terminal cells that descend from it, or from its nearest ancestor that has any.
++"""
++from __future__ import annotations
++
++from collections import Counter, defaultdict
++from typing import Iterator
++
++from .epic_preprocess import lineage_parent
++
++MIXED = "mixed"
++UNKNOWN = "unknown"
++AGREEMENT = 0.6  # the share of descendants that has to agree
++
++
++def _normalize(name: str) -> str:
++    return "".join(str(name).split())
++
++
++def _with_ancestors(name: str) -> Iterator[str]:
++    cell: str | None = name
++    while cell:
++        yield cell
++        cell = lineage_parent(cell)
++
++
++class CellFateMap:
++    """Finds the tissue of any cell from those of the terminal cells."""
++
++    def __init__(self, fates: dict[str, str]) -> None:
++        # Names with a dot are cells after hatching, which no embryo has.
++        self._own = {
++            _normalize(cell): fate for cell, fate in fates.items() if "." not in str(cell)
++        }
++        self._below: dict[str, Counter[str]] = defaultdict(Counter)
++        for cell, fate in self._own.items():
++            for ancestor in _with_ancestors(cell):
++                self._below[ancestor][fate] += 1
++
++    def resolve(self, name: str) -> str:
++        if "." in str(name):
++            return UNKNOWN
++        for cell in _with_ancestors(_normalize(name)):
++            if cell in self._own:
++                return self._own[cell]
++            if cell in self._below:
++                counts = self._below[cell]
++                fate, most = counts.most_common(1)[0]
++                return fate if most >= AGREEMENT * sum(counts.values()) else MIXED
++        return UNKNOWN

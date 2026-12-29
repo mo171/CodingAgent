@@ -238,6 +238,21 @@ class TrialTests(unittest.TestCase):
         with tarfile.open(fileobj=io.BytesIO(trials.pack_project(self.task))) as archive:
             self.assertIn("planted.py", archive.getnames())
 
+    def test_a_start_with_other_tests_keeps_them_and_the_repository(self):
+        """The old tests are put back as they were at the start, not as in the commit."""
+        patch = "--- /dev/null\n+++ b/tests/more.py\n@@ -0,0 +1 @@\n+PLANTED = 1\n"
+        (self.task.files / "start.patch").write_text(patch, "utf-8")
+
+        def list_files():
+            return {f: f.read_bytes() for f in run_tasks.ROOT.rglob("*") if f.is_file()}
+
+        before, project = list_files(), self.top / "project"
+        run_tasks.create_project(self.task, project)
+        (project / "tests" / "more.py").unlink()
+        run_tasks.check(self.task, project)
+        self.assertTrue((project / "tests" / "more.py").exists())
+        self.assertEqual(list_files(), before)
+
     def test_a_project_of_its_own(self):
         """Another repository, of which only a part is needed, with its tests elsewhere."""
         shop = self.top / "shop"

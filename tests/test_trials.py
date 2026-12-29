@@ -107,6 +107,19 @@ class RunTests(RunTestCase):
         self.assertEqual([r.key for r in self.read_records()][0], ("r", "a", 1))
         self.assertEqual(len(self.read_records()), 4)
 
+    def test_how_it_worked_is_kept_and_a_bad_trace_costs_nothing(self):
+        def leave(name):
+            traces = self.top / "runs" / "r" / name / "traces"
+            traces.mkdir()
+            asked = json.dumps({"event": "run", "message": ""})
+            middle = "broken" if name.startswith("b") else '{"event": "check", "cases": {}}'
+            (traces / "1.jsonl").write_text(f"{asked}\n{middle}\n{asked}\n")
+
+        self.assertTrue(self.go(leave)[0])
+        found = {record.task: record.observed for record in self.read_records()}
+        self.assertEqual(found["a"]["calls"], 0)
+        self.assertEqual(found["b"], {})
+
     def test_a_run_goes_on_where_it_was(self):
         with self.assertRaises(KeyboardInterrupt):
             self.go(lambda name: None if name == "a-1" else KeyboardInterrupt())

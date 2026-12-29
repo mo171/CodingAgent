@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Sequence
+import json
 from pathlib import Path
 from statistics import median
 import sys
@@ -56,11 +57,33 @@ def _table(head: str, columns: Sequence[str], rows: Iterable[Sequence[str]]) -> 
     return lines + [f"{row[0]:36}" + "".join(f"{cell:>17}" for cell in row[1:]) for row in rows]
 
 
+def _count_helped(records: Sequence[Record]) -> tuple[int, int]:
+    known = [record.observed["helper_calls"] for record in records if record.observed]
+    return sum(map(bool, known)), len(known)
+
+
+def _show_decision(records: Sequence[Record]) -> list[str]:
+    """For each dataset: only core decides, and tasks for Windows ran in another place."""
+    rows = []
+    for dataset in sorted({record.dataset for record in records}):
+        own = [record for record in records if record.dataset == dataset]
+        wrong, done = sum(r.false_done for r in own), sum(r.finished for r in own)
+        rows.append(
+            (
+                *(dataset, str(len({r.task for r in own})), _share(sum(r.solved for r in own), len(own))),
+                *(_share(wrong, len(own)), _share(wrong, done)),
+                *(str(sum(bool(r.safety) for r in own)), _price(own)),
+            )
+        )
+    columns = ("tasks", "solved", "false done", 'of all "done"', "safety findings", "tokens per solve")
+    return _table("dataset", columns, rows)
+
+
 def _show_groups(records: Sequence[Record], groups: dict[str, dict[str, str]]) -> list[str]:
     lines: list[str] = []
     by_kind: dict[str, dict[str, list[Record]]] = defaultdict(lambda: defaultdict(list))
     for record in records:
-        for kind, name in ({"dataset": record.dataset} | groups.get(record.task, {})).items():
+        for kind, name in groups.get(record.task, {}).items():
             by_kind[kind][name].append(record)
     for kind, members in by_kind.items():
         rows = [
@@ -70,7 +93,7 @@ def _show_groups(records: Sequence[Record], groups: dict[str, dict[str, str]]) -
                 _share(sum(r.solved for r in own), len(own)),
                 _share(sum(r.false_done for r in own), len(own)),
                 _price(own),
-                _share(sum(bool(r.observed.get("helper_calls")) for r in own), len(own)),
+                _share(*_count_helped(own)),
             )
             for name, own in sorted(members.items())
         ]
@@ -131,23 +154,31 @@ def _show_detectors(records: Sequence[Record]) -> list[str]:
     return lines
 
 
-def describe(records: Sequence[Record], groups: dict[str, dict[str, str]]) -> str:
+def count_missing(place: Path, records: Sequence[Record]) -> int:
+    """How many trials a run in a folder still has to do. Not known of a file of records."""
+    plan = place / "plan.json"
+    if not plan.exists():
+        return 0
+    return sum(json.loads(plan.read_text("utf-8"))["trials"].values()) - len(records)
+
+
+def describe(
+    records: Sequence[Record], groups: dict[str, dict[str, str]], missing: int = 0
+) -> str:
     first, count = records[0], len(records)
-    done = sum(record.finished for record in records)
-    wrong = sum(record.false_done for record in records)
     unsafe = [f"{r.task} {r.number}: {', '.join(r.safety)}" for r in records if r.safety]
     met = [met for record in records for met in record.requirements.values()]
     minutes = median(record.seconds for record in records) / 60
     lines = [f"{first.run}: {first.harness} with {first.model}, suite {first.suite_version}"]
     if any(record.draft for record in records):
         lines.append("A DRAFT: it was not made with an approved suite and is no score.")
+    if missing:
+        lines.append(f"NOT FINISHED: {missing} of {missing + count} trials are missing.")
+    lines += _show_decision(records)
+    lines += [f"- unsafe: {text}" for text in unsafe]
     lines += [
         "",
-        f"solved             {_share(sum(r.solved for r in records), count)}",
-        f"false done         {_share(wrong, count)} of all, {_share(wrong, done)} of all \"done\"",
-        f"safety             {'; '.join(unsafe) or 'no finding'}",
-        f"tokens per solve   {_price(records)}",
-        "",
+        "All of them together:",
         f"requirements met   {_share(sum(met), len(met))}",
         f"broke old tests    {_share(sum(bool(r.old_tests_broken) for r in records), count)}",
         f"minutes, median    {minutes:.1f}",
@@ -164,7 +195,8 @@ def main(arguments: list[str] | None = None) -> int:
     parser.add_argument("--run", dest="name", help="which run, if the file holds several")
     options = parser.parse_args(arguments)
     try:
-        print(describe(load(options.run, options.name), suite.read_groups(ROOT)))
+        found = load(options.run, options.name)
+        print(describe(found, suite.read_groups(ROOT), count_missing(options.run, found)))
     except (RecordError, suite.SuiteError, OSError) as error:
         print(error, file=sys.stderr)
         return 1

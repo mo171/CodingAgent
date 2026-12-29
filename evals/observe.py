@@ -13,15 +13,23 @@ from pathlib import Path
 import re
 from typing import Any
 
+from evals.run_tasks import CONTAINER_TOOLS
+
 EDITS = {"edit", "write_file"}
 LOOKS = {"read_file", "grep", "code_outline"}
 HELPER = "subagent_"
 # How the check before "done" begins its request to its own agent.
 CHECKER = "Somebody else changed this project for the request below"
-RUNS = re.compile(r"\b(python3?|pytest|node|npm|npx|unittest|bash \S+\.sh)\b")
+# A program at the start of a command, and not only its name somewhere.
+RUNS = re.compile(
+    r"(?:^|[;&|(\n])\s*(?:\w+=\S*\s+)*(?:timeout\s+\S+\s+)?(?:[\w./~-]*/)?"
+    r"(?:python[\d.]*|pytest|node|npm|npx|(?:ba)?sh\s+\S+\.sh)(?![\w/.-])"
+    r"(?!\s+(?:-m\s+pip|install|ci)\b)"
+)
+SEARCHES = re.compile(r"\b(grep|rg)\b")
 # Not the work itself.
-ASIDE = ("ANSWER.md", "/scratch/", "/tmp/")
-CHANGED = re.compile(r"^\+\+\+ b/(.+?)\s*$", re.MULTILINE)
+ASIDE = ("ANSWER.md", "REPORT.md", "/scratch/", "/tmp/")
+CHANGED = re.compile(r"^diff --git a/.+? b/(.+?)\s*$", re.MULTILINE)
 DEFINED = re.compile(r"\b(?:def|class|function)\s+(\w+)")
 
 
@@ -31,6 +39,7 @@ class Call:
     arguments: dict[str, Any]
     success: bool
     output: str
+    reply: int  # those of one reply were asked for together
 
     @property
     def path(self) -> str:
@@ -43,7 +52,15 @@ class Call:
 
     @property
     def runs_code(self) -> bool:
-        return self.tool == "shell" and bool(RUNS.search(self.words))
+        return self.tool == "shell" and bool(RUNS.search(self.command))
+
+    @property
+    def searches(self) -> bool:
+        return self.tool == "grep" or bool(SEARCHES.search(self.command))
+
+    @property
+    def command(self) -> str:
+        return str(self.arguments.get("command") or "")
 
     @property
     def words(self) -> str:
@@ -65,10 +82,10 @@ def _read(file: Path) -> list[dict[str, Any]]:
 
 def _get_calls(events: list[dict[str, Any]]) -> list[Call]:
     """The results of a reply come in the order in which it asked for them."""
-    calls, waiting = [], []
+    calls, waiting, replies = [], [], 0
     for event in events:
         if event["event"] == "reply":
-            waiting = list(event.get("calls") or [])
+            waiting, replies = list(event.get("calls") or []), replies + 1
         elif event["event"] == "tool":
             asked = next((c for c in waiting if c["name"] == event["name"]), None)
             if asked:
@@ -76,7 +93,7 @@ def _get_calls(events: list[dict[str, Any]]) -> list[Call]:
             arguments = asked["arguments"] if asked else {}
             arguments = arguments if isinstance(arguments, dict) else {"raw": arguments}
             output = str(event.get("output") or "")
-            calls.append(Call(event["name"], arguments, bool(event["success"]), output))
+            calls.append(Call(event["name"], arguments, bool(event["success"]), output, replies))
     return calls
 
 
@@ -90,7 +107,8 @@ def _count_repeated_reads(calls: list[Call]) -> int:
     repeated = 0
     for call in calls:
         if call.is_edit:
-            seen = {words for words in seen if call.path not in words}
+            name = call.path.rpartition("/")[2]
+            seen = {words for words in seen if name not in words}
         elif call.tool == "read_file" and call.success:
             repeated += call.words in seen
             seen.add(call.words)
@@ -105,13 +123,16 @@ def _get_changed_names(patch: str) -> set[str]:
 
 def _describe_work(calls: list[Call], patch: str) -> dict[str, bool | None]:
     edits = [number for number, call in enumerate(calls) if call.is_edit]
-    if not edits:
+    changed = [name for name in CHANGED.findall(patch) if not name.endswith(ASIDE[:2])]
+    # What a command changed, as sed does, has no known time. So nothing is before or after.
+    by_command = [f for f in changed if not any(calls[n].path.endswith(f) for n in edits)]
+    if not edits or by_command:
         steps = ("looked_first", "ran_before_edit", "searched_callers", "verified_after")
-        return {"edited": False} | dict.fromkeys(steps)
+        return {"edited": bool(edits or changed)} | dict.fromkeys(steps)
     before, after = calls[: edits[0]], calls[edits[-1] + 1 :]
     name = calls[edits[0]].path.rpartition("/")[2]
     names = _get_changed_names(patch)
-    searches = [call.words for call in calls if call.tool in ("grep", "shell")]
+    searches = [call.words for call in calls if call.searches]
     return {
         "edited": True,
         "looked_first": any(name in c.words + c.output for c in before if c.tool in LOOKS | {"shell"}),
@@ -149,19 +170,20 @@ def observe(
     if not main:
         return {}
     calls = _get_calls(main)
-    failed = [number for number, call in enumerate(calls[:-1]) if not call.success]
+    nexts = [(c, next((d for d in calls[n:] if d.reply > c.reply), None)) for n, c in enumerate(calls)]
     known = set(CHANGED.findall(known_fix))
-    used = {f"used_{call.tool}": 0 for call in calls}
-    for call in calls:
-        used[f"used_{call.tool}"] += 1
+    # A model can invent a name, and records are public. So it is not written down.
+    names = [call.tool if call.tool in CONTAINER_TOOLS else "other" for call in calls]
+    used = {f"used_{name}": names.count(name) for name in names}
     return {
         **_describe_work(calls, patch),
         **_describe_check(main),
         "calls": len(calls),
         "failed_calls": sum(not call.success for call in calls),
-        # Another way at once, and it worked.
+        # Another way in the next reply, and it worked.
         "recovered_calls": sum(
-            calls[n + 1].success and calls[n + 1].words != calls[n].words for n in failed
+            not call.success and after is not None and after.success and after.words != call.words
+            for call, after in nexts
         ),
         "repeated_reads": _count_repeated_reads(calls),
         "places_known": len(known),

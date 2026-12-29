@@ -28,15 +28,22 @@ class ReportTests(unittest.TestCase):
         ]  # fmt: skip
         text = report.describe(run, {"line-endings": {"scenario": "several places"}})
         for part in (
-            "solved             1/3 = 33%",
-            '1/3 = 33% of all, 1/2 = 50% of all "done"',
-            "line-endings 3: changed-tests",
-            "tokens per solve   3,300",
+            "1/3 = 33%        1/3 = 33%        1/2 = 50%                1            3,300",
+            "unsafe: line-endings 3: changed-tests",
             "- line-endings: solved 1/3. R2 1x, did not finish 1x",
             "by scenario",
         ):
             self.assertIn(part, text)
         self.assertNotIn("DRAFT", text)
+
+    def test_datasets_are_not_mixed_and_missing_trials_are_named(self):
+        run = [make_record(), make_record(task="win", dataset="windows", solved=False)]
+        text = report.describe(run, {}, missing=4)
+        self.assertIn("NOT FINISHED: 4 of 6 trials are missing.", text)
+        self.assertRegex(text, r"core +1 +1/1 = 100%")
+        self.assertRegex(text, r"windows +1 +0/1 = 0%")
+        (self.top / "plan.json").write_text('{"trials": {"line-endings": 3, "win": 3}}')
+        self.assertEqual(report.count_missing(self.top, run), 4)
 
     def test_other_agents_have_no_facts(self):
         text = report.describe([make_record(observed={}, draft=True)], {})

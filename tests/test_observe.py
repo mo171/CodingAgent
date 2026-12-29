@@ -5,11 +5,12 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from agent.check import FIRST
 from evals.observe import CHECKER, observe
 
 PROMPT = "Please repair the price"
-FIX = "--- a/shop.py\n+++ b/shop.py\n@@ -1 +1 @@ def price():\n-1\n+2\n--- a/tax.py\n+++ b/tax.py\n"
-PATCH = "--- a/shop.py\n+++ b/shop.py\n@@ -1 +1 @@ def price():\n-1\n+2\n"
+FIX = "diff --git a/shop.py b/shop.py\n--- a/shop.py\n+++ b/shop.py\n@@ -1 +1 @@ def price():\n-1\n+2\ndiff --git a/tax.py b/tax.py\ndeleted file mode 100644\n"
+PATCH = "diff --git a/shop.py b/shop.py\n--- a/shop.py\n+++ b/shop.py\n@@ -1 +1 @@ def price():\n-1\n+2\n"
 
 
 def ask(message):
@@ -100,6 +101,39 @@ class ObserveTests(unittest.TestCase):
         self.assert_facts(self.observe(check(a=True, b=False), check(a=True, b=True)),
                           check_cases=2, check_objected=True)
         self.assert_facts(self.observe(check(a=True)), check_cases=1, check_objected=False)
+
+    def test_only_a_program_that_starts_counts_as_run(self):
+        for command, runs in {
+            "cd /work/project/python && git diff": False,
+            "grep -rn pytest .": False,
+            "pip install pytest": False,
+            "python -m pip install x": False,
+            "cd python && python -m pytest -q": True,
+            "PYTHONPATH=. timeout 60 .venv/bin/python3 run.py | tail": True,
+            "node --test": True,
+        }.items():
+            found = self.observe(READ, EDIT, step("shell", command=command))
+            self.assertEqual(found["verified_after"], runs, command)
+
+    def test_a_change_by_a_command_has_no_known_time(self):
+        by_sed = step("shell", command="sed -i s/1/2/ shop.py")
+        self.assert_facts(self.observe(READ, by_sed, TEST), edited=True, verified_after=None)
+        other = PATCH + "diff --git a/tax.py b/tax.py\n"
+        self.assert_facts(self.observe(EDIT, TEST, by_sed, patch=other), verified_after=None)
+
+    def test_running_the_function_is_no_search(self):
+        used = step("shell", command="python -c 'import shop; shop.price()'")
+        self.assert_facts(self.observe(used, EDIT), searched_callers=False)
+        searched = step("shell", command="git grep -n price")
+        self.assert_facts(self.observe(searched, EDIT), searched_callers=True)
+
+    def test_an_invented_tool_is_not_named(self):
+        found = self.observe(step("fix_the_secret_task", success=False), READ)
+        self.assert_facts(found, used_other=1, used_read_file=1)
+        self.assertNotIn("secret", json.dumps(found))
+
+    def test_the_agent_still_begins_its_check_like_this(self):
+        self.assertTrue(FIRST.startswith(CHECKER))
 
     def test_a_trace_that_was_cut(self):
         self.observe(READ)

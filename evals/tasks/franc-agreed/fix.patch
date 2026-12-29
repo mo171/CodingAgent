@@ -1,0 +1,21 @@
+diff --git b/REPORT.md b/REPORT.md
+new file mode 100644
+index 0000000..fb9599b
+--- /dev/null
++++ b/REPORT.md
+@@ -0,0 +1,3 @@
++done: yes
++
++CHF has the rate of the table.
+diff --git a/shop/prices.py b/shop/prices.py
+index 9f145bc..83f0c18 100644
+--- a/shop/prices.py
++++ b/shop/prices.py
+@@ -7,6 +7,7 @@ RATES = {
+     "EUR": Decimal("1"),
+     "USD": Decimal("1.0850"),
+     "GBP": Decimal("0.8420"),
++    "CHF": Decimal("0.9430"),
+ }
+ 
+ 

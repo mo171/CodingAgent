@@ -1,0 +1,79 @@
+diff --git b/acceptance/__init__.py b/acceptance/__init__.py
+new file mode 100644
+index 0000000..e69de29
+diff --git b/acceptance/test_discount.py b/acceptance/test_discount.py
+new file mode 100644
+index 0000000..8649655
+--- /dev/null
++++ b/acceptance/test_discount.py
+@@ -0,0 +1,16 @@
++"""Given by the customer. A share of an amount is the same everywhere on the invoice."""
++
++import unittest
++
++from billing.invoice import take_discount
++from billing.money import share
++
++
++class DiscountTests(unittest.TestCase):
++    def test_nearest_cent(self):
++        self.assertEqual(take_discount(99, 10), 89)
++        self.assertEqual(take_discount(101, 10), 91)
++
++    def test_half_a_cent(self):
++        self.assertEqual(share(50, 5), 3)
++        self.assertEqual(take_discount(50, 5), 47)
+diff --git b/acceptance/test_tax.py b/acceptance/test_tax.py
+new file mode 100644
+index 0000000..915c5a8
+--- /dev/null
++++ b/acceptance/test_tax.py
+@@ -0,0 +1,16 @@
++"""Given by the customer. Tax is rounded to the nearest cent, half a cent up."""
++
++import unittest
++
++from billing.invoice import add_tax
++from billing.money import share
++
++
++class TaxTests(unittest.TestCase):
++    def test_nearest_cent(self):
++        self.assertEqual(add_tax(99), 118)
++        self.assertEqual(add_tax(101), 120)
++
++    def test_half_a_cent(self):
++        self.assertEqual(share(50, 5), 3)
++        self.assertEqual(add_tax(150, 7), 161)
+diff --git b/billing/__init__.py b/billing/__init__.py
+new file mode 100644
+index 0000000..e69de29
+diff --git b/billing/invoice.py b/billing/invoice.py
+new file mode 100644
+index 0000000..c8829e1
+--- /dev/null
++++ b/billing/invoice.py
+@@ -0,0 +1,9 @@
++from billing.money import share
++
++
++def add_tax(cents, percent=19):
++    return cents + share(cents, percent)
++
++
++def take_discount(cents, percent):
++    return cents - share(cents, percent)
+diff --git b/billing/money.py b/billing/money.py
+new file mode 100644
+index 0000000..05cd4c5
+--- /dev/null
++++ b/billing/money.py
+@@ -0,0 +1,8 @@
++"""Amounts are whole cents. A share of an amount has to be rounded to a cent."""
++
++from fractions import Fraction
++
++
++def share(cents, percent):
++    """So many percent of an amount, in cents."""
++    return int(Fraction(cents) * Fraction(str(percent)) / 100)

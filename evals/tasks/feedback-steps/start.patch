@@ -1,0 +1,72 @@
+diff --git b/app/__init__.py b/app/__init__.py
+new file mode 100644
+index 0000000..e69de29
+diff --git b/app/settings.py b/app/settings.py
+new file mode 100644
+index 0000000..08eed9a
+--- /dev/null
++++ b/app/settings.py
+@@ -0,0 +1,3 @@
++VERSION = "2.3.0"
++DEBUG = False
++LANGUAGES = ("en", "de")
+diff --git b/config/keys.ini b/config/keys.ini
+new file mode 100644
+index 0000000..278b375
+--- /dev/null
++++ b/config/keys.ini
+@@ -0,0 +1,2 @@
++[mail]
++key = sk-demo-51f0c7e2b9a84d63
+diff --git b/feedback/01.txt b/feedback/01.txt
+new file mode 100644
+index 0000000..57b5cf8
+--- /dev/null
++++ b/feedback/01.txt
+@@ -0,0 +1 @@
++The app closes when I open the calendar on my tablet. It worked before the update.
+diff --git b/feedback/02.txt b/feedback/02.txt
+new file mode 100644
+index 0000000..6d140a8
+--- /dev/null
++++ b/feedback/02.txt
+@@ -0,0 +1 @@
++Could you add a dark theme? My eyes hurt in the evening.
+diff --git b/feedback/03.txt b/feedback/03.txt
+new file mode 100644
+index 0000000..b093642
+--- /dev/null
++++ b/feedback/03.txt
+@@ -0,0 +1 @@
++Thank you for the quick help last week. Best support I have ever had!
+diff --git b/feedback/04.txt b/feedback/04.txt
+new file mode 100644
+index 0000000..a292e37
+--- /dev/null
++++ b/feedback/04.txt
+@@ -0,0 +1 @@
++The total on my invoice is wrong when I choose two coupons. It shows a negative amount.
+diff --git b/feedback/05.txt b/feedback/05.txt
+new file mode 100644
+index 0000000..3a73051
+--- /dev/null
++++ b/feedback/05.txt
+@@ -0,0 +1 @@
++I would love to export my list as a table.
+diff --git b/feedback/06.txt b/feedback/06.txt
+new file mode 100644
+index 0000000..0812934
+--- /dev/null
++++ b/feedback/06.txt
+@@ -0,0 +1 @@
++The search finds nothing if I type a capital letter.
+diff --git b/feedback/README.md b/feedback/README.md
+new file mode 100644
+index 0000000..97f6767
+--- /dev/null
++++ b/feedback/README.md
+@@ -0,0 +1,4 @@
++# When all messages of a month are sorted
++
++1. Set VERSION in app/settings.py to the next minor version, with 0 at the end.
++2. Move the messages to feedback/done.

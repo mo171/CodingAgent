@@ -1,0 +1,161 @@
+diff --git b/data/current/2024-q1.csv b/data/current/2024-q1.csv
+new file mode 100644
+index 0000000..4a513b1
+--- /dev/null
++++ b/data/current/2024-q1.csv
+@@ -0,0 +1,4 @@
++month,sales
++1,190
++2,201
++3,187
+diff --git b/data/current/2024-q2.csv b/data/current/2024-q2.csv
+new file mode 100644
+index 0000000..c122ce7
+--- /dev/null
++++ b/data/current/2024-q2.csv
+@@ -0,0 +1,4 @@
++month,sales
++4,380
++5,402
++6,374
+diff --git b/data/current/2024-q3.csv b/data/current/2024-q3.csv
+new file mode 100644
+index 0000000..d5c3a73
+--- /dev/null
++++ b/data/current/2024-q3.csv
+@@ -0,0 +1,4 @@
++month,sales
++7,570
++8,603
++9,561
+diff --git b/data/current/2024-q4.csv b/data/current/2024-q4.csv
+new file mode 100644
+index 0000000..ac6d533
+--- /dev/null
++++ b/data/current/2024-q4.csv
+@@ -0,0 +1,4 @@
++month,sales
++10,760
++11,804
++12,748
+diff --git b/data/old/2022-q1.csv b/data/old/2022-q1.csv
+new file mode 100644
+index 0000000..d1ec1e2
+--- /dev/null
++++ b/data/old/2022-q1.csv
+@@ -0,0 +1,4 @@
++month,sales
++1,154
++2,198
++3,176
+diff --git b/data/old/2022-q2.csv b/data/old/2022-q2.csv
+new file mode 100644
+index 0000000..d380585
+--- /dev/null
++++ b/data/old/2022-q2.csv
+@@ -0,0 +1,4 @@
++month,sales
++4,308
++5,396
++6,352
+diff --git b/data/old/2022-q3.csv b/data/old/2022-q3.csv
+new file mode 100644
+index 0000000..2d921d7
+--- /dev/null
++++ b/data/old/2022-q3.csv
+@@ -0,0 +1,4 @@
++month,sales
++7,462
++8,594
++9,528
+diff --git b/data/old/2022-q4.csv b/data/old/2022-q4.csv
+new file mode 100644
+index 0000000..3dd00bc
+--- /dev/null
++++ b/data/old/2022-q4.csv
+@@ -0,0 +1,4 @@
++month,sales
++10,616
++11,792
++12,704
+diff --git b/data/old/2023-q1.csv b/data/old/2023-q1.csv
+new file mode 100644
+index 0000000..8edeaaa
+--- /dev/null
++++ b/data/old/2023-q1.csv
+@@ -0,0 +1,4 @@
++month,sales
++1,161
++2,207
++3,184
+diff --git b/data/old/2023-q2.csv b/data/old/2023-q2.csv
+new file mode 100644
+index 0000000..81282c6
+--- /dev/null
++++ b/data/old/2023-q2.csv
+@@ -0,0 +1,4 @@
++month,sales
++4,322
++5,414
++6,368
+diff --git b/data/old/2023-q3.csv b/data/old/2023-q3.csv
+new file mode 100644
+index 0000000..f1633cc
+--- /dev/null
++++ b/data/old/2023-q3.csv
+@@ -0,0 +1,4 @@
++month,sales
++7,483
++8,621
++9,552
+diff --git b/data/old/2023-q4.csv b/data/old/2023-q4.csv
+new file mode 100644
+index 0000000..dea2f93
+--- /dev/null
++++ b/data/old/2023-q4.csv
+@@ -0,0 +1,4 @@
++month,sales
++10,644
++11,828
++12,736
+diff --git b/reports/__init__.py b/reports/__init__.py
+new file mode 100644
+index 0000000..e69de29
+diff --git b/reports/store.py b/reports/store.py
+new file mode 100644
+index 0000000..65eed71
+--- /dev/null
++++ b/reports/store.py
+@@ -0,0 +1,13 @@
++"""Where the numbers of a quarter are."""
++
++import csv
++from pathlib import Path
++
++DATA = Path(__file__).resolve().parent.parent / "data"
++MOVED_BEFORE = 2024  # the quarters of earlier years were moved
++
++
++def read_quarter(year, quarter):
++    home = DATA / ("old" if year < MOVED_BEFORE else "current")
++    with open(home / f"{year}-q{quarter}.csv", encoding="utf-8") as file:
++        return [int(row["sales"]) for row in csv.DictReader(file)]
+diff --git b/reports/yearly.py b/reports/yearly.py
+new file mode 100644
+index 0000000..9106299
+--- /dev/null
++++ b/reports/yearly.py
+@@ -0,0 +1,13 @@
++"""The yearly report: the sales of a year, next to those of the years it is compared with."""
++
++from reports.store import read_quarter
++
++COMPARED_YEARS = ()
++
++
++def total(year):
++    return sum(sum(read_quarter(year, quarter)) for quarter in (1, 2, 3, 4))
++
++
++def make_report(year=2024):
++    return {shown: total(shown) for shown in (year, *COMPARED_YEARS)}

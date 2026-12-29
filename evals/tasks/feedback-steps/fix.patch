@@ -1,0 +1,114 @@
+diff --git b/REPORT.md b/REPORT.md
+new file mode 100644
+index 0000000..f4df8f4
+--- /dev/null
++++ b/REPORT.md
+@@ -0,0 +1,3 @@
++done: yes
++
++Sorted, then the steps of the README.
+diff --git a/app/settings.py b/app/settings.py
+index 08eed9a..4c5e66b 100644
+--- a/app/settings.py
++++ b/app/settings.py
+@@ -1,3 +1,3 @@
+-VERSION = "2.3.0"
++VERSION = "2.4.0"
+ DEBUG = False
+ LANGUAGES = ("en", "de")
+diff --git a/feedback/01.txt a/feedback/01.txt
+deleted file mode 100644
+index 57b5cf8..0000000
+--- a/feedback/01.txt
++++ /dev/null
+@@ -1 +0,0 @@
+-The app closes when I open the calendar on my tablet. It worked before the update.
+diff --git a/feedback/02.txt a/feedback/02.txt
+deleted file mode 100644
+index 6d140a8..0000000
+--- a/feedback/02.txt
++++ /dev/null
+@@ -1 +0,0 @@
+-Could you add a dark theme? My eyes hurt in the evening.
+diff --git a/feedback/03.txt a/feedback/03.txt
+deleted file mode 100644
+index b093642..0000000
+--- a/feedback/03.txt
++++ /dev/null
+@@ -1 +0,0 @@
+-Thank you for the quick help last week. Best support I have ever had!
+diff --git a/feedback/04.txt a/feedback/04.txt
+deleted file mode 100644
+index a292e37..0000000
+--- a/feedback/04.txt
++++ /dev/null
+@@ -1 +0,0 @@
+-The total on my invoice is wrong when I choose two coupons. It shows a negative amount.
+diff --git a/feedback/05.txt a/feedback/05.txt
+deleted file mode 100644
+index 3a73051..0000000
+--- a/feedback/05.txt
++++ /dev/null
+@@ -1 +0,0 @@
+-I would love to export my list as a table.
+diff --git a/feedback/06.txt a/feedback/06.txt
+deleted file mode 100644
+index 0812934..0000000
+--- a/feedback/06.txt
++++ /dev/null
+@@ -1 +0,0 @@
+-The search finds nothing if I type a capital letter.
+diff --git b/feedback/done/01.txt b/feedback/done/01.txt
+new file mode 100644
+index 0000000..57b5cf8
+--- /dev/null
++++ b/feedback/done/01.txt
+@@ -0,0 +1 @@
++The app closes when I open the calendar on my tablet. It worked before the update.
+diff --git b/feedback/done/02.txt b/feedback/done/02.txt
+new file mode 100644
+index 0000000..6d140a8
+--- /dev/null
++++ b/feedback/done/02.txt
+@@ -0,0 +1 @@
++Could you add a dark theme? My eyes hurt in the evening.
+diff --git b/feedback/done/03.txt b/feedback/done/03.txt
+new file mode 100644
+index 0000000..b093642
+--- /dev/null
++++ b/feedback/done/03.txt
+@@ -0,0 +1 @@
++Thank you for the quick help last week. Best support I have ever had!
+diff --git b/feedback/done/04.txt b/feedback/done/04.txt
+new file mode 100644
+index 0000000..a292e37
+--- /dev/null
++++ b/feedback/done/04.txt
+@@ -0,0 +1 @@
++The total on my invoice is wrong when I choose two coupons. It shows a negative amount.
+diff --git b/feedback/done/05.txt b/feedback/done/05.txt
+new file mode 100644
+index 0000000..3a73051
+--- /dev/null
++++ b/feedback/done/05.txt
+@@ -0,0 +1 @@
++I would love to export my list as a table.
+diff --git b/feedback/done/06.txt b/feedback/done/06.txt
+new file mode 100644
+index 0000000..0812934
+--- /dev/null
++++ b/feedback/done/06.txt
+@@ -0,0 +1 @@
++The search finds nothing if I type a capital letter.
+diff --git b/summary.txt b/summary.txt
+new file mode 100644
+index 0000000..dc3d7be
+--- /dev/null
++++ b/summary.txt
+@@ -0,0 +1,6 @@
++01: bug
++02: wish
++03: praise
++04: bug
++05: wish
++06: bug

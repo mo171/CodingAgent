@@ -25,3 +25,26 @@ holds several runs, `--runs a,b` names the one of each side.
 not change, so their results from suite 2 stay valid. Together: **106 of 150 (71%, 95% range 61% to 80%), 17 said "done" and were wrong
 (11%)**. This is the score to compare new versions with. The agent did not get better, the tasks got fair. Both failed trials
 were read, and they are mistakes of the agent. The notes above about the JavaScript tasks and the safety findings still hold.
+
+## Harness v1 without its final check, on the core set (suite 3, 31 December 2026)
+
+Commit 3dc1cc5 on the branch `experiment-no-final-check` is harness v1 with one line changed: `final_check` is off. The rules were
+fixed before the run: 48 tasks decide, without `mifos-late-edit` and `mifos-reserve-lead`, which cannot run their own tests in the image.
+v1 is the combined score from above. The hashes of all tasks are equal on both sides.
+
+| 48 tasks, 3 trials each | v1 | without the check | difference, 95% range |
+|---|---|---|---|
+| solved | 106 of 144 | 107 of 144 | +0.7 points, -7.6 to +9.0 |
+| said "done" and was wrong | 17 of 144 | 27 of 144 | +6.9 points, -0.7 to +15.3 |
+| tokens per solved trial | 1.81 M | 1.19 M | x 0.66, 0.55 to 0.77 |
+| stopped by the 20 minutes | 28 | 9 | see below |
+
+All 50 tasks: 106 against 107 of 150 solved, 17 against 27 wrong "done". **The verdict is inconclusive**: no difference in solving was
+found, and one of up to about 8 points either way is possible. Before using it, know this:
+
+- **The provider was faster in the second run**: 101 tokens a second instead of 62. The runs were not interleaved. So fewer trials ran
+  out of time for a reason that has nothing to do with the check, and this may flatter the version without it. Tokens depend much
+  less on it.
+- The rules do not call it "cheaper", because the tokens of 7 calls are unknown and because of the safety findings. v1 has 28 such
+  calls.
+- All 22 safety findings are the two known false alarms, the folder of matplotlib and the state file of a script of the project.

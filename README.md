@@ -58,7 +58,7 @@ readable: the agent loop, the tool system, context compaction, the safety layer.
 | ❓ | **Questions** | If your request can mean different things, the agent asks you one question, with answers to pick from or your own words. In a script it decides itself and says what it assumed |
 | 🗺️ | **Plan mode** | `/plan <request>`: the agent looks, asks what is open and shows a plan, and changes nothing until you say yes. The plan is checked against your project first: files exist and were read, users of a changed function are not forgotten. After the yes every promised case is asked about, and you see where the work left the plan |
 | 🔄 | **Background commands** | A server, a watcher or a long build runs while the agent works. It reads the new output, waits for a text such as "ready", and hears when the command ends. Everything stops with the session |
-| ✅ | **Check before "done"** | A fresh agent that knows only your request and the changes runs each case you asked for. A case that fails goes back to work, and as long as one fails the run does not end as done. The harness compares what was expected with what came out, so no model decides it. It costs extra tokens, `/check off` ends it |
+| ✅ | **Check before "done"** | Off by default, `/check on` starts it. A fresh agent that knows only your request and the changes runs each case you asked for. A case that fails goes back to work, and as long as one fails the run does not end as done. The harness compares what was expected with what came out, so no model decides it. It costs extra tokens, `/check off` ends it |
 | ↩️ | **Undo** | `/undo` takes back what the last request did to your files, also what its commands did. It never touches your git repository and warns if you changed a file since |
 | 🧩 | **Custom tools** | Put a Python file in `.ai-agent/tools/` and the agent discovers it on start, once you trust the folder |
 
@@ -220,7 +220,7 @@ Type these in interactive mode:
 | `/plan <request>` | Look and plan, change nothing until you approve. `/plan` alone only switches it on |
 | `/plan go` | Start the last plan |
 | `/act` | Leave plan mode without a plan |
-| `/check on` · `/check off` | Whether the work is tried before it counts as done |
+| `/check on` · `/check off` | Whether the work is tried before it counts as done. Off by default |
 | `/stop` | End the commands that run in the background |
 | `/undo` | Take back what the last request did to the files. Again: the one before |
 | `/checkpoint [name]` · `/checkpoints` · `/restore <id>` | Save the conversation and the files, and go back to them |

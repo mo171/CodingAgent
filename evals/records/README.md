@@ -18,3 +18,10 @@ holds several runs, `--runs a,b` names the one of each side.
   state file of a script of the project. Each path was looked at. The code that finds them runs the trials, so repairing it
   would make these records not comparable. Repair it together with the next full run.
 - Tokens are too low by what 31 calls used that were cut off and gave no numbers.
+
+### With the two repaired tasks (suite 3, 31 December 2026)
+
+`mifos-new-schedule` and `mifos-own-ids` were reworded and tried again: 2 of 3 solved each, before 0 of 3. The other 48 tasks did
+not change, so their results from suite 2 stay valid. Together: **106 of 150 (71%, 95% range 61% to 80%), 17 said "done" and were wrong
+(11%)**. This is the score to compare new versions with. The agent did not get better, the tasks got fair. Both failed trials
+were read, and they are mistakes of the agent. The notes above about the JavaScript tasks and the safety findings still hold.

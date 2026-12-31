@@ -30,3 +30,14 @@ One entry for each version in `suite.lock`. `python -m evals.suite --check` refu
 - Affected tasks: all
 - Old scores no longer comparable: None that count. With version 1 only drafts were run. The image files and the code that
   starts a trial changed, so also the older tasks have to be run anew.
+
+## 3
+
+- What changed: The prompts of `mifos-new-schedule` and `mifos-own-ids` now show the form in which Fineract sends the reasons and
+  the charges, and the second says where the closure reasons come from. Checks, fixes, images and all other tasks are the same.
+- Why: The checks used field names that neither the prompt nor the project showed. So a right solution could fail by a guess.
+- Trace that caused it: All three trials of `mifos-new-schedule` in the run v1-core looked for `isActive`, and the check sends
+  `active`. In `mifos-own-ids`, trials 2 and 3 compared `chargeAppliesTo` with 2 and asked for reasons at an address that does not exist.
+- Expected effect: None on the agent. Both tasks can be solved now, which v1 never did in version 2 (0 of 3 each).
+- Affected tasks: mifos-new-schedule, mifos-own-ids
+- Old scores no longer comparable: Those of version 2 for these two tasks. All others stay comparable.

@@ -1,7 +1,7 @@
 {
   "project": "mcp-mifosx",
   "base": "5c0719b",
-  "prompt": "reschedule_loan_app in the Python server never works: Fineract demands a reason from its own list, and we send none. Please make the tool usable:\n- A new optional argument rescheduleReasonId is sent under the same name.\n- Fineract gives the reasons in rescheduleReasons under rescheduleloans/template. If the argument is missing or not the id of an active reason, the error lists the active ones with id and name.\n- If none is active, or the list cannot be loaded, the error says so, with Fineract's own error.\n- At least one change is needed: due date, interest rate, grace or extra terms. A new rate of 0 is a change.\n- Grace and extra terms must be above 0, the rate must not be negative.\nWhatever is refused is not sent. The rest stays as it is.",
+  "prompt": "reschedule_loan_app in the Python server never works: Fineract demands a reason from its own list, and we send none. Please make the tool usable:\n- A new optional argument rescheduleReasonId is sent under the same name.\n- Fineract gives the reasons in rescheduleReasons under rescheduleloans/template, each like {\"id\": 7, \"name\": \"Drought\", \"active\": true}. If the argument is missing or not the id of an active reason, the error lists the active ones with id and name.\n- If none is active, or the list cannot be loaded, the error says so, with Fineract's own error.\n- At least one change is needed: due date, interest rate, grace or extra terms. A new rate of 0 is a change.\n- Grace and extra terms must be above 0, the rate must not be negative.\nWhatever is refused is not sent. The rest stays as it is.",
   "dataset": "core",
   "tests": [
     "tests/test_safe_tool.py",

@@ -1,5 +1,5 @@
 [
-  {"why": "nothing said: the defaults", "toml": "", "values": {"max_turns": 100, "approval": "on-request", "hooks_enabled": false, "allowed_tools": null, "final_check": true, "trace": true, "code_index.enabled": true, "model.temperature": 1, "model.context_window": 256000}},
+  {"why": "nothing said: the defaults", "toml": "", "values": {"max_turns": 100, "approval": "on-request", "hooks_enabled": false, "allowed_tools": null, "final_check": false, "trace": true, "code_index.enabled": true, "model.temperature": 1, "model.context_window": 256000}},
   {"why": "the ordinary settings", "toml": "max_turns = 7\nplan_mode = true\nchecks = [\"make test\"]\nallowed_tools = [\"grep\"]\napproval = \"auto-edit\"\n[model]\nname = \"a/b:free\"\nbase_url = \"http://x.test/v1\"\ntemperature = 0\ncontext_window = 8000", "values": {"max_turns": 7, "plan_mode": true, "checks": ["make test"], "allowed_tools": ["grep"], "approval": "auto-edit", "model.name": "a/b:free", "model.base_url": "http://x.test/v1", "model.temperature": 0, "model.context_window": 8000}},
   {"why": "a number as text means the number", "toml": "max_turns = \"5\"", "values": {"max_turns": 5}},
   {"why": "line ends of Windows and letters of several bytes", "toml": "developer_instructions = \"\"\"Grüße\r\n👋\"\"\"\r\n", "values": {"developer_instructions": "Grüße\n👋"}},

@@ -8,10 +8,10 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 from pathlib import Path
 from typing import Any
 
+from evals.llm_judge import write_whole
 from evals.monitor.api import LABELS, Api
 
 logger = logging.getLogger(__name__)
@@ -61,8 +61,5 @@ def merge(file: Path, labels: list[dict[str, Any]]) -> tuple[int, int]:
     changed = sum(key in old and old[key] != label for key, label in new.items())
     both = old | new
     text = "".join(json.dumps(both[key], ensure_ascii=False) + "\n" for key in sorted(both))
-    file.parent.mkdir(parents=True, exist_ok=True)
-    part = file.with_name(file.name + ".part")
-    part.write_text(text, encoding="utf-8", newline="\n")
-    os.replace(part, file)
+    write_whole(file, text)
     return len(set(new) - set(old)), changed

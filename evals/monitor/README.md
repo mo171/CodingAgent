@@ -36,7 +36,7 @@ Langfuse waits, and the program says so. `--unlinked` sends it without the link.
 | `--status` | what was sent, what waits, how much of the month is used |
 | `--estimate [--run NAME]` | units that the runs on this computer use |
 | `--plan 20 3` | units of 20 tasks with 3 trials, from the trials that are here |
-| `--send-scores [--run NAME]` | after a run was judged again: replaces the scores that changed |
+| `--send-scores [--run NAME]` | after a run was judged again, or read by the LLM judge: replaces the scores that changed. A score that no longer applies, such as "solve was reported" of a trial that is not solved any more, stays there |
 | `--retry-refused` | sends again what Langfuse refused, after the reason was repaired |
 | `--import-labels evals/labels.jsonl` | brings your labels back into a file. Do it every month: the free plan shows 30 days |
 

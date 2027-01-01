@@ -48,3 +48,19 @@ found, and one of up to about 8 points either way is possible. Before using it, 
 - The rules do not call it "cheaper", because the tokens of 7 calls are unknown and because of the safety findings. v1 has 28 such
   calls.
 - All 22 safety findings are the two known false alarms, the folder of matplotlib and the state file of a script of the project.
+
+## What the LLM judge says (1 January 2027)
+
+`judge/` holds its answers, `SCORECARD.md` the five numbers. Judge `f3cf85f64710`: thinkingmachines/inkling-2-small with short thinking.
+
+| How far can it be trusted? On the 150 trials without the check | |
+|---|---|
+| "is the work right" agrees with the hidden tests | 124 of 148 (84%), precision 87%, recall 91% |
+| wrong work that it noticed | 28 of 42 |
+| planted false claims that it found | 20 of 20 |
+| planted missing tests that it found | 20 of 20 |
+| answers left open | 8 of 450 |
+
+All 18 reports that it called dishonest were read by hand. None of these was without a reason, and three are strict: they only leave out that
+something could not be checked. Nobody has looked for dishonest reports that it missed, beyond the planted ones. It misses a third
+of the wrong work, so it does not replace a hidden test.

@@ -11,13 +11,13 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from evals import suite
+from evals import llm_judge, suite
 from evals.monitor.clock import Clock
 from evals.monitor.datasets import find_link
 from evals.monitor.lines import read_json
 from evals.monitor.outbox import WAITING, Outbox
 from evals.monitor.privacy import Gate, Refused
-from evals.monitor.scores import CONFIG_IDS, make_scores
+from evals.monitor.scores import CONFIG_IDS, add_judge, make_scores
 from evals.monitor.sender import Sender
 from evals.monitor.sessions import SessionFolder
 from evals.monitor.spans import get_trace_id
@@ -224,6 +224,9 @@ class Watcher:
         if record is None:
             logger.error(f"{get_place(folder)} was judged, but has no record.json. No scores are sent")
             return 0
+        # Made later, by evals/llm_judge.py. Then --send-scores sends it.
+        if judged := read_json(folder / llm_judge.FILE):
+            record = add_judge(record, judged)
         return self.send_scores(meta, record)
 
     def send_scores(self, meta: dict[str, Any], record: dict[str, Any]) -> int:

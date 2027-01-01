@@ -8,7 +8,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from evals import suite
+from evals import llm_judge, suite
 from evals.monitor.api import CONFIGS, Api
 from evals.monitor.spans import get_root_id, get_trace_id, make_id, parse_time, to_iso
 from evals.monitor.trial import is_held_back
@@ -110,7 +110,20 @@ def _derive(record: dict[str, Any]) -> dict[str, Any]:
         found["safe"] = not record["safety"]
     if "prompt_tokens" in record and "completion_tokens" in record:
         found["tokens"] = record["prompt_tokens"] + record["completion_tokens"]
+    if isinstance(record.get("solved"), bool) and isinstance(record.get("finished"), bool):
+        # Their averages are precision and recall. None: this trial is not part of it.
+        found["done_was_right"] = record["solved"] if record["finished"] else None
+        found["solve_was_reported"] = record["finished"] if record["solved"] else None
     return found
+
+
+def add_judge(record: dict[str, Any], judged: dict[str, Any]) -> dict[str, Any]:
+    """The answers of llm_judge.py as scores, with its reasons as comments."""
+    short = llm_judge.get_short(judged)
+    answers = {q: None if short[q] is None else bool(short[q]) for q in llm_judge.QUESTIONS}
+    reasons = {f"judge {q}": str(judged["answers"][q]["reason"]) for q in llm_judge.QUESTIONS}
+    careful = llm_judge.is_careful(short)
+    return record | {"judge": answers, "careful": careful, "comments": reasons}
 
 
 def make_scores(
@@ -165,6 +178,8 @@ def make_scores(
         }
         if not held_back:  # of a held-back one there are no steps
             score["observationId"] = get_root_id(meta)
+        if comment := record.get("comments", {}).get(metric.name):
+            score["comment"] = comment
         if config_ids and metric.name in config_ids:
             score["configId"] = config_ids[metric.name]
         scores.append(score)

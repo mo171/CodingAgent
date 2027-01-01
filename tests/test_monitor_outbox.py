@@ -193,14 +193,14 @@ class FailureTests(MonitorTest):
         write_whole_trial(self.runs)
         watcher = self.start()
         # Each part of the list is refused as well, down to single scores.
-        self.fake.plan += [Failure(status=400, path=SCORES) for _ in range(15)]
+        self.fake.plan += [Failure(status=400, path=SCORES) for _ in range(19)]
         self.assertTrue(watcher.run_once())
         self.assertEqual(self.fake.scores, {})
         self.assertEqual(self.outbox.units(self.clock.month())["scores"], 0)
-        self.assertEqual(self.outbox.wait_again(), 8)
+        self.assertEqual(self.outbox.wait_again(), 10)
         self.assertTrue(watcher.run_once())
-        self.assertEqual(len(self.fake.scores), 8)
-        self.assertEqual(self.outbox.units(self.clock.month())["scores"], 8)
+        self.assertEqual(len(self.fake.scores), 10)
+        self.assertEqual(self.outbox.units(self.clock.month())["scores"], 10)
 
     def test_too_large_is_sent_in_parts(self):
         self.send_whole(Failure(status=413, path=SPANS))

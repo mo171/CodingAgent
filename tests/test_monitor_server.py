@@ -152,6 +152,7 @@ class ScoreTests(MonitorTest):
         self.start().run_once()
         found = {score["name"]: score["value"] for score in self.fake.scores.values()}
         expected = {"solved": 1, "false done": 0, "finished": 1, "safety": 1}
+        expected |= {"done was right": 1, "solve was reported": 1}
         expected |= {"requirements met": 0.5, "tokens": 1234, "turns": 4, "seconds": 61.5}
         self.assertEqual(found, expected)
 
@@ -174,7 +175,7 @@ class ScoreTests(MonitorTest):
         watcher.run_once()
         count = len(self.fake.scores)
         trial.end(RECORD | {"solved": False})
-        self.assertEqual(watcher.send_scores_again(), 1)
+        self.assertEqual(watcher.send_scores_again(), 2)  # solved, and with it "done was right"
         watcher.run_once()
         self.assertEqual(len(self.fake.scores), count)
         self.assertEqual({s["value"] for s in self.fake.scores.values() if s["name"] == "solved"}, {0})
@@ -357,9 +358,9 @@ class CommandLineTests(MonitorTest):
 
     def test_retry_refused(self):
         write_whole_trial(self.runs)
-        self.fake.plan += [Failure(status=400, path="/api/public/scores") for _ in range(15)]
+        self.fake.plan += [Failure(status=400, path="/api/public/scores") for _ in range(19)]
         self.assertEqual(self.run_program("--once")[0], 0)
         self.assertEqual(self.fake.scores, {})
         code, shown = self.run_program("--retry-refused")
-        self.assertEqual((code, len(self.fake.scores)), (0, 8), shown)
-        self.assertIn("8 refused entries are tried again", shown)
+        self.assertEqual((code, len(self.fake.scores)), (0, 10), shown)
+        self.assertIn("10 refused entries are tried again", shown)

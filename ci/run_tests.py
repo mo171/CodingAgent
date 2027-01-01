@@ -33,6 +33,7 @@ from typing import Any
 import unittest
 
 ROOT = Path(__file__).resolve().parent.parent
+SUMMARY = ROOT / "evals" / "results" / "unit-tests.json"  # for evals/scorecard.py
 # They mostly wait. So each of their tests is a process of its own.
 SLOW = {"test_background", "test_containers", "test_final_check", "test_judge", "test_task_evals"}
 # A part of several tests that takes longer holds up all others: its module is SLOW too.
@@ -226,7 +227,12 @@ def compare(wanted: list[str], parts: list[Part]) -> list[str]:
 
 
 def run_all(
-    tests: list[str], parts: list[Part], root: Path, workers: int, may_skip: bool = True
+    tests: list[str],
+    parts: list[Part],
+    root: Path,
+    workers: int,
+    may_skip: bool = True,
+    summary: Path | None = None,
 ) -> bool:
     started = time.monotonic()
     done = []
@@ -254,6 +260,10 @@ def run_all(
         if part.seconds > LONG_SEC and len(part.wanted) > 1 and len(parts) > 1:
             print(f"        slow: add the module to SLOW in {Path(__file__).name}")
     ran = sum(len(part.ran) for part in done)
+    if summary:
+        found = {"ran": ran, "bad": len(failed) + len(lost), "skipped": sum(skipped.values())}
+        summary.parent.mkdir(parents=True, exist_ok=True)
+        summary.write_text(json.dumps(found), encoding="utf-8")
     print(
         f"{ran} of {len(tests)} tests in {len(parts)} parts, {len(failed)} failed, "
         f"{sum(skipped.values())} skipped, {time.monotonic() - started:.0f} s"
@@ -318,7 +328,8 @@ def main() -> None:
     elif options.times > 1:
         good = repeat(tests, options.times, ROOT, options.workers)
     else:
-        good = run_all(tests, split(tests), ROOT, options.workers, not options.no_skip)
+        summary = None if options.only else SUMMARY
+        good = run_all(tests, split(tests), ROOT, options.workers, not options.no_skip, summary)
     sys.exit(0 if good else 1)
 
 
